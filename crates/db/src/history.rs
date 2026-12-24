@@ -23,7 +23,8 @@ pub struct Progress {
     pub bitrate: Option<i64>,
 }
 
-/// One entry, with the libraries of its title and series (for the caller's access check).
+/// One entry, with the libraries of its title and series (for the caller's access check). A
+/// title or series that is missing from disk has no library here, like one that is gone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: i64,
@@ -125,8 +126,8 @@ const ENTRY_COLUMNS: &str = "h.id, h.user_id, h.item_id, i.library_id AS item_li
     h.episode_number, h.started_at, h.ended_at, h.played_ms, h.position_ms, h.play_method,
     h.device, h.client, h.address, h.buffering_count, h.bitrate
     FROM watch_history h
-    LEFT JOIN items i ON i.id = h.item_id
-    LEFT JOIN items s ON s.id = h.series_id";
+    LEFT JOIN items i ON i.id = h.item_id AND i.missing_since IS NULL
+    LEFT JOIN items s ON s.id = h.series_id AND s.missing_since IS NULL";
 
 /// Makes the entry of `user_id`'s playback of `item_id`, which started at `started_at`, with
 /// the title, series and numbers the item has now. `None` if the item is gone or isn't a
@@ -353,13 +354,14 @@ pub const MOST_PLAYED: i64 = 10;
 
 /// The movies and the series with the most entries that started at or after `since`, most
 /// first (ties: the most recently watched first). A series counts its episodes' entries.
-/// A title that left the library is counted by its name.
+/// A title that left the library is counted by its name; one that is missing from disk is
+/// left out until it is back or deleted.
 pub async fn most_played(db: &Db, since: Option<i64>) -> Result<(Vec<Ranked>, Vec<Ranked>)> {
     let since = since.unwrap_or(i64::MIN);
     let movies: Vec<Ranked> = sqlx::query_as(
         "SELECT h.item_id, i.library_id, COALESCE(i.title, h.title) AS title, COUNT(*) AS plays
          FROM watch_history h LEFT JOIN items i ON i.id = h.item_id
-         WHERE h.kind = 'movie' AND h.started_at >= ?
+         WHERE h.kind = 'movie' AND i.missing_since IS NULL AND h.started_at >= ?
          GROUP BY h.item_id, CASE WHEN h.item_id IS NULL THEN h.title END
          ORDER BY plays DESC, MAX(h.id) DESC LIMIT ?",
     )
@@ -371,7 +373,8 @@ pub async fn most_played(db: &Db, since: Option<i64>) -> Result<(Vec<Ranked>, Ve
         "SELECT h.series_id AS item_id, s.library_id, COALESCE(s.title, h.series_title) AS title,
              COUNT(*) AS plays
          FROM watch_history h LEFT JOIN items s ON s.id = h.series_id
-         WHERE h.kind = 'episode' AND h.series_title IS NOT NULL AND h.started_at >= ?
+         WHERE h.kind = 'episode' AND h.series_title IS NOT NULL AND s.missing_since IS NULL
+           AND h.started_at >= ?
          GROUP BY h.series_id, CASE WHEN h.series_id IS NULL THEN h.series_title END
          ORDER BY plays DESC, MAX(h.id) DESC LIMIT ?",
     )

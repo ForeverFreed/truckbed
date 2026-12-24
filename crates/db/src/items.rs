@@ -61,6 +61,9 @@ pub struct Item {
     pub studios: Vec<String>,
     pub path: Option<String>,
     pub metadata_refreshed_at: Option<i64>,
+    /// Unix ms: since when none of its files are on disk. A title with this set is hidden
+    /// from everyone until a file comes back ([`settle_missing`]).
+    pub missing_since: Option<i64>,
     pub created_at: i64,
 }
 
@@ -86,6 +89,7 @@ struct ItemRow {
     studios: String,
     path: Option<String>,
     metadata_refreshed_at: Option<i64>,
+    missing_since: Option<i64>,
     created_at: i64,
 }
 
@@ -114,6 +118,7 @@ impl TryFrom<ItemRow> for Item {
             studios: json_list(&r.studios),
             path: r.path,
             metadata_refreshed_at: r.metadata_refreshed_at,
+            missing_since: r.missing_since,
             created_at: r.created_at,
         })
     }
@@ -122,7 +127,7 @@ impl TryFrom<ItemRow> for Item {
 const ITEM_COLUMNS: &str =
     "id, library_id, parent_id, kind, title, sort_title, original_title, year,
     index_number, index_number_end, overview, tagline, premiere_date, runtime_ms, community_rating,
-    official_rating, genres, studios, path, metadata_refreshed_at, created_at";
+    official_rating, genres, studios, path, metadata_refreshed_at, missing_since, created_at";
 
 /// Version of the [`sort_title`] rules. Bump it when they change: [`upgrade_sort_titles`]
 /// then recomputes every stored key once at startup.
@@ -284,6 +289,7 @@ async fn upsert_scanned_on(
     Ok((id, false))
 }
 
+/// An item by id, a missing one too: what shows titles to a user checks `missing_since`.
 pub async fn get(db: &Db, id: i64) -> Result<Option<Item>> {
     let row: Option<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM items WHERE id = ?"
@@ -306,11 +312,12 @@ pub async fn list_by_kind(db: &Db, library_id: i64, kind: ItemKind) -> Result<Ve
     rows.into_iter().map(Item::try_from).collect()
 }
 
-/// Items whose metadata was never refreshed, oldest first.
+/// Items whose metadata was never refreshed, oldest first. Missing ones wait until they are
+/// back.
 pub async fn needing_metadata(db: &Db, library_id: i64) -> Result<Vec<Item>> {
     let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM items
-         WHERE library_id = ? AND metadata_refreshed_at IS NULL
+         WHERE library_id = ? AND metadata_refreshed_at IS NULL AND missing_since IS NULL
          ORDER BY CASE kind WHEN 'series' THEN 0 WHEN 'movie' THEN 1 WHEN 'season' THEN 2 ELSE 3 END, id"
     )))
     .bind(library_id)
@@ -363,33 +370,44 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
     Ok(())
 }
 
+/// Ids as a JSON array, for `IN (SELECT value FROM json_each(?))`.
+fn json_ids(ids: &[i64]) -> Result<String> {
+    serde_json::to_string(ids).map_err(|e| crate::DbError::Corrupt(e.to_string()))
+}
+
 /// Forgets that metadata was fetched for an item, and with `descendants` for everything
-/// below it too, so the next refresh redoes it. Returns their ids, parents before children
-/// (the item first); empty when there is no such item.
+/// below it too, so the next refresh redoes it. Returns the ids to refresh, parents before
+/// children (the item first); empty when there is no such item. Missing ones aren't among
+/// them: they are refreshed when they are back.
 pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Result<Vec<i64>> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
-    let ids: Vec<i64> = sqlx::query_scalar(
+    let subtree: Vec<(i64, bool)> = sqlx::query_as(
         "WITH RECURSIVE subtree(id, depth) AS (
              SELECT id, 0 FROM items WHERE id = ?
              UNION ALL
              SELECT i.id, s.depth + 1 FROM items i JOIN subtree s ON i.parent_id = s.id
              WHERE ?
          )
-         SELECT id FROM subtree ORDER BY depth, id",
+         SELECT s.id, i.missing_since IS NULL FROM subtree s JOIN items i ON i.id = s.id
+         ORDER BY s.depth, s.id",
     )
     .bind(id)
     .bind(descendants)
     .fetch_all(&mut *tx)
     .await?;
+    let ids: Vec<i64> = subtree.iter().map(|(id, _)| *id).collect();
     sqlx::query(
         "UPDATE items SET metadata_refreshed_at = NULL
          WHERE id IN (SELECT value FROM json_each(?))",
     )
-    .bind(serde_json::to_string(&ids).map_err(|e| crate::DbError::Corrupt(e.to_string()))?)
+    .bind(json_ids(&ids)?)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(ids)
+    Ok(subtree
+        .into_iter()
+        .filter_map(|(id, present)| present.then_some(id))
+        .collect())
 }
 
 /// Marks every item of a library for metadata refresh.
@@ -401,37 +419,96 @@ pub async fn clear_library_metadata_refreshed(db: &Db, library_id: i64) -> Resul
     Ok(())
 }
 
-pub async fn delete(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM items WHERE id = ?")
-        .bind(id)
-        .execute(db.pool())
-        .await?;
-    Ok(())
-}
+/// Ends a library scan: records which files are gone and what that means for their titles,
+/// in one transaction. Returns the ids of the items it deleted.
+///
+/// `vanished` are the files the scan looked for and didn't find. Each is marked missing at
+/// `now` (Unix ms), unless it is already; one missing for longer than `grace_ms` is deleted.
+/// Then movies and episodes without any file row, seasons without episodes and series
+/// without seasons are deleted, and every other item is marked missing when nothing of it is
+/// on disk, or unmarked when something is: a movie or an episode by its files, a season by
+/// its episodes, a series by its seasons. A missing item keeps its rows, everyone's watch
+/// state included.
+pub async fn settle_missing(
+    db: &Db,
+    library_id: i64,
+    vanished: &[i64],
+    now: i64,
+    grace_ms: i64,
+) -> Result<Vec<i64>> {
+    let vanished = json_ids(vanished)?;
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "UPDATE media_files SET missing_since = ?
+         WHERE missing_since IS NULL AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(now)
+    .bind(&vanished)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM media_files
+         WHERE missing_since < ? AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(now.saturating_sub(grace_ms))
+    .bind(&vanished)
+    .execute(&mut *tx)
+    .await?;
 
-/// Removes items left empty after files were deleted: movies/episodes without files,
-/// then seasons without episodes, then series without seasons. Returns removed ids.
-pub async fn delete_empty(db: &Db, library_id: i64) -> Result<Vec<i64>> {
-    let mut removed = Vec::new();
-    let steps = [
-        "SELECT id FROM items i WHERE library_id = ? AND kind IN ('movie', 'episode')
-           AND NOT EXISTS (SELECT 1 FROM media_files f WHERE f.item_id = i.id)",
-        "SELECT id FROM items i WHERE library_id = ? AND kind = 'season'
-           AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = i.id)",
-        "SELECT id FROM items i WHERE library_id = ? AND kind = 'series'
-           AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = i.id)",
-    ];
-    for sql in steps {
+    let mut removed: Vec<i64> = Vec::new();
+    for sql in [
+        "DELETE FROM items WHERE library_id = ? AND kind IN ('movie', 'episode')
+           AND NOT EXISTS (SELECT 1 FROM media_files f WHERE f.item_id = items.id)
+         RETURNING id",
+        "DELETE FROM items WHERE library_id = ? AND kind = 'season'
+           AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)
+         RETURNING id",
+        "DELETE FROM items WHERE library_id = ? AND kind = 'series'
+           AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)
+         RETURNING id",
+    ] {
         let ids: Vec<i64> = sqlx::query_scalar(sql)
             .bind(library_id)
-            .fetch_all(db.pool())
+            .fetch_all(&mut *tx)
             .await?;
-        for id in &ids {
-            delete(db, *id).await?;
-        }
         removed.extend(ids);
     }
+
+    // Children before parents: a season's mark is read from its episodes' marks.
+    for sql in [
+        "UPDATE items SET missing_since = CASE WHEN missing_since IS NULL THEN ? END
+         WHERE library_id = ? AND kind IN ('movie', 'episode')
+           AND (missing_since IS NULL) != EXISTS (SELECT 1 FROM media_files f
+               WHERE f.item_id = items.id AND f.missing_since IS NULL)",
+        "UPDATE items SET missing_since = CASE WHEN missing_since IS NULL THEN ? END
+         WHERE library_id = ? AND kind = 'season'
+           AND (missing_since IS NULL) != EXISTS (SELECT 1 FROM items c
+               WHERE c.parent_id = items.id AND c.missing_since IS NULL)",
+        "UPDATE items SET missing_since = CASE WHEN missing_since IS NULL THEN ? END
+         WHERE library_id = ? AND kind = 'series'
+           AND (missing_since IS NULL) != EXISTS (SELECT 1 FROM items c
+               WHERE c.parent_id = items.id AND c.missing_since IS NULL)",
+    ] {
+        sqlx::query(sql)
+            .bind(now)
+            .bind(library_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     Ok(removed)
+}
+
+/// Movies and episodes of a library that are hidden because none of their files are on disk.
+pub async fn missing_count(db: &Db, library_id: i64) -> Result<u64> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM items
+         WHERE library_id = ? AND kind IN ('movie', 'episode') AND missing_since IS NOT NULL",
+    )
+    .bind(library_id)
+    .fetch_one(db.pool())
+    .await?;
+    Ok(count.max(0) as u64)
 }
 
 /// Parent chain of an item, nearest first (episode → season → series).
@@ -847,6 +924,9 @@ impl ListQuery {
 const SUBTREE: &str = "(SELECT i.id UNION ALL SELECT c.id FROM items c WHERE c.parent_id = i.id
     UNION ALL SELECT g.id FROM items g JOIN items c2 ON g.parent_id = c2.id WHERE c2.parent_id = i.id)";
 
+/// `SELECT` of [`ItemSummary`] rows from the items `i`. Sizes, resolutions and counts are of
+/// what is on disk; the caller's `WHERE` leaves out the missing items themselves
+/// (`i.missing_since IS NULL`).
 fn push_summary_select(qb: &mut QueryBuilder<Sqlite>, user_id: i64) {
     push_summary_select_with(qb, user_id, |_| {});
 }
@@ -861,7 +941,8 @@ pub(crate) fn push_summary_select_with(
     qb.push(format!(
         "SELECT i.id, i.library_id, i.parent_id, i.kind, i.title, i.year, i.index_number,
             i.index_number_end, i.premiere_date,
-            COALESCE(i.runtime_ms, (SELECT MAX(f.duration_ms) FROM media_files f WHERE f.item_id = i.id)) AS runtime_ms,
+            COALESCE(i.runtime_ms, (SELECT MAX(f.duration_ms) FROM media_files f
+               WHERE f.item_id = i.id AND f.missing_since IS NULL)) AS runtime_ms,
             i.community_rating,
             (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'poster') AS poster_tag,
             (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'backdrop') AS backdrop_tag,
@@ -871,20 +952,22 @@ pub(crate) fn push_summary_select_with(
             (SELECT m.color FROM item_images m WHERE m.item_id = i.id AND m.kind = 'backdrop') AS backdrop_color,
             (SELECT m.color FROM item_images m WHERE m.item_id = i.id AND m.kind = 'thumb') AS thumb_color,
             (SELECT MAX(s.width) FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
-               WHERE f.item_id IN {SUBTREE}) AS video_width,
+               WHERE f.missing_since IS NULL AND f.item_id IN {SUBTREE}) AS video_width,
             (SELECT MAX(s.height) FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
-               WHERE f.item_id IN {SUBTREE}) AS video_height,
+               WHERE f.missing_since IS NULL AND f.item_id IN {SUBTREE}) AS video_height,
             (SELECT s.codec FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
-               WHERE f.item_id IN {SUBTREE} ORDER BY s.height DESC, s.stream_index LIMIT 1) AS video_codec,
+               WHERE f.missing_since IS NULL AND f.item_id IN {SUBTREE}
+               ORDER BY s.height DESC, s.stream_index LIMIT 1) AS video_codec,
             (SELECT MAX(s.hdr) FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
-               WHERE f.item_id IN {SUBTREE}) AS hdr,
-            (SELECT COALESCE(SUM(f.size), 0) FROM media_files f WHERE f.item_id IN {SUBTREE}) AS total_size,
+               WHERE f.missing_since IS NULL AND f.item_id IN {SUBTREE}) AS hdr,
+            (SELECT COALESCE(SUM(f.size), 0) FROM media_files f
+               WHERE f.missing_since IS NULL AND f.item_id IN {SUBTREE}) AS total_size,
             (i.overview IS NULL OR (i.kind IN ('movie', 'series') AND NOT EXISTS
                (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.kind = 'poster'))) AS missing_metadata,
-            (SELECT COUNT(*) FROM items c WHERE c.parent_id = i.id) AS child_count,
+            (SELECT COUNT(*) FROM items c WHERE c.parent_id = i.id AND c.missing_since IS NULL) AS child_count,
             CASE WHEN i.kind IN ('series', 'season') THEN (
                 SELECT COUNT(*) FROM items e
-                WHERE e.kind = 'episode'
+                WHERE e.kind = 'episode' AND e.missing_since IS NULL
                   AND (e.parent_id = i.id OR e.parent_id IN (SELECT s.id FROM items s WHERE s.parent_id = i.id))
                   AND NOT EXISTS (SELECT 1 FROM user_item_data d
                                   WHERE d.item_id = e.id AND d.played = 1 AND d.user_id = "
@@ -966,7 +1049,7 @@ pub const MAX_IDS: i64 = 100_000;
 /// computed in a subquery so the filters can use them.
 fn push_top_level(qb: &mut QueryBuilder<Sqlite>, library_id: i64, user_id: i64, query: &ListQuery) {
     push_summary_select(qb, user_id);
-    qb.push(" WHERE i.parent_id IS NULL AND i.library_id = ");
+    qb.push(" WHERE i.missing_since IS NULL AND i.parent_id IS NULL AND i.library_id = ");
     qb.push_bind(library_id);
     if let Some(s) = query
         .search
@@ -1056,7 +1139,7 @@ pub async fn genre_sections(
 pub async fn genres(db: &Db, library_id: i64) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT DISTINCT g.value FROM items i, json_each(i.genres) g
-         WHERE i.library_id = ? AND i.parent_id IS NULL
+         WHERE i.library_id = ? AND i.parent_id IS NULL AND i.missing_since IS NULL
          ORDER BY g.value COLLATE NOCASE",
     )
     .bind(library_id)
@@ -1072,7 +1155,8 @@ pub async fn filter_options(
     let codecs: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT s.codec FROM media_streams s
          JOIN media_files f ON f.id = s.file_id JOIN items i ON i.id = f.item_id
-         WHERE i.library_id = ? AND s.kind = 'video' AND s.codec IS NOT NULL
+         WHERE i.library_id = ? AND f.missing_since IS NULL
+           AND s.kind = 'video' AND s.codec IS NOT NULL
            AND s.codec NOT IN ('mjpeg', 'png', 'bmp')
          ORDER BY s.codec",
     )
@@ -1082,7 +1166,8 @@ pub async fn filter_options(
     let sizes: Vec<(i64, i64, Option<String>)> = sqlx::query_as(
         "SELECT MAX(s.width), MAX(s.height), MAX(s.hdr) FROM media_streams s
          JOIN media_files f ON f.id = s.file_id JOIN items i ON i.id = f.item_id
-         WHERE i.library_id = ? AND s.kind = 'video' AND s.width IS NOT NULL
+         WHERE i.library_id = ? AND f.missing_since IS NULL
+           AND s.kind = 'video' AND s.width IS NOT NULL
          GROUP BY f.id",
     )
     .bind(library_id)
@@ -1131,7 +1216,7 @@ pub async fn similar(
             .push_bind(genres)
             .push("))) AS shared, i.community_rating AS rating_key");
     });
-    qb.push(" WHERE i.parent_id IS NULL AND i.id != ")
+    qb.push(" WHERE i.missing_since IS NULL AND i.parent_id IS NULL AND i.id != ")
         .push_bind(id);
     qb.push(" AND i.kind = ").push_bind(item.kind.as_str());
     push_library_filter(&mut qb, libraries);
@@ -1154,7 +1239,7 @@ pub async fn children(db: &Db, parent_id: i64, user_id: i64) -> Result<Vec<Child
     push_summary_select_with(&mut qb, user_id, |qb| {
         qb.push(", i.overview");
     });
-    qb.push(" WHERE i.parent_id = ");
+    qb.push(" WHERE i.missing_since IS NULL AND i.parent_id = ");
     qb.push_bind(parent_id);
     qb.push(" ORDER BY i.index_number IS NULL, i.index_number, i.sort_title COLLATE NOCASE, i.id");
     Ok(qb.build_query_as().fetch_all(db.pool()).await?)
@@ -1162,19 +1247,21 @@ pub async fn children(db: &Db, parent_id: i64, user_id: i64) -> Result<Vec<Child
 
 /// Whether the user has watched the item, by the condition the lists filter on: a series or
 /// season is watched when it has episodes and every one is. `None` when there is no such
-/// item.
+/// item, or it is missing.
 pub async fn watched(db: &Db, id: i64, user_id: i64) -> Result<Option<bool>> {
     let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
     qb.push(played_condition(true)).push(" FROM (");
     push_summary_select(&mut qb, user_id);
-    qb.push(" WHERE i.id = ").push_bind(id).push(") q");
+    qb.push(" WHERE i.missing_since IS NULL AND i.id = ")
+        .push_bind(id)
+        .push(") q");
     Ok(qb.build_query_scalar().fetch_optional(db.pool()).await?)
 }
 
 pub async fn summary(db: &Db, id: i64, user_id: i64) -> Result<Option<ItemSummary>> {
     let mut qb = QueryBuilder::<Sqlite>::new("");
     push_summary_select(&mut qb, user_id);
-    qb.push(" WHERE i.id = ");
+    qb.push(" WHERE i.missing_since IS NULL AND i.id = ");
     qb.push_bind(id);
     Ok(qb.build_query_as().fetch_optional(db.pool()).await?)
 }
@@ -1190,7 +1277,10 @@ pub async fn resume(
 ) -> Result<Vec<ItemSummary>> {
     let mut qb = QueryBuilder::<Sqlite>::new("");
     push_summary_select(&mut qb, user_id);
-    qb.push(" WHERE u.position_ms > 0 AND u.played = 0 AND i.kind IN ('movie', 'episode')");
+    qb.push(
+        " WHERE i.missing_since IS NULL AND i.kind IN ('movie', 'episode')
+           AND u.position_ms > 0 AND u.played = 0",
+    );
     if let Some(since) = since {
         qb.push(" AND u.last_played_at >= ").push_bind(since);
     }
@@ -1209,7 +1299,7 @@ pub async fn latest(
 ) -> Result<Vec<ItemSummary>> {
     let mut qb = QueryBuilder::<Sqlite>::new("");
     push_summary_select(&mut qb, user_id);
-    qb.push(" WHERE i.parent_id IS NULL");
+    qb.push(" WHERE i.missing_since IS NULL AND i.parent_id IS NULL");
     push_library_filter(&mut qb, libraries);
     qb.push(" ORDER BY i.created_at DESC, i.id DESC LIMIT ");
     qb.push_bind(limit.clamp(1, 100));
@@ -1233,9 +1323,12 @@ pub async fn search(
     let escaped = like_escape(query);
     let mut qb = QueryBuilder::<Sqlite>::new("");
     push_summary_select(&mut qb, user_id);
-    qb.push(" WHERE i.kind IN ('movie', 'series', 'episode') AND i.title LIKE ")
-        .push_bind(format!("%{escaped}%"))
-        .push(" ESCAPE '\\'");
+    qb.push(
+        " WHERE i.missing_since IS NULL AND i.kind IN ('movie', 'series', 'episode')
+           AND i.title LIKE ",
+    )
+    .push_bind(format!("%{escaped}%"))
+    .push(" ESCAPE '\\'");
     push_library_filter(&mut qb, libraries);
     qb.push(" ORDER BY (i.title LIKE ")
         .push_bind(format!("{escaped}%"))
@@ -1329,7 +1422,7 @@ pub async fn match_external(
         ") SELECT w.n, MIN(i.id) FROM wanted w
          JOIN item_external_ids e ON e.provider = w.provider AND e.value = w.value
          JOIN items i ON i.id = e.item_id
-         WHERE i.kind = w.kind AND i.kind IN ('movie', 'series')",
+         WHERE i.kind = w.kind AND i.kind IN ('movie', 'series') AND i.missing_since IS NULL",
     );
     push_library_filter(&mut qb, libraries);
     qb.push(" GROUP BY w.n");
@@ -1534,25 +1627,29 @@ async fn upsert_file_on(
     }
 }
 
+/// A file by id; `None` for one that is missing from disk.
 pub async fn file(db: &Db, id: i64) -> Result<Option<MediaFile>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {FILE_COLUMNS} FROM media_files WHERE id = ?"
+        "SELECT {FILE_COLUMNS} FROM media_files WHERE id = ? AND missing_since IS NULL"
     )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?)
 }
 
+/// An item's files that are on disk.
 pub async fn files_for_item(db: &Db, item_id: i64) -> Result<Vec<MediaFile>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {FILE_COLUMNS} FROM media_files WHERE item_id = ? ORDER BY path"
+        "SELECT {FILE_COLUMNS} FROM media_files
+         WHERE item_id = ? AND missing_since IS NULL ORDER BY path"
     )))
     .bind(item_id)
     .fetch_all(db.pool())
     .await?)
 }
 
-/// `(id, path)` of every file in a library, for spotting deleted files.
+/// `(id, path)` of every file in a library, missing ones included, for spotting files that
+/// are gone from disk.
 pub async fn library_file_paths(db: &Db, library_id: i64) -> Result<Vec<(i64, String)>> {
     Ok(sqlx::query_as(
         "SELECT f.id, f.path FROM media_files f JOIN items i ON i.id = f.item_id WHERE i.library_id = ?",
@@ -1562,19 +1659,29 @@ pub async fn library_file_paths(db: &Db, library_id: i64) -> Result<Vec<(i64, St
     .await?)
 }
 
-pub async fn delete_file(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM media_files WHERE id = ?")
-        .bind(id)
-        .execute(db.pool())
-        .await?;
-    Ok(())
+/// Whether a library has files stored under `folder`, missing ones included.
+pub async fn has_files_under(db: &Db, library_id: i64, folder: &str) -> Result<bool> {
+    let mut prefix = folder.to_owned();
+    if !prefix.ends_with(std::path::is_separator) {
+        prefix.push(std::path::MAIN_SEPARATOR);
+    }
+    // A range over the index on `path`: U+10FFFF sorts after everything a path goes on with.
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM media_files f JOIN items i ON i.id = f.item_id
+         WHERE f.path > ?1 AND f.path < ?1 || char(1114111) AND i.library_id = ?2)",
+    )
+    .bind(prefix)
+    .bind(library_id)
+    .fetch_one(db.pool())
+    .await?)
 }
 
-/// Files that were never probed, changed, or were probed before chapters and track details were stored.
+/// Files on disk that were never probed, changed, or were probed before chapters and track details were stored.
 pub async fn files_needing_probe(db: &Db, library_id: i64) -> Result<Vec<MediaFile>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS} FROM media_files
-         WHERE (probed_at IS NULL OR (probe_metadata_at IS NULL AND probe_error IS NULL))
+         WHERE missing_since IS NULL
+           AND (probed_at IS NULL OR (probe_metadata_at IS NULL AND probe_error IS NULL))
            AND item_id IN (SELECT id FROM items WHERE library_id = ?)
          ORDER BY id"
     )))
@@ -1583,11 +1690,12 @@ pub async fn files_needing_probe(db: &Db, library_id: i64) -> Result<Vec<MediaFi
     .await?)
 }
 
-/// Probed files without a keyframe index.
+/// Probed files on disk without a keyframe index.
 pub async fn files_needing_keyframes(db: &Db, library_id: i64) -> Result<Vec<MediaFile>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS} FROM media_files
-         WHERE probed_at IS NOT NULL AND probe_error IS NULL AND keyframes_at IS NULL
+         WHERE missing_since IS NULL
+           AND probed_at IS NOT NULL AND probe_error IS NULL AND keyframes_at IS NULL
            AND item_id IN (SELECT id FROM items WHERE library_id = ?)
          ORDER BY id"
     )))
@@ -1705,7 +1813,7 @@ pub async fn set_probe(db: &Db, file_id: i64, probe: &ProbeResult) -> Result<()>
     Ok(())
 }
 
-/// How far the library index is: files in all, files analyzed (or that couldn't be), and
+/// How far the library index is: files on disk in all, files analyzed (or that couldn't be), and
 /// files whose keyframes are indexed (or never will be: the analysis failed).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IndexProgress {
@@ -1723,7 +1831,7 @@ pub async fn index_progress(db: &Db) -> Result<IndexProgress> {
                                   OR (probe_metadata_at IS NULL AND probe_error IS NULL))), 0),
                 COALESCE(SUM(probed_at IS NOT NULL
                              AND (probe_error IS NOT NULL OR keyframes_at IS NOT NULL)), 0)
-         FROM media_files",
+         FROM media_files WHERE missing_since IS NULL",
     )
     .fetch_one(db.pool())
     .await?;
@@ -1734,11 +1842,11 @@ pub async fn index_progress(db: &Db) -> Result<IndexProgress> {
     })
 }
 
-/// Files of a library that couldn't be analyzed.
+/// Files of a library that are on disk but couldn't be analyzed.
 pub async fn probe_error_count(db: &Db, library_id: i64) -> Result<u64> {
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM media_files
-         WHERE probe_error IS NOT NULL
+         WHERE probe_error IS NOT NULL AND missing_since IS NULL
            AND item_id IN (SELECT id FROM items WHERE library_id = ?)",
     )
     .bind(library_id)
@@ -3099,8 +3207,11 @@ mod tests {
         .unwrap();
         assert_eq!(external_subtitles(&db, file).await.unwrap().len(), 1);
 
-        delete_file(&db, file).await.unwrap();
-        assert_eq!(delete_empty(&db, lib).await.unwrap(), vec![item]);
+        // Missing at 5, then still missing more than the grace period (10) later.
+        let settle = async |now| settle_missing(&db, lib, &[file], now, 10).await.unwrap();
+        assert_eq!(settle(5).await, Vec::<i64>::new());
+        assert_eq!(settle(15).await, Vec::<i64>::new());
+        assert_eq!(settle(16).await, vec![item]);
     }
 
     #[tokio::test]
@@ -3302,5 +3413,189 @@ mod tests {
         let kept = before.iter().find(|s| s.path == "/m/a.en.srt").unwrap();
         assert_eq!(after[0].id, kept.id);
         db.close().await;
+    }
+
+    /// A title without a file on disk is in no answer to a user, and the scanner still finds
+    /// it. What is on disk alone counts for the titles that stay.
+    #[tokio::test]
+    async fn missing_titles_and_files_are_left_out() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let uhd = (3840, 2160, "hevc", Some("hdr10"));
+        let gone = movie_with_video(&db, lib, "Gone", 500, uhd).await;
+        let kept = movie_with_video(&db, lib, "Kept", 100, (1280, 720, "h264", None)).await;
+        for id in [gone, kept] {
+            let genres = ItemMetadata {
+                genres: Some(vec![
+                    if id == gone { "Lost" } else { "Found" }.into(),
+                    "Both".into(),
+                ]),
+                ..Default::default()
+            };
+            set_metadata(&db, id, &genres).await.unwrap();
+            set_external_id(&db, id, "tmdb", &id.to_string())
+                .await
+                .unwrap();
+            crate::user_data::set_progress(&db, user, id, 400_000, Some(1_000_000))
+                .await
+                .unwrap();
+        }
+        // The kept movie also had a better version, which is gone too.
+        let (better, _) = upsert_file(&db, kept, "/m/Kept 4K.mkv", 900, 1)
+            .await
+            .unwrap();
+        add_video(&db, kept, "/m/Kept 1080p.mkv", (1920, 1080)).await;
+        let paths = library_file_paths(&db, lib).await.unwrap();
+        let id_of = |path: &str| paths.iter().find(|(_, p)| p == path).unwrap().0;
+        let vanished = [id_of("/m/Gone.mkv"), better, id_of("/m/Kept 1080p.mkv")];
+        clear_library_metadata_refreshed(&db, lib).await.unwrap();
+
+        let ids = |rows: Vec<ItemSummary>| -> Vec<i64> {
+            let mut ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        // Everything that answers with titles, as `(query, ids)`.
+        let answers = async || -> Vec<(&str, Vec<i64>)> {
+            let query = ListQuery {
+                limit: 50,
+                ..Default::default()
+            };
+            let (page, total) = list_top_level(&db, lib, user, &query).await.unwrap();
+            assert_eq!(total, page.len() as i64);
+            let wanted = [gone, kept].map(|id| ExternalMatch {
+                kind: ItemKind::Movie,
+                ids: vec![("tmdb".into(), id.to_string())],
+            });
+            let mut answers = vec![
+                ("list", ids(page)),
+                (
+                    "ids",
+                    list_top_level_ids(&db, lib, user, &query).await.unwrap(),
+                ),
+                ("latest", ids(latest(&db, user, None, 50).await.unwrap())),
+                (
+                    "resume",
+                    ids(resume(&db, user, None, None, 50).await.unwrap()),
+                ),
+                (
+                    "search",
+                    ids(search(&db, user, None, "e", 50).await.unwrap()),
+                ),
+                (
+                    "match",
+                    match_external(&db, None, &wanted)
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .flatten()
+                        .collect(),
+                ),
+                (
+                    "metadata",
+                    needing_metadata(&db, lib)
+                        .await
+                        .unwrap()
+                        .iter()
+                        .map(|i| i.id)
+                        .collect(),
+                ),
+            ];
+            let (mut summaries, mut watch) = (vec![], vec![]);
+            for id in [gone, kept] {
+                summaries.extend(summary(&db, id, user).await.unwrap().map(|s| s.id));
+                watch.extend(watched(&db, id, user).await.unwrap().map(|_| id));
+            }
+            answers.push(("summary", summaries));
+            answers.push(("watched", watch));
+            for (_, ids) in &mut answers {
+                ids.sort_unstable();
+            }
+            answers
+        };
+        for (query, ids) in answers().await {
+            assert_eq!(ids, [gone, kept], "{query}, before");
+        }
+        assert_eq!(
+            ids(similar(&db, kept, user, None, 50).await.unwrap()),
+            [gone]
+        );
+        assert_eq!(missing_count(&db, lib).await.unwrap(), 0);
+
+        let removed = settle_missing(&db, lib, &vanished, 7, 1).await.unwrap();
+        assert_eq!(removed, Vec::<i64>::new());
+        for (query, ids) in answers().await {
+            assert_eq!(ids, [kept], "{query}");
+        }
+        assert_eq!(
+            ids(similar(&db, kept, user, None, 50).await.unwrap()),
+            Vec::<i64>::new()
+        );
+        assert_eq!(missing_count(&db, lib).await.unwrap(), 1);
+        assert_eq!(genres(&db, lib).await.unwrap(), ["Both", "Found"]);
+        let (sections, total) = genre_sections(&db, lib, user, &ListQuery::default())
+            .await
+            .unwrap();
+        assert_eq!((sections.len(), total), (2, 1));
+        assert_eq!(
+            filter_options(&db, lib).await.unwrap(),
+            (vec!["h264".to_owned()], vec![Resolution::Hd], false)
+        );
+
+        // The kept movie is what is left of it.
+        let row = summary(&db, kept, user).await.unwrap().unwrap();
+        assert_eq!((row.total_size, row.video_height), (100, Some(720)));
+        assert_eq!(files_for_item(&db, kept).await.unwrap().len(), 1);
+        assert!(file(&db, better).await.unwrap().is_none());
+        assert!(files_needing_probe(&db, lib).await.unwrap().is_empty());
+        assert_eq!(files_needing_keyframes(&db, lib).await.unwrap().len(), 1);
+        assert_eq!(index_progress(&db).await.unwrap().files, 1);
+
+        // The scanner sees everything, and a file that is back brings its title back.
+        assert_eq!(library_file_paths(&db, lib).await.unwrap().len(), 4);
+        assert_eq!(
+            get(&db, gone).await.unwrap().unwrap().missing_since,
+            Some(7)
+        );
+        upsert_file(&db, gone, "/m/Gone.mkv", 500, 1).await.unwrap();
+        settle_missing(&db, lib, &[], 9, 1).await.unwrap();
+        assert_eq!(get(&db, gone).await.unwrap().unwrap().missing_since, None);
+        for (query, ids) in answers().await {
+            assert_eq!(ids, [gone, kept], "{query}, after");
+        }
+    }
+
+    #[tokio::test]
+    async fn files_are_found_under_their_folder_only() {
+        let db = test_support::db().await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let other = test_support::library(&db, LibraryKind::Movies).await;
+        let (item, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, "movie:a", "A"))
+            .await
+            .unwrap();
+        let folder = |parts: &[&str]| -> String {
+            let path: std::path::PathBuf = [std::path::MAIN_SEPARATOR_STR]
+                .iter()
+                .chain(parts)
+                .collect();
+            path.to_string_lossy().into_owned()
+        };
+        upsert_file(
+            &db,
+            item,
+            &folder(&["media", "films", "\u{10FFFD}.mkv"]),
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+        let under =
+            async |lib, parts: &[&str]| has_files_under(&db, lib, &folder(parts)).await.unwrap();
+        assert!(under(lib, &["media", "films"]).await);
+        assert!(under(lib, &["media"]).await && under(lib, &[]).await);
+        assert!(!under(lib, &["media", "film"]).await, "a longer name");
+        assert!(!under(lib, &["media", "shows"]).await);
+        assert!(!under(other, &["media", "films"]).await);
     }
 }

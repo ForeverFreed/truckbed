@@ -8,7 +8,7 @@
 //!   whole file). The owner can pause it; a pause stops the read in flight and survives a
 //!   restart. Playback analyzes a file itself when the index hasn't reached it.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -18,7 +18,7 @@ use futures::StreamExt;
 use tokio::sync::{Notify, watch};
 use truckbed_core::events::Event;
 use truckbed_db::items::MediaFile;
-use truckbed_db::{Db, DbError, items, libraries, meta};
+use truckbed_db::{Db, DbError, items, libraries, meta, now_ms};
 use truckbed_events::EventBus;
 
 use crate::probe::Prober;
@@ -328,23 +328,13 @@ impl LibraryManager {
         }));
 
         let mut report = ScanReport::default();
-        // Folders that are gone are a problem of their own; they're left out of the count
+        // Unavailable folders are a problem of their own; they're left out of the count
         // stored for the library.
         let mut missing_roots = 0;
-        let mut seen = HashSet::new();
-        let mut available = Vec::new();
-        for (n, root) in library.paths.iter().enumerate() {
-            let root = PathBuf::from(root);
-            let probe_root = root.clone();
-            let exists = tokio::task::spawn_blocking(move || probe_root.is_dir())
-                .await
-                .unwrap_or(false);
-            if !exists {
-                tracing::warn!(library_id, root = %root.display(), "library folder unavailable; keeping its items");
-                report.failed += 1;
-                missing_roots += 1;
-                continue;
-            }
+        let mut found = scan::Found::default();
+        for (n, path) in library.paths.iter().enumerate() {
+            let root = PathBuf::from(path);
+            let has_files = items::has_files_under(db, library_id, path).await?;
             let walk_root = root.clone();
             let walk = tokio::task::spawn_blocking(move || scan::walk(&walk_root))
                 .await
@@ -352,11 +342,18 @@ impl LibraryManager {
             for error in &walk.errors {
                 tracing::warn!(library_id, "scan: {error}");
             }
+            if !walk.available(has_files) {
+                tracing::warn!(library_id, root = %root.display(), "library folder unavailable; keeping its items");
+                report.failed += 1;
+                missing_roots += 1;
+                found.unavailable.push(root);
+                continue;
+            }
             report.failed += walk.errors.len() as u64;
             let plan = scan::plan(library.kind, &root, walk.files);
-            scan::apply(db, bus, library_id, &plan, &mut seen, &mut report).await?;
+            scan::apply(db, bus, library_id, &plan, &mut found.seen, &mut report).await?;
             self.wake_index();
-            available.push(root);
+            found.available.push(root);
             self.set_status(Some(TaskStatus {
                 library_id,
                 phase: Phase::Scanning,
@@ -364,7 +361,7 @@ impl LibraryManager {
                 total: library.paths.len() as u64,
             }));
         }
-        scan::remove_missing(db, bus, library_id, &available, &seen, &mut report).await?;
+        scan::mark_missing(db, bus, library_id, &found, now_ms(), &mut report).await?;
 
         if refresh_all {
             items::clear_library_metadata_refreshed(db, library_id).await?;
@@ -824,7 +821,19 @@ mod tests {
         );
         assert_eq!(items::probe_error_count(&db, lib).await.unwrap(), 1);
 
+        // Gone from disk: missing first (another movie keeps the folder from looking
+        // unmounted), and removed by a scan more than 30 days later.
+        std::fs::write(dir.path().join("Heat (1995).mkv"), b"not a video").unwrap();
         std::fs::remove_file(&movie_file).unwrap();
+        let hidden = manager.scan(lib, false).await.unwrap();
+        assert_eq!((hidden.added, hidden.removed), (1, 0));
+        truckbed_db::sqlx::query(
+            "UPDATE media_files SET missing_since = missing_since - 31 * 86400000
+             WHERE missing_since IS NOT NULL",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
         let removed = manager.scan(lib, false).await.unwrap();
         assert_eq!(removed.removed, 1);
     }

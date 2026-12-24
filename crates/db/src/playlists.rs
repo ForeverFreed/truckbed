@@ -6,8 +6,9 @@
 //! inside one `BEGIN IMMEDIATE` transaction, so two requests can't both pass a cap that
 //! only one of them fits under.
 //!
-//! Reads take the caller's visible libraries: an entry in a library the account can't see
-//! is left out of the answers and the counts, but stays stored.
+//! Reads take the caller's visible libraries: an entry in a library the account can't see,
+//! or whose title is missing from disk, is left out of the answers and the counts, but stays
+//! stored.
 
 use sqlx::{FromRow, QueryBuilder, Sqlite, Transaction};
 use truckbed_core::model::ItemKind;
@@ -26,7 +27,7 @@ pub struct Playlist {
     pub id: i64,
     pub user_id: i64,
     pub name: String,
-    /// Entries in libraries the reader can see.
+    /// Entries the reader can see.
     pub item_count: i64,
     /// Their running time added up; titles without one count as 0.
     pub runtime_ms: i64,
@@ -59,15 +60,16 @@ fn push_playlist_select(qb: &mut QueryBuilder<Sqlite>, libraries: Option<&[i64]>
     qb.push(
         "SELECT p.id, p.user_id, p.name, p.created_at, p.updated_at,
             (SELECT COUNT(*) FROM playlist_entries e JOIN items i ON i.id = e.item_id
-             WHERE e.playlist_id = p.id",
+             WHERE e.playlist_id = p.id AND i.missing_since IS NULL",
     );
     push_library_filter(qb, libraries);
     qb.push(
         ") AS item_count,
             (SELECT COALESCE(SUM(COALESCE(i.runtime_ms,
-                (SELECT MAX(f.duration_ms) FROM media_files f WHERE f.item_id = i.id), 0)), 0)
+                (SELECT MAX(f.duration_ms) FROM media_files f
+                 WHERE f.item_id = i.id AND f.missing_since IS NULL), 0)), 0)
              FROM playlist_entries e JOIN items i ON i.id = e.item_id
-             WHERE e.playlist_id = p.id",
+             WHERE e.playlist_id = p.id AND i.missing_since IS NULL",
     );
     push_library_filter(qb, libraries);
     qb.push(") AS runtime_ms FROM playlists p");
@@ -159,7 +161,10 @@ pub async fn entries(
                    WHERE se.id = i.parent_id) END AS season_number",
         );
     });
-    qb.push(" JOIN playlist_entries pe ON pe.item_id = i.id WHERE pe.playlist_id = ");
+    qb.push(
+        " JOIN playlist_entries pe ON pe.item_id = i.id
+         WHERE i.missing_since IS NULL AND pe.playlist_id = ",
+    );
     qb.push_bind(playlist_id);
     push_library_filter(&mut qb, libraries);
     qb.push(" ORDER BY pe.position, pe.item_id");
@@ -191,10 +196,11 @@ async fn touch(tx: &mut Transaction<'_, Sqlite>, playlist_id: i64) -> Result<()>
 /// [`crate::series::next_episode`]). Titles whose files are gone are left out; so is an id
 /// that is no item.
 async fn playable(tx: &mut Transaction<'_, Sqlite>, item_id: i64) -> Result<Vec<i64>> {
-    let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM items WHERE id = ?")
-        .bind(item_id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT kind FROM items WHERE id = ? AND missing_since IS NULL")
+            .bind(item_id)
+            .fetch_optional(&mut **tx)
+            .await?;
     let Some(kind) = kind else {
         return Ok(Vec::new());
     };
@@ -549,7 +555,11 @@ mod tests {
         );
 
         // An entry goes when its title leaves the library.
-        crate::items::delete(&db, movie).await.unwrap();
+        sqlx::query("DELETE FROM items WHERE id = ?")
+            .bind(movie)
+            .execute(db.pool())
+            .await
+            .unwrap();
         assert_eq!(order(&db, id).await, [s1e2, s1e1, s2e1]);
     }
 

@@ -2,11 +2,12 @@
 //!
 //! Split in two so the interesting part is testable without a database:
 //! [`plan`] turns a list of files into movies / series / seasons / episodes, and
-//! [`apply`] writes a plan to the database and removes what disappeared.
+//! [`apply`] writes a plan to the database. [`mark_missing`] then deals with what disappeared
+//! (docs/decisions.md#a-scan-never-deletes-at-once).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use truckbed_core::events::Event;
 use truckbed_core::model::{ItemKind, LibraryKind};
@@ -15,6 +16,9 @@ use truckbed_db::{Db, DbError};
 use truckbed_events::EventBus;
 
 use crate::naming::{self, NameIds};
+
+/// Days a file stays missing before a scan that still doesn't find it deletes it.
+pub const MISSING_GRACE_DAYS: i64 = 30;
 
 /// A video file found on disk.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +35,54 @@ pub struct FoundFile {
 pub struct Walk {
     pub files: Vec<FoundFile>,
     pub errors: Vec<String>,
+    /// The folder isn't one, or reading it failed. (A folder below it that can't be read is
+    /// one of `errors`.)
+    pub unreadable: bool,
+}
+
+impl Walk {
+    /// Whether what the walk found can be trusted: not when the folder couldn't be read, nor
+    /// when no video is left in it although the library has files there (`has_files`): a
+    /// share that isn't mounted leaves its empty mount point behind.
+    pub fn available(&self, has_files: bool) -> bool {
+        !self.unreadable && (!self.files.is_empty() || !has_files)
+    }
+}
+
+/// [`Walk::available`] without the whole walk: stops at the first video. After `within` a
+/// folder that answers but showed none so far counts as available. Blocking: call from
+/// `spawn_blocking`.
+pub fn folder_available(root: &Path, has_files: bool, within: Duration) -> bool {
+    if !has_files {
+        return std::fs::read_dir(root).is_ok();
+    }
+    if !root.is_dir() {
+        return false;
+    }
+    let started = Instant::now();
+    let entries = walkdir::WalkDir::new(root)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !naming::is_ignored(e.path()));
+    for entry in entries {
+        match entry {
+            Ok(e) if is_video(&e) => return true,
+            Err(e) if is_of_root(&e) => return false,
+            _ if started.elapsed() > within => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn is_video(entry: &walkdir::DirEntry) -> bool {
+    entry.file_type().is_file() && naming::has_extension(entry.path(), naming::VIDEO_EXTENSIONS)
+}
+
+/// Whether a walk's error is about reading the folder it started at. An error while listing
+/// a folder has no path and the depth of the entries in it.
+fn is_of_root(e: &walkdir::Error) -> bool {
+    e.depth() == 0 || (e.depth() == 1 && e.path().is_none())
 }
 
 /// Walks `root` (following symlinks; loops are detected) and collects video files with their
@@ -41,6 +93,10 @@ pub struct Walk {
 /// invalid bytes replaced, it couldn't be opened again.
 pub fn walk(root: &Path) -> Walk {
     let mut walk = Walk::default();
+    if !root.is_dir() {
+        walk.unreadable = true;
+        return walk;
+    }
     let mut videos = Vec::new();
     let mut subtitles: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     let mut unreadable_names = Vec::new();
@@ -72,6 +128,7 @@ pub fn walk(root: &Path) -> Walk {
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
+                walk.unreadable |= is_of_root(&e);
                 walk.errors.push(e.to_string());
                 continue;
             }
@@ -80,7 +137,7 @@ pub fn walk(root: &Path) -> Walk {
             continue;
         }
         let path = entry.path();
-        if naming::has_extension(path, naming::VIDEO_EXTENSIONS) {
+        if is_video(&entry) {
             match entry.metadata() {
                 Ok(meta) => {
                     let mtime_ms = meta
@@ -387,8 +444,19 @@ pub struct ScanReport {
     pub changed_files: Vec<i64>,
 }
 
+/// What a scan's walks found, for [`mark_missing`].
+#[derive(Debug, Default)]
+pub struct Found {
+    /// The path of every video.
+    pub seen: HashSet<String>,
+    /// The library's folders that could be walked.
+    pub available: Vec<PathBuf>,
+    /// The ones that couldn't ([`Walk::available`]).
+    pub unavailable: Vec<PathBuf>,
+}
+
 /// Writes a plan for library `library_id`. `seen` collects the paths of every file in the
-/// plan, for [`remove_missing`].
+/// plan ([`Found::seen`]).
 ///
 /// Each movie, and each series with its seasons and episodes, is written in one transaction.
 /// What a title adds to `report` and `seen`, and its `item_added` events, follow its commit.
@@ -575,27 +643,41 @@ impl Title {
     }
 }
 
-/// Deletes files that are gone from disk, then items left without files.
+/// Marks the files that are gone from disk as missing at `now` (Unix ms) and deletes those
+/// missing for more than [`MISSING_GRACE_DAYS`], then hides the titles without a file on disk
+/// and deletes the ones without a file row.
 ///
-/// Only files under `available_roots` are considered: if a root is unreachable (NFS share
-/// down, USB disk unplugged) its items are kept rather than wiped from the library.
-pub async fn remove_missing(
+/// Only files under an available folder are considered: under one that is unreachable (NFS
+/// share down, USB disk unplugged) nothing changes.
+pub async fn mark_missing(
     db: &Db,
     bus: &EventBus,
     library_id: i64,
-    available_roots: &[PathBuf],
-    seen: &HashSet<String>,
+    found: &Found,
+    now: i64,
     report: &mut ScanReport,
 ) -> Result<(), DbError> {
-    for (file_id, path) in items::library_file_paths(db, library_id).await? {
-        let under_available_root = available_roots
-            .iter()
-            .any(|r| Path::new(&path).starts_with(r));
-        if under_available_root && !seen.contains(&path) {
-            items::delete_file(db, file_id).await?;
-        }
+    let under =
+        |roots: &[PathBuf], path: &str| roots.iter().any(|r| Path::new(path).starts_with(r));
+    let vanished: Vec<i64> = items::library_file_paths(db, library_id)
+        .await?
+        .into_iter()
+        .filter(|(_, path)| {
+            !found.seen.contains(path)
+                && under(&found.available, path)
+                && !under(&found.unavailable, path)
+        })
+        .map(|(id, _)| id)
+        .collect();
+    if !vanished.is_empty() {
+        tracing::info!(
+            library_id,
+            files = vanished.len(),
+            "files missing from disk; each is deleted after {MISSING_GRACE_DAYS} days"
+        );
     }
-    for item_id in items::delete_empty(db, library_id).await? {
+    let grace = MISSING_GRACE_DAYS * 86_400_000;
+    for item_id in items::settle_missing(db, library_id, &vanished, now, grace).await? {
         report.removed += 1;
         bus.publish(Event::ItemRemoved {
             item_id,
@@ -737,6 +819,60 @@ mod tests {
             .map(|s| s.language.as_deref())
             .collect();
         assert_eq!(forced, vec![Some("ger")]);
+    }
+
+    #[test]
+    fn a_folder_without_its_videos_is_not_available() {
+        let within = Duration::from_secs(60);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("movies");
+        let both = |has_files: bool| {
+            let whole = walk(&root).available(has_files);
+            assert_eq!(
+                folder_available(&root, has_files, within),
+                whole,
+                "the quick check follows the scan's rule"
+            );
+            whole
+        };
+        assert!(!both(false) && !both(true), "no such folder");
+        std::fs::write(&root, b"x").unwrap();
+        assert!(!both(false) && !both(true), "a file");
+        std::fs::remove_file(&root).unwrap();
+
+        std::fs::create_dir(&root).unwrap();
+        assert!(both(false), "empty, and so is the library");
+        assert!(!both(true), "empty, but the library has files in it");
+        std::fs::write(root.join("notes.txt"), b"x").unwrap();
+        std::fs::write(root.join("sample.mkv"), b"x").unwrap();
+        assert!(!both(true), "nothing a scan would add");
+        std::fs::create_dir(root.join("Alien (1979)")).unwrap();
+        std::fs::write(root.join("Alien (1979)/Alien.mkv"), b"x").unwrap();
+        assert!(both(true) && both(false));
+    }
+
+    /// The folder itself failing to be read is told apart from something in it failing.
+    #[test]
+    fn only_the_folders_own_errors_make_it_unreadable() {
+        let first_error = |root: &Path| {
+            walkdir::WalkDir::new(root)
+                .follow_links(true)
+                .into_iter()
+                .find_map(Result::err)
+        };
+        let dir = tempfile::tempdir().unwrap();
+        assert!(first_error(dir.path()).is_none());
+        let gone = first_error(&dir.path().join("gone")).unwrap();
+        assert!(is_of_root(&gone), "{gone}");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("nowhere", dir.path().join("dangling")).unwrap();
+            let inside = first_error(dir.path()).unwrap();
+            assert!(!is_of_root(&inside), "{inside}");
+            let walk = walk(dir.path());
+            assert!(!walk.unreadable);
+            assert_eq!(walk.errors.len(), 1, "{:?}", walk.errors);
+        }
     }
 
     #[cfg(unix)]
@@ -886,5 +1022,80 @@ mod tests {
         assert_eq!(report.added, 4);
         assert_eq!(report.changed_files.len(), 2);
         assert_eq!(added_items(&mut rx), report.new_items);
+    }
+
+    /// Missing files are kept for the grace period, then go, and their titles after them.
+    #[tokio::test]
+    async fn a_file_missing_for_over_30_days_is_deleted_with_its_title() {
+        const DAY: i64 = 86_400_000;
+        let db = Db::in_memory().await.unwrap();
+        let root = Path::new("/tv");
+        let library = truckbed_db::libraries::create(
+            &db,
+            "Shows",
+            LibraryKind::Shows,
+            &[root.to_string_lossy().into_owned()],
+        )
+        .await
+        .unwrap();
+        let bus = EventBus::default();
+        let (one, two) = ("/tv/Show/Show - S01E01.mkv", "/tv/Show/Show - S01E02.mkv");
+        let mut report = ScanReport::default();
+        // A scan at `now` that finds `files`, or whose folder is unavailable (`None`).
+        let scan = async |files: Option<&[&str]>, now: i64, report: &mut ScanReport| {
+            let mut found = Found::default();
+            match files {
+                Some(files) => {
+                    let files = files.iter().map(|f| file(f)).collect();
+                    let plan = plan(LibraryKind::Shows, root, files);
+                    apply(&db, &bus, library, &plan, &mut found.seen, report)
+                        .await
+                        .unwrap();
+                    found.available.push(root.into());
+                }
+                None => found.unavailable.push(root.into()),
+            }
+            mark_missing(&db, &bus, library, &found, now, report)
+                .await
+                .unwrap();
+        };
+        scan(Some(&[one, two]), 0, &mut report).await;
+        assert_eq!(stored_titles(&db).await.len(), 4);
+        let mut rx = bus.subscribe();
+
+        scan(Some(&[two]), DAY, &mut report).await;
+        scan(Some(&[two]), 31 * DAY, &mut report).await;
+        assert_eq!(
+            stored_titles(&db).await.len(),
+            4,
+            "30 days to the millisecond: kept"
+        );
+        scan(None, 100 * DAY, &mut report).await;
+        assert_eq!(
+            stored_titles(&db).await.len(),
+            4,
+            "a scan that couldn't look deletes nothing"
+        );
+        assert_eq!(report.removed, 0);
+
+        scan(Some(&[two]), 31 * DAY + 1, &mut report).await;
+        assert_eq!(
+            stored_titles(&db).await,
+            ["Show", "Season 1", "Episode 2"],
+            "only the episode that was gone"
+        );
+        let files = items::library_file_paths(&db, library).await.unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(report.removed, 1);
+
+        // The last episode takes its season and series along.
+        scan(Some(&[]), 40 * DAY, &mut report).await;
+        scan(Some(&[]), 71 * DAY, &mut report).await;
+        assert_eq!(stored_titles(&db).await, Vec::<String>::new());
+        assert_eq!(report.removed, 4);
+        let removed = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|e| matches!(**e, Event::ItemRemoved { .. }))
+            .count();
+        assert_eq!(removed, 4);
     }
 }

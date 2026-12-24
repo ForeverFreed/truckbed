@@ -21,6 +21,7 @@ const KNOWN = [
   "ffprobe_missing",
   "library_folder_missing",
   "scan_failures",
+  "library_titles_missing",
   "errors_logged",
   "restart_required",
   "email_links_unavailable",
@@ -39,6 +40,7 @@ const FIX: Record<Known, string> = {
   ffprobe_missing: "/admin/libraries",
   library_folder_missing: "/admin/libraries",
   scan_failures: "/admin/logs?level=warn",
+  library_titles_missing: "/admin/libraries",
   errors_logged: "/admin/logs?level=error",
   restart_required: "/admin/about",
   email_links_unavailable: "/admin/users?field=email.smtp_host",
@@ -78,6 +80,8 @@ function problemText(p: Problem, t: TFunction): string {
       return t("problems.library_folder_missing", { library: v.library ?? "", path: v.path ?? "" });
     case "scan_failures":
       return t("problems.scan_failures", { library: v.library ?? "", count: Number(v.count ?? 0) });
+    case "library_titles_missing":
+      return t("problems.library_titles_missing", { library: v.library ?? "", count: Number(v.count ?? 0), days: v.days ?? "" });
     case "errors_logged":
       return t("problems.errors_logged", { count: Number(v.count ?? 0) });
     case "restart_required":

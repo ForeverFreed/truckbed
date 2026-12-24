@@ -1523,7 +1523,7 @@ export interface paths {
         };
         /**
          * Your playlists, by name. Counts and running times leave out the titles in libraries you
-         *     can't see.
+         *     can't see and the ones missing from disk.
          */
         get: operations["list_playlists"];
         put?: never;
@@ -1543,8 +1543,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One of your playlists with its titles in order. Titles in libraries you can't see are
-         *     left out, not removed.
+         * One of your playlists with its titles in order. Titles in libraries you can't see, or
+         *     missing from disk, are left out, not removed.
          */
         get: operations["get_playlist"];
         put?: never;
@@ -4362,8 +4362,8 @@ export interface components {
         Problem: {
             /**
              * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-             *     `scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,
-             *     `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
+             *     `scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,
+             *     `email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
              *     `plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be
              *     added; show a generic text for unknown ones.
              */

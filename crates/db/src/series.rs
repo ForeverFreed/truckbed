@@ -2,8 +2,8 @@
 
 use crate::{Db, Result, now_ms};
 
-/// Ordered playable episodes; keep the current episode even if its file has gone missing so
-/// the player can still advance past it. A series starts at its first unwatched episode.
+/// The episode after `after`, or else the first unwatched one, in season and episode order.
+/// Only an episode with a file on disk is answered.
 pub async fn next_episode(
     db: &Db,
     series_id: i64,

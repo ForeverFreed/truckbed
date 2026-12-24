@@ -4449,7 +4449,7 @@
         "tags": [
           "playlists"
         ],
-        "summary": "Your playlists, by name. Counts and running times leave out the titles in libraries you\ncan't see.",
+        "summary": "Your playlists, by name. Counts and running times leave out the titles in libraries you\ncan't see and the ones missing from disk.",
         "operationId": "list_playlists",
         "responses": {
           "200": {
@@ -4539,7 +4539,7 @@
         "tags": [
           "playlists"
         ],
-        "summary": "One of your playlists with its titles in order. Titles in libraries you can't see are\nleft out, not removed.",
+        "summary": "One of your playlists with its titles in order. Titles in libraries you can't see, or\nmissing from disk, are left out, not removed.",
         "operationId": "get_playlist",
         "parameters": [
           {
@@ -12807,7 +12807,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,\n`plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,\n`plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be\nadded; show a generic text for unknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,\n`email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,\n`plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be\nadded; show a generic text for unknown ones."
           },
           "detail": {
             "type": [

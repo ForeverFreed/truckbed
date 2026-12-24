@@ -26,7 +26,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
 
 /// Loads an item the user may see, or 404 (also for items in libraries they can't access,
-/// so ids don't leak).
+/// so ids don't leak, and for ones missing from disk, which are hidden from everyone).
 pub(crate) async fn visible_item(
     state: &AppState,
     current: &CurrentUser,
@@ -34,7 +34,7 @@ pub(crate) async fn visible_item(
 ) -> ApiResult<items::Item> {
     items::get(&state.db, id)
         .await?
-        .filter(|i| current.user.can_access_library(i.library_id))
+        .filter(|i| i.missing_since.is_none() && current.user.can_access_library(i.library_id))
         .ok_or_else(|| ApiError::not_found("item"))
 }
 
