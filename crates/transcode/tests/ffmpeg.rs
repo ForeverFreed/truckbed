@@ -1332,7 +1332,14 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
 async fn converted_hdr_is_sdr_for_a_client_that_shows_hdr() {
     let path = sample("movies/HDR Test Pattern (2023)/HDR Test Pattern (2023).mkv");
     let work = tempfile::tempdir().unwrap();
-    let m = manager(work.path()).await;
+    // Short segments: tone-mapping 4K on the processor is slow.
+    let config = TranscodeConfig {
+        work_dir: work.path().to_path_buf(),
+        segment_secs: 2,
+        segment_wait: Duration::from_secs(60),
+        ..Default::default()
+    };
+    let m = TranscodeManager::start(config, software()).await.unwrap();
     let caps = ClientCapabilities {
         hdr: true,
         max_height: Some(480),
