@@ -586,16 +586,17 @@ impl Rendition {
         self.touch();
         self.position.store(index, Ordering::Relaxed);
         let deadline = Instant::now() + self.config.segment_wait;
-        // Restart the encoder at most once per request.
-        let mut restarted = false;
+        // The jobs this request started: one, and another when a request elsewhere took the
+        // encoder away before it got here.
+        let mut started: Vec<u32> = Vec::new();
         loop {
             let notified = self.changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             {
                 let mut st = self.state.lock().await;
-                st.requested = index;
                 if st.ready.contains(&index) {
+                    st.requested = index;
                     self.throttle(&mut st);
                     let rendition = self.clone();
                     tokio::spawn(async move { rendition.prune(Some(index)).await });
@@ -604,15 +605,22 @@ impl Rendition {
                 if let Some(e) = &st.error {
                     return Err(SessionError::Failed(e.clone()));
                 }
-                let reachable = st
-                    .job
-                    .as_ref()
-                    .is_some_and(|j| j.retrying || j.will_reach(&self.plan, index));
-                if reachable || restarted {
+                let job = st.job.as_ref();
+                let reachable = job.is_some_and(|j| j.retrying || j.will_reach(&self.plan, index));
+                // Another request's job is left alone until it has made what it was started
+                // for, so requests far apart are answered one after the other.
+                let free = job.is_none_or(|j| j.exited || j.produced.is_some());
+                if reachable {
+                    st.requested = index;
                     self.throttle(&mut st);
-                } else {
+                } else if started.is_empty()
+                    || (started.len() < 2
+                        && free
+                        && job.is_none_or(|j| Some(&j.id) != started.last()))
+                {
+                    st.requested = index;
                     self.start_job(&mut st, index)?;
-                    restarted = true;
+                    started.extend(st.job.as_ref().map(|j| j.id));
                 }
             }
             let left = deadline.saturating_duration_since(Instant::now());

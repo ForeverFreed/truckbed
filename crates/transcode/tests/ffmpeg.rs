@@ -1562,9 +1562,8 @@ async fn close_keyframes_are_played_by_one_job() {
         let init = r.init_segment().await.unwrap();
         let at = start_of(&init, &segment);
         assert!((at - r.plan.start_ms(i)).abs() <= 45, "segment {i} at {at}");
-        let expected = if i + 1 < segments { 48 } else { 288 - 5 * 48 };
         let held = frames(&init, &segment);
-        assert!(held.abs_diff(expected) <= 1, "segment {i}: {held} frames");
+        assert!(held.abs_diff(48) <= 1, "segment {i}: {held} frames");
     }
     m.stop_all().await;
 }
@@ -1596,6 +1595,39 @@ async fn a_pair_of_close_keyframes_starts_two_segments() {
         held.push(frames(&r.init_segment().await.unwrap(), &segment));
     }
     assert_eq!((held, runs()), (vec![1, 49, 50, 50], 1));
+    m.stop_all().await;
+}
+
+/// Two requests far apart in one quality at the same moment are both answered.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn requests_far_apart_are_both_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, runs) = counting_manager(dir.path()).await;
+    let req = Request {
+        force_transcode: true,
+        ..Default::default()
+    };
+    let s = start(
+        &m,
+        &long_clip(dir.path()),
+        &ClientCapabilities::default(),
+        req,
+    )
+    .await;
+    let r = s.top().clone();
+    r.init_segment().await.unwrap();
+    let last = r.plan.len() - 1;
+    let before = runs();
+    let began = std::time::Instant::now();
+    let (a, b, c) = tokio::join!(r.segment(last), r.segment(1), r.segment(last / 2 + 1));
+    let took = began.elapsed();
+    let runs = runs() - before;
+    assert!(
+        a.is_ok() && b.is_ok() && c.is_ok(),
+        "after {took:?}, {runs} runs: {a:?} {b:?} {c:?}"
+    );
     m.stop_all().await;
 }
 
