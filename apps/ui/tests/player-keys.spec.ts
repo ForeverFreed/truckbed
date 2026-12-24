@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { installDirectShell, leavePlayer, playDirect } from "./fakePlayer";
-import { setUp } from "./fixtures";
+import { fakeLog, installDirectShell, leavePlayer, playDirect } from "./fakePlayer";
+import { openPlayer, setUp } from "./fixtures";
 import { idle } from "./wait";
 
 /**
@@ -62,5 +62,33 @@ test("on the seek bar the arrow keys do what they do everywhere in the player", 
   await page.keyboard.press("ArrowLeft");
   await expect.poll(() => at(page)).toBe(clicked - 10);
   await idle(page);
+  await leavePlayer(page);
+});
+
+test("with single-key shortcuts off, letters and digits do nothing in the player", async ({ page }, info) => {
+  const movie = await setUp(page, `keys-off-${info.project.name}`);
+  await installDirectShell(page);
+  const prefs = (await (await page.request.get("/api/v1/me/preferences")).json()) as object;
+  expect((await page.request.put("/api/v1/me/preferences", { data: { ...prefs, keyboardShortcuts: false } })).ok()).toBe(true);
+  await openPlayer(page, movie);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  const button = page.getByRole("button", { name: "Playback information" });
+  await expect(button).toBeVisible();
+  const engine = () => page.evaluate(() => {
+    const { currentTime, paused, muted } = (window as unknown as { __fakePlayer: { currentTime: number; paused: boolean; muted: boolean } }).__fakePlayer;
+    return { currentTime, paused, muted };
+  });
+  const before = await engine();
+  for (const key of ["k", "m", "5", "f", "c", "a", "n", "i", "M"]) await page.keyboard.press(key);
+  // Space comes after them and still works, so they had their chance.
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await engine()).paused).toBe(!before.paused);
+  expect(await engine()).toEqual({ ...before, paused: !before.paused });
+  await expect(page.getByRole("complementary", { name: "Playback information" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await engine()).currentTime).toBe(before.currentTime + 10);
+  // Nor is a key announced that does nothing.
+  await expect(button).not.toHaveAttribute("aria-keyshortcuts");
   await leavePlayer(page);
 });
