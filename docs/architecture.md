@@ -37,10 +37,11 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 ### Server stack
 
 - **Runtime and web:** tokio, axum and tower. The OpenAPI document is generated from the handlers with `utoipa`; it's the contract every client is generated from.
-- **Database:** `sqlx` with SQLite (WAL mode, no setup). All SQL lives in `crates/db`, behind repository functions. Some of it uses SQLite-specific syntax (`INSERT OR IGNORE`, `COLLATE NOCASE`), so a Postgres backend *(planned)* means porting those queries.
+- **Database:** `sqlx` with SQLite (WAL mode, no setup). All SQL lives in `crates/db`, behind repository functions. Some of it uses SQLite-specific syntax (`INSERT OR IGNORE`, `COLLATE NOCASE`), so a Postgres backend *(planned)* means porting those queries. Pending migrations run when the database opens, after `VACUUM INTO` has made a copy of it beside it ([going back to one](settings.md#backing-up-and-upgrading)); without a copy nothing is migrated.
 - **Probing and transcoding:** ffmpeg and ffprobe run as subprocesses behind a `VideoEncoder` backend trait (`crates/transcode`). Subprocesses keep hardware coverage broad and isolate crashes: a bad file kills a child process, not the server.
 - **Background work:** library scans and metadata refreshes go through a de-duplicated queue (`crates/library`), and a second worker, the library index, reads the files beside it; plugins' scheduled tasks run in the plugin host. Progress shows in the dashboard's Activity page.
 - **Single binary:** the web UI is embedded with `rust-embed`, so `truckbed-server` alone gives a working server and UI.
+- **One server per folder:** the server locks its data and cache folders (`truckbed.lock` in each) and takes its port before it changes anything, so a second one started by mistake ends with an error and the running one isn't touched. The operating system drops the locks with the process, so a crash leaves nothing to clean up.
 - **Event bus:** a tokio broadcast bus (`crates/events`) carries events such as `ItemAdded`, `PlaybackProgress` and `UserCreated`. Server features, the live event stream (`GET /events`) and plugins all subscribe to it.
 - **Notifications** (`crates/notifications`) follow the bus too. Each event that can notify becomes one message, queued for the destinations that want it (rows in the database); a worker delivers the bounded queue with a few retries, so nothing that causes a notification waits for it ([decision](decisions.md#notifications-are-built-in)).
 
@@ -52,7 +53,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
   - One volume, `/config`, for all state (settings, database, images, plugins); `/cache` for transcodes (disposable, not a volume, tmpfs recommended); read-only media mounts.
   - `PUID`/`PGID` support: the entrypoint drops root before starting the server.
   - A `HEALTHCHECK` on `/health`.
-  - On SIGTERM, active encodes are stopped and the database is checkpointed.
+  - On SIGTERM, open connections get a [grace period](settings.md#shutdown-grace-period), then active encodes are stopped and the database is checkpointed.
   - Logs go to stdout as pretty text or JSON (`logging.format`).
   - Every setting can be overridden by an environment variable (`TRUCKBED__<SECTION>__<KEY>`).
 - **GPU in containers:** for VAAPI, pass `/dev/dri`; the entrypoint adds the render and video groups. For NVENC, pass the card with the NVIDIA Container Toolkit (`--gpus all`, or `docker/compose.nvidia.yaml`). The image uses Debian's ffmpeg; a pinned build with every backend is *(planned)*.

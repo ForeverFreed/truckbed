@@ -8,6 +8,8 @@ to these headings by name, so a heading can't be renamed without changing the se
 Every setting can also be set in `truckbed.toml` (in the config folder) or with an environment
 variable, `TRUCKBED__<SECTION>__<KEY>`, e.g. `TRUCKBED__TRANSCODING__MAX_HEIGHT=1080`.
 Environment variables win over the file, and the dashboard shows those settings read-only.
+A text setting takes the value as it is, also when it's only digits (`12345678`); a list goes
+in brackets (`[10.0.0.0/8, 192.168.0.0/16]`).
 `settings.schema.json` in the repository lists every setting with its default.
 
 ## Graphics card
@@ -163,8 +165,8 @@ very slow network shares); such files are converted instead when repackaging wou
 
 ## Watch folders for changes
 
-`library.watch_files`: default on. `library.scan_interval_minutes`: default 360, 0 for no
-periodic scans. Both apply after a restart.
+`library.watch_files`: default on. `library.scan_interval_minutes`: default 360, at most
+525600 (a year), 0 for no periodic scans. Both apply after a restart.
 
 With watching on, the server asks the operating system to report changes in every library
 folder (inotify on Linux, change notifications on Windows) and scans a library 15 seconds
@@ -372,7 +374,9 @@ be set per part of the server, e.g. `info,truckbed_transcode=debug` logs the ffm
 lines of each conversion. The `RUST_LOG` environment variable, when set, wins. Server → Logs
 shows the recent log live.
 
-A value that can't be read as a filter is refused when you save it. One that got into
+A word on its own has to be a level; a part of the server always comes with one
+(`truckbed_api=debug`). A value that can't be read as a filter, a misspelled level included,
+is refused when you save it. One that got into
 `truckbed.toml` another way doesn't stop the server: it starts with `info`, and the dashboard
 says so.
 
@@ -453,3 +457,73 @@ How every kind is delivered:
 - A notification that couldn't be delivered shows on the problems list until one is
   delivered, or the destination is changed, turned off or deleted. The service's answer is
   shown without the destination's secret (its URL or token).
+
+## Shutdown grace period
+
+`server.shutdown_grace_secs`: default 5. Applies after a restart.
+
+When the server is asked to stop, it tells everyone watching and gives open connections this
+long to finish; a video that is being sent can use all of it. Then it writes the last of the watch
+history and the metrics, waits up to 3 seconds for notifications that are being sent, and
+closes the database. If it is killed before that, the end of what was playing is missing from
+the history (the database itself survives it).
+
+Docker kills a container 10 seconds after asking it to stop, unless you give it longer.
+`docker/compose.yaml` sets 30 seconds (`stop_grace_period: 30s`); with `docker run`, add
+`--stop-timeout 30`. If you raise the grace period, keep that time at least 10 seconds above
+it.
+
+## Backing up and upgrading
+
+**What to back up.** Everything the server can't make again is in the config folder and the
+data folder: `truckbed.toml`, the database (`truckbed.db`: accounts, libraries, watch history,
+playlists), `metadata/`, `branding/` and `plugins/`. In the container both are `/config`, the
+one volume. Without it they are the folders the server names in the first line of its log. The
+cache folder and your media don't belong in it. A backup holds password hashes and saved
+passwords, so keep it as private as the server. "Back up settings" in the dashboard only
+exports changed settings, not accounts or watch history.
+
+**With the server stopped,** copy the whole folder:
+
+```sh
+docker stop truckbed
+cp -a config config-backup
+docker start truckbed
+```
+
+**With the server running,** don't copy `truckbed.db` itself: the latest changes are in
+`truckbed.db-wal`, and a copy of the two can be torn. Let SQLite make the copy (the `sqlite3`
+program on the host, as the user the server runs as), then copy the other files as they are:
+
+```sh
+sqlite3 config/truckbed.db "VACUUM INTO 'truckbed-backup.db'"
+```
+
+**To restore,** stop the server, put the folder back with the same owner (`PUID`/`PGID`), and
+start the same version of TruckBed or a newer one. A `truckbed-backup.db` goes back as
+`truckbed.db`; delete `truckbed.db-wal` and `truckbed.db-shm` when you put it there.
+
+**Upgrading.** A new version may have to change the database. It does that when it starts, and
+it copies the database first, to `truckbed.db.schema-<number>` beside it (the number is the
+version of the database's layout). The server answers once both are done; the log says when the
+copy starts, its size and how long it took.
+
+- **Space:** the copy is about as big as `truckbed.db`, and the change itself can need as much
+  again for a moment. Have twice the size of `truckbed.db` free.
+- **If the copy fails** (a full disk, a folder that can't be written), the server doesn't start,
+  the log says why, and the database is as it was. Fix that and start it again.
+- **The three newest copies are kept.** You can delete them once you're happy with the new
+  version. They are no replacement for a backup: they are on the same disk and hold only the
+  database.
+
+**To go back after a failed upgrade:**
+
+1. Stop the server.
+2. In the data folder (`/config` in the container), move `truckbed.db`, `truckbed.db-wal` and
+   `truckbed.db-shm` somewhere else.
+3. Rename the newest `truckbed.db.schema-<number>` to `truckbed.db`.
+4. Start the version of TruckBed you had before. The newer one would upgrade the copy again,
+   and an older one doesn't start with a database a newer one has changed.
+
+What happened after the upgrade (watched titles, new accounts) isn't in the copy. If the older
+version stops at a setting it doesn't know, remove that line from `truckbed.toml`.

@@ -7,12 +7,15 @@ services:
     image: ghcr.io/foreverfreed/truckbed:dev
     container_name: truckbed
     restart: unless-stopped
+    # Time to finish what is playing and close the database before Docker kills the server.
+    stop_grace_period: 30s
     ports:
       - "8420:8420"
     environment:
       PUID: "1000"
       PGID: "1000"
-      TRUCKBED__SERVER__NAME: "TruckBed"
+      # Any setting can be set here (docs/settings.md). It then wins over the dashboard, which
+      # shows it read-only.
       # TRUCKBED__LOGGING__FORMAT: json
     volumes:
       - ./config:/config       # all state: settings, database, images, plugins

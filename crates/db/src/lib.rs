@@ -11,7 +11,7 @@
 //! true: only this crate's own constants (column lists) go into the text, and every value
 //! is bound.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +20,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 
 pub mod accounts;
 pub mod audit;
+mod file;
 pub mod history;
 pub mod items;
 pub mod libraries;
@@ -46,6 +47,21 @@ pub enum DbError {
     Sqlx(#[from] sqlx::Error),
     #[error("migration failed: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("cannot prepare the database file: {0}")]
+    File(#[from] std::io::Error),
+    #[error(
+        "the database has to be copied before it is upgraded, and that failed, so nothing was \
+         upgraded: {reason}. The copy goes to {} and takes about as much space as the database \
+         ({} MB)",
+        copy.display(),
+        bytes.div_ceil(1_000_000)
+    )]
+    Copy {
+        copy: PathBuf,
+        /// The size of the database.
+        bytes: u64,
+        reason: String,
+    },
     #[error("corrupt row: {0}")]
     Corrupt(String),
     #[error("already exists: {0}")]
@@ -124,33 +140,44 @@ pub struct Db {
 }
 
 impl Db {
-    /// Opens (creating if needed) the database file and runs pending migrations.
+    /// Opens (creating if needed) the database file and runs pending migrations. An existing
+    /// database is copied first, to `<file>.schema-<version>` beside it; when that fails,
+    /// nothing is migrated.
     pub async fn open(path: &Path) -> Result<Self> {
+        let file = path.to_owned();
+        blocking(move || file::make_private(&file)).await?;
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true);
-        Self::connect(options, 8).await
+        let pool = Self::connect(options, 8).await?;
+        if let Some(version) = schema_to_upgrade(&pool).await? {
+            copy_database(&pool, path, version).await?;
+        }
+        Self::migrated(pool).await
     }
 
     /// A private in-memory database, for tests.
     pub async fn in_memory() -> Result<Self> {
         let options = SqliteConnectOptions::from_str("sqlite::memory:")?;
         // One connection: every in-memory connection would otherwise be its own database.
-        Self::connect(options, 1).await
+        Self::migrated(Self::connect(options, 1).await?).await
     }
 
-    async fn connect(options: SqliteConnectOptions, max: u32) -> Result<Self> {
+    async fn connect(options: SqliteConnectOptions, max: u32) -> Result<SqlitePool> {
         let options = options
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
             .foreign_keys(true)
             .busy_timeout(Duration::from_secs(10))
             .pragma("temp_store", "memory");
-        let pool = SqlitePoolOptions::new()
+        Ok(SqlitePoolOptions::new()
             .max_connections(max)
             .min_connections(1)
             .connect_with(options)
-            .await?;
+            .await?)
+    }
+
+    async fn migrated(pool: SqlitePool) -> Result<Self> {
         MIGRATOR.run(&pool).await?;
         Ok(Self { pool })
     }
@@ -169,6 +196,79 @@ impl Db {
         }
         self.pool.close().await;
     }
+}
+
+/// The schema version of an existing database that migrations are waiting for. `None` for a
+/// new one, and for one a newer server upgraded, which the migrator refuses.
+async fn schema_to_upgrade(pool: &SqlitePool) -> Result<Option<i64>> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations')",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !exists {
+        return Ok(None);
+    }
+    let applied: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(pool)
+            .await?;
+    let known = applied.iter().all(|v| MIGRATOR.version_exists(*v));
+    let pending = MIGRATOR.iter().any(|m| !applied.contains(&m.version));
+    Ok(applied.last().copied().filter(|_| known && pending))
+}
+
+/// Copies the database at `path`, at schema `version`, with SQLite's own `VACUUM INTO`: one
+/// consistent file, what is only in the `-wal` file included.
+async fn copy_database(pool: &SqlitePool, path: &Path, version: i64) -> Result<()> {
+    let started = std::time::Instant::now();
+    let file = path.to_owned();
+    let bytes = blocking(move || Ok(std::fs::metadata(file)?.len())).await?;
+    let copy = file::copy_path(path, version);
+    tracing::info!(
+        from = version,
+        to = MIGRATOR.iter().map(|m| m.version).max(),
+        copy = %copy.display(),
+        bytes,
+        "upgrading the database: copying it first"
+    );
+    let made: Result<u64> = async {
+        let file = path.to_owned();
+        let unfinished = blocking(move || file::Unfinished::create(&file, version)).await?;
+        let target = unfinished
+            .path()
+            .to_str()
+            .ok_or_else(|| std::io::Error::other("the path of the database isn't valid Unicode"))?;
+        sqlx::query("VACUUM INTO ?")
+            .bind(target)
+            .execute(pool)
+            .await?;
+        let file = path.to_owned();
+        blocking(move || unfinished.finish(&file, version)).await
+    }
+    .await;
+    match made {
+        Ok(bytes) => {
+            tracing::info!(copy = %copy.display(), bytes, took = ?started.elapsed(), "database copied");
+            Ok(())
+        }
+        Err(e) => Err(DbError::Copy {
+            copy,
+            bytes,
+            reason: match e {
+                DbError::File(e) => e.to_string(),
+                e => e.to_string(),
+            },
+        }),
+    }
+}
+
+/// Runs file work off the async threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T> {
+    let done = tokio::task::spawn_blocking(work).await;
+    Ok(done.map_err(std::io::Error::other).flatten()?)
 }
 
 /// Current time in unix milliseconds.
@@ -256,6 +356,44 @@ mod tests {
         db.close().await;
         // Reopening runs the migrator again; it must be a no-op.
         let db = Db::open(&path).await.unwrap();
+        db.close().await;
+    }
+
+    /// The database holds password hashes, sign-in secrets and tokens.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_database_is_private_to_its_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let files = ["truckbed.db", "truckbed.db-wal", "truckbed.db-shm"];
+        let modes = |dir: &Path| {
+            files.map(|name| {
+                let meta =
+                    std::fs::metadata(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                meta.permissions().mode() & 0o777
+            })
+        };
+        let chmod = |file: &Path, mode: u32| {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let db = Db::open(&path).await.unwrap();
+        assert_eq!(modes(dir.path()), [0o600; 3], "a new database");
+
+        // What a server that was killed leaves behind, as SQLite creates it by default.
+        let killed = tempfile::tempdir().unwrap();
+        for name in files {
+            std::fs::copy(dir.path().join(name), killed.path().join(name)).unwrap();
+            chmod(&killed.path().join(name), 0o644);
+        }
+        db.close().await;
+        let db = Db::open(&killed.path().join("truckbed.db")).await.unwrap();
+        assert_eq!(modes(killed.path()), [0o600; 3], "one everybody could read");
+        db.close().await;
+
+        chmod(&path, 0o640);
+        let db = Db::open(&path).await.unwrap();
+        assert_eq!(modes(dir.path()), [0o640; 3], "a group the owner let in");
         db.close().await;
     }
 
@@ -361,6 +499,199 @@ mod tests {
             .unwrap();
         migrator.run(&pool).await.unwrap();
         pool
+    }
+
+    /// The version a database file's schema is at, and the names of its libraries.
+    async fn schema_and_libraries(path: &Path) -> (i64, Vec<String>) {
+        let options = SqliteConnectOptions::new().filename(path).read_only(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        let version = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let names = sqlx::query_scalar("SELECT name FROM libraries ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        (version, names)
+    }
+
+    /// The names in `dir` that start with the database's, without the `-wal` and `-shm`
+    /// files, sorted.
+    fn database_files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| {
+                n.starts_with("truckbed.db") && !n.ends_with("-wal") && !n.ends_with("-shm")
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    const LIBRARY: &str = "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (1, 'Films', 'movies', 1, 1)";
+
+    fn versions() -> Vec<i64> {
+        MIGRATOR.iter().map(|m| m.version).collect()
+    }
+
+    #[tokio::test]
+    async fn an_upgrade_keeps_a_copy_of_the_old_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let versions = versions();
+        let [.., old_version, new_version] = versions[..] else {
+            panic!("two migrations");
+        };
+        let old = create_before(&path, new_version).await;
+        // The row is only in the -wal file: a plain copy of the database would miss it.
+        for statement in [
+            "PRAGMA journal_mode = WAL",
+            "PRAGMA wal_autocheckpoint = 0",
+            LIBRARY,
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        // What a server that was killed while it copied leaves behind.
+        std::fs::write(dir.path().join("truckbed.db.schema-3.1-0.tmp"), "half").unwrap();
+
+        let db = Db::open(&path).await.unwrap();
+        db.close().await;
+        old.close().await;
+        let copy = format!("truckbed.db.schema-{old_version}");
+        assert_eq!(database_files(dir.path()), ["truckbed.db", &copy]);
+        let films = vec!["Films".to_owned()];
+        assert_eq!(
+            schema_and_libraries(&dir.path().join(&copy)).await,
+            (old_version, films.clone())
+        );
+        assert_eq!(
+            schema_and_libraries(&path).await,
+            (new_version, films.clone())
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join(&copy))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "as private as the database");
+        }
+
+        // Going back: the copy takes the database's place, and can be upgraded again.
+        std::fs::rename(dir.path().join(&copy), &path).unwrap();
+        let db = Db::open(&path).await.unwrap();
+        db.close().await;
+        assert_eq!(schema_and_libraries(&path).await, (new_version, films));
+        assert_eq!(database_files(dir.path()), ["truckbed.db", &copy]);
+    }
+
+    #[tokio::test]
+    async fn only_an_upgrade_makes_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        for _ in 0..2 {
+            Db::open(&path).await.unwrap().close().await;
+            assert_eq!(database_files(dir.path()), ["truckbed.db"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_newest_copies_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        // By age, not by version: these were made after a newer database was put back.
+        let hour = |n: u64| UNIX_EPOCH + Duration::from_secs(n * 3600);
+        for (version, made) in [(900, 1), (3, 4), (901, 2), (2, 3)] {
+            let copy =
+                std::fs::File::create(dir.path().join(format!("truckbed.db.schema-{version}")));
+            copy.unwrap().set_modified(hour(made)).unwrap();
+        }
+        std::fs::write(dir.path().join("truckbed.db.schema-mine"), "").unwrap();
+        create_at_first_schema(&path).await.close().await;
+        Db::open(&path).await.unwrap().close().await;
+        assert_eq!(
+            database_files(dir.path()),
+            [
+                "truckbed.db",
+                "truckbed.db.schema-1",
+                "truckbed.db.schema-2",
+                "truckbed.db.schema-3",
+                "truckbed.db.schema-mine",
+            ]
+        );
+    }
+
+    /// Opens a database that needs an upgrade and can't be copied: nothing is upgraded.
+    async fn refuses_to_upgrade(path: &Path, old_version: i64) {
+        let error = Db::open(path).await.unwrap_err().to_string();
+        assert!(error.contains("nothing was upgraded"), "{error}");
+        assert!(
+            error.contains(&format!("truckbed.db.schema-{old_version}")),
+            "{error}"
+        );
+        assert_eq!(
+            schema_and_libraries(path).await,
+            (old_version, vec!["Films".to_owned()])
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_copy_there_is_no_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let versions = versions();
+        let old_version = versions[versions.len() - 2];
+        let old = create_before(&path, old_version + 1).await;
+        sqlx::query(LIBRARY).execute(&old).await.unwrap();
+        old.close().await;
+        // A folder where the copy goes.
+        let blocker = dir.path().join(format!("truckbed.db.schema-{old_version}"));
+        std::fs::create_dir(&blocker).unwrap();
+        refuses_to_upgrade(&path, old_version).await;
+        let left = blocker.file_name().unwrap().to_str().unwrap();
+        assert_eq!(
+            database_files(dir.path()),
+            ["truckbed.db", left],
+            "no half copy stays"
+        );
+
+        std::fs::remove_dir(&blocker).unwrap();
+        Db::open(&path).await.unwrap().close().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_folder_that_cant_be_written_ends_the_upgrade() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let versions = versions();
+        let old_version = versions[versions.len() - 2];
+        // Open meanwhile, so the -wal and -shm files SQLite needs are there.
+        let old = create_before(&path, old_version + 1).await;
+        for statement in ["PRAGMA journal_mode = WAL", LIBRARY] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        let chmod = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        chmod(0o555);
+        // Root writes anywhere, so there the upgrade works.
+        if std::fs::write(dir.path().join("probe"), "").is_ok() {
+            Db::open(&path).await.unwrap().close().await;
+        } else {
+            refuses_to_upgrade(&path, old_version).await;
+        }
+        chmod(0o755);
+        old.close().await;
     }
 
     /// The roles migration (0013) turns the fixed `admin`/`user` roles and the per-user

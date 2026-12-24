@@ -234,8 +234,9 @@
         },
         "scan_interval_minutes": {
           "default": 360,
-          "description": "Minutes between automatic scans of every library. 0 turns them off.",
+          "description": "Minutes between automatic scans of every library, up to a year (525600). 0 turns them off.",
           "format": "uint64",
+          "maximum": 525600,
           "minimum": 0,
           "title": "Scan every",
           "type": "integer",
@@ -582,14 +583,15 @@
           "x-env": "TRUCKBED__SERVER__PUBLIC_URL"
         },
         "shutdown_grace_secs": {
-          "default": 10,
-          "description": "Seconds to let open connections finish when the server stops or restarts.",
+          "default": 5,
+          "description": "Seconds to let open connections finish when the server stops or restarts. Keep it well below the time Docker or your service manager gives the server to stop.",
           "format": "uint64",
           "minimum": 0,
           "title": "Shutdown grace period",
           "type": "integer",
           "x-advanced": true,
           "x-category": "general",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#shutdown-grace-period",
           "x-env": "TRUCKBED__SERVER__SHUTDOWN_GRACE_SECS",
           "x-restart": true
         },
