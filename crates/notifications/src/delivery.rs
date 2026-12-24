@@ -104,8 +104,28 @@ pub struct Answer {
     pub status: u16,
     /// `Retry-After`, in seconds.
     pub retry_after: Option<Duration>,
+    /// Where a redirect that wasn't followed points.
+    pub moved_to: Option<reqwest::Url>,
     /// The start of the body.
     pub body: String,
+}
+
+impl Answer {
+    /// What went wrong, for an answer that isn't a success. A redirect is named by the
+    /// service it points at, never by its full address, which may carry a token.
+    fn error(&self, asked: &str) -> String {
+        let Some(moved_to) = &self.moved_to else {
+            return format::service_error(self.status, &self.body);
+        };
+        let status = self.status;
+        let origin = moved_to.origin();
+        let to = origin.ascii_serialization();
+        if reqwest::Url::parse(asked).is_ok_and(|asked| asked.origin() == origin) {
+            format!("HTTP {status}: the service moved to another address on {to}: use that one")
+        } else {
+            format!("HTTP {status}: the service moved to {to}: use the address there")
+        }
+    }
 }
 
 /// A failed email: `retry` for a server that didn't answer or refused for now.
@@ -127,8 +147,9 @@ pub trait Transport: Send + Sync {
     ) -> Result<(), EmailFailure>;
 }
 
-/// The real transport: `reqwest` with timeouts, a bounded read of the answer, and redirects
-/// followed only to `http` and `https` URLs; email through the server's mailer.
+/// The real transport: `reqwest` with timeouts and a bounded read of the answer; email
+/// through the server's mailer. Only a `307` and a `308` are followed, to `http` and `https`
+/// URLs: any other redirect turns the `POST` into a `GET` without the notification.
 pub struct HttpTransport {
     client: reqwest::Client,
     mailer: Mailer,
@@ -137,7 +158,10 @@ pub struct HttpTransport {
 impl HttpTransport {
     pub fn new(mailer: Mailer) -> Self {
         let redirects = reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 3 || !matches!(attempt.url().scheme(), "http" | "https")
+            let keeps_the_post = matches!(attempt.status().as_u16(), 307 | 308);
+            if !keeps_the_post
+                || attempt.previous().len() >= 3
+                || !matches!(attempt.url().scheme(), "http" | "https")
             {
                 attempt.stop()
             } else {
@@ -170,6 +194,13 @@ impl Transport for HttpTransport {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok())
             .map(Duration::from_secs);
+        let moved_to = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .filter(|_| matches!(status, 301..=303))
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| response.url().join(v).ok())
+            .filter(|url| matches!(url.scheme(), "http" | "https"));
         let mut body = Vec::new();
         while body.len() < MAX_ANSWER {
             match response.chunk().await {
@@ -182,6 +213,7 @@ impl Transport for HttpTransport {
         Ok(Answer {
             status,
             retry_after,
+            moved_to,
             body: String::from_utf8_lossy(&body).into_owned(),
         })
     }
@@ -413,9 +445,9 @@ impl Engine {
                     after: answer
                         .retry_after
                         .map(|d| d.min(self.options.retry_after_cap)),
-                    error: format::service_error(answer.status, &answer.body),
+                    error: answer.error(&request.url),
                 },
-                Ok(answer) => Attempt::Failed(format::service_error(answer.status, &answer.body)),
+                Ok(answer) => Attempt::Failed(answer.error(&request.url)),
                 Err(e) => Attempt::Retry {
                     after: None,
                     error: e,
@@ -616,6 +648,7 @@ mod tests {
         Ok(Answer {
             status,
             retry_after: None,
+            moved_to: None,
             body: String::new(),
         })
     }
@@ -710,6 +743,7 @@ mod tests {
             Ok(Answer {
                 status: 429,
                 retry_after: Some(Duration::from_secs(7)),
+                moved_to: None,
                 body: String::new(),
             }),
             status(503),
@@ -738,6 +772,7 @@ mod tests {
             Ok(Answer {
                 status: 429,
                 retry_after: Some(Duration::from_secs(3600)),
+                moved_to: None,
                 body: String::new(),
             }),
             ok(),
@@ -754,6 +789,7 @@ mod tests {
         let transport = FakeTransport::new(vec![Ok(Answer {
             status: 404,
             retry_after: None,
+            moved_to: None,
             body: r#"{"message": "Unknown Webhook sekret-token-123"}"#.into(),
         })]);
         let engine = engine(transport.clone(), clock.clone());

@@ -436,7 +436,9 @@ destination gets a JSON `POST` for each notification:
   (`titles_added` is a scan's `library_scan_finished`, plus `itemIds`, the titles it added).
   New fields can appear; ignore what you don't know.
 
-Any answer from 200 to 299 counts as delivered. The URL may be on your own network.
+Any answer from 200 to 299 counts as delivered. The URL may be on your own network. A `307` or
+`308` redirect is followed. Any other redirect would lose the notification on the way, so it
+counts as a failure that names where the service moved: enter the new address.
 
 How every kind is delivered:
 

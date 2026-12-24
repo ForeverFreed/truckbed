@@ -402,3 +402,55 @@ async fn stop_ends_both_tasks() {
         .expect("stopping is bounded");
     assert!(s.notifier.tasks().is_empty());
 }
+
+/// A 301, 302 or 303 turns the `POST` into a `GET` without the notification: it isn't
+/// followed, and the answer says where the service went.
+#[tokio::test]
+async fn a_redirect_that_drops_the_notification_is_a_failure() {
+    let service = MockServer::start().await;
+    Mock::given(path("/here"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&service)
+        .await;
+    for status in [301, 302, 303] {
+        for (from, to) in [
+            ("away", "https://hooks.example.com/hook/new-secret-token"),
+            ("here", "/here"),
+        ] {
+            Mock::given(method("POST"))
+                .and(path(format!("/{from}-{status}")))
+                .respond_with(ResponseTemplate::new(status).insert_header("location", to))
+                .mount(&service)
+                .await;
+        }
+    }
+    let s = setup("http://127.0.0.1:9").await;
+    let test = async |path: String| {
+        let mut d = fields(&path, DestinationKind::Webhook, &[]);
+        d.secret = Some(format!("{}/{path}", service.uri()));
+        let id = db::create(&s.db, &d).await.unwrap();
+        let stored = db::get(&s.db, id).await.unwrap().unwrap();
+        s.notifier.test(&stored).await
+    };
+    for status in [301, 302, 303] {
+        assert_eq!(
+            test(format!("here-{status}")).await,
+            Err(format!(
+                "HTTP {status}: the service moved to another address on {}: use that one",
+                service.uri()
+            ))
+        );
+        assert_eq!(
+            test(format!("away-{status}")).await,
+            Err(format!(
+                "HTTP {status}: the service moved to https://hooks.example.com: use the address there"
+            ))
+        );
+    }
+    let got = service.received_requests().await.unwrap();
+    assert!(
+        got.iter().all(|r| r.url.path() != "/here"),
+        "nothing was followed"
+    );
+    s.notifier.stop().await;
+}
