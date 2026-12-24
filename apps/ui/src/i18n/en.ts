@@ -305,6 +305,7 @@ export const en = {
     renameConfirm: "Rename",
     name: "Name",
     nameRequired: "Enter a name.",
+    tooMany: "You have as many views as you can keep. Delete one first.",
     saved: "Saved \u201c{{name}}\u201d",
     updated: "Updated \u201c{{name}}\u201d",
     deleted: "Deleted \u201c{{name}}\u201d",

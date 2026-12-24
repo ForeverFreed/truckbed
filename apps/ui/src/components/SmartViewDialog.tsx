@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { hasCode } from "@/api/client";
+import { errorText } from "@/lib/errors";
 import { NameDialog } from "./NameDialog";
 
 const MAX_NAME = 80;
@@ -29,6 +31,7 @@ export default function SmartViewDialog({
       maxLength={MAX_NAME}
       initialName={initialName}
       onSubmit={onSubmit}
+      failureText={(e) => (hasCode(e, "view_limit") ? t("views.tooMany") : errorText(e))}
       onClose={onClose}
     />
   );
