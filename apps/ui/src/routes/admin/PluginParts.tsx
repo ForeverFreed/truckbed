@@ -1,3 +1,4 @@
+import type { ServerEvent } from "@truckbed/api-client";
 import { AppWindow, Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, FileCode, Globe, Route, ShieldAlert, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -293,36 +294,45 @@ export function ScriptsWarning({ plugin: p, onOpenSetting }: { plugin: Plugin; o
   );
 }
 
-/** Every event kind a plugin can ask for (`EVENT_KINDS` in `crates/plugin-host/src/manifest.rs`). */
-const EVENTS = [
-  "user_created",
-  "user_updated",
-  "user_deleted",
-  "role_created",
-  "role_updated",
-  "role_deleted",
-  "appearance_changed",
-  "library_created",
-  "library_updated",
-  "library_deleted",
-  "library_scan_started",
-  "library_scan_finished",
-  "item_added",
-  "item_updated",
-  "item_removed",
-  "metadata_refreshed",
-  "playback_progress",
-  "item_played",
-  "playback_started",
-  "playback_paused",
-  "playback_resumed",
-  "playback_stopped",
-] as const;
+/** The server's events, without the one plugins can't ask for. */
+type PluginEvent = Exclude<ServerEvent["type"], "server_stopping">;
 
-function eventName(kind: string, t: TFunction): string {
-  const known = EVENTS.find((e) => e === kind);
-  return known ? t(`admin.plugins.event.${known}`) : t("admin.plugins.eventUnknown", { kind });
-}
+/** What each event is in words (`EVENT_KINDS` in `crates/plugin-host/src/manifest.rs`). */
+const EVENT = {
+  user_created: "admin.plugins.event.user_created",
+  user_updated: "admin.plugins.event.user_updated",
+  user_deleted: "admin.plugins.event.user_deleted",
+  role_created: "admin.plugins.event.role_created",
+  role_updated: "admin.plugins.event.role_updated",
+  role_deleted: "admin.plugins.event.role_deleted",
+  appearance_changed: "admin.plugins.event.appearance_changed",
+  library_created: "admin.plugins.event.library_created",
+  library_updated: "admin.plugins.event.library_updated",
+  library_deleted: "admin.plugins.event.library_deleted",
+  library_scan_started: "admin.plugins.event.library_scan_started",
+  library_scan_finished: "admin.plugins.event.library_scan_finished",
+  item_added: "admin.plugins.event.item_added",
+  item_updated: "admin.plugins.event.item_updated",
+  item_removed: "admin.plugins.event.item_removed",
+  metadata_refreshed: "admin.plugins.event.metadata_refreshed",
+  playback_progress: "admin.plugins.event.playback_progress",
+  item_played: "admin.plugins.event.item_played",
+  playback_started: "admin.plugins.event.playback_started",
+  playback_paused: "admin.plugins.event.playback_paused",
+  playback_resumed: "admin.plugins.event.playback_resumed",
+  playback_stopped: "admin.plugins.event.playback_stopped",
+  watch_history_cleared: "admin.plugins.event.watch_history_cleared",
+  playback_message: "admin.plugins.event.playback_message",
+  user_signed_up: "admin.plugins.event.user_signed_up",
+  sign_in_locked_out: "admin.plugins.event.sign_in_locked_out",
+  library_scan_failed: "admin.plugins.event.library_scan_failed",
+  transcode_failed: "admin.plugins.event.transcode_failed",
+  plugin_stopped: "admin.plugins.event.plugin_stopped",
+} as const satisfies Record<PluginEvent, string>;
+
+const isPluginEvent = (kind: string): kind is PluginEvent => Object.prototype.hasOwnProperty.call(EVENT, kind);
+
+const eventName = (kind: string, t: TFunction): string => (isPluginEvent(kind) ? t(EVENT[kind]) : t("admin.plugins.eventUnknown", { kind }));
 
 /**
  * Turning a plugin on approves exactly what it asks for (`docs/plugins.md`). The dialog lists

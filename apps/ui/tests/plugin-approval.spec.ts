@@ -1,10 +1,12 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold, refuse } from "./hold";
 
 /**
- * Approving a plugin (DESIGN.md §11.2): what became of turning it on is said even after the page
- * was left. The plugin is made up here.
+ * Approving a plugin (DESIGN.md §11.2): everything it asks for is said in words, and what became
+ * of turning it on is said even after the page was left. The plugin is made up here.
  */
 
 const plugin = (events: string[]) => ({
@@ -41,6 +43,23 @@ async function openApproval(page: Page, events: string[]) {
   await expect(dialog).toBeVisible();
   return dialog;
 }
+
+/** The kinds a plugin can ask for, from the server's own list. */
+async function eventKinds(testDir: string) {
+  const source = await readFile(path.join(testDir, "../../../crates/plugin-host/src/manifest.rs"), "utf8");
+  const list = /EVENT_KINDS: &\[&str\] = &\[([^\]]*)\]/.exec(source)?.[1] ?? "";
+  return Array.from(list.matchAll(/"(\w+)"/g), (m) => m[1]!);
+}
+
+test("every event a plugin can ask for is named in words", async ({ page }, info) => {
+  const kinds = await eventKinds(info.project.testDir);
+  expect(kinds.length, "kinds found in the server's list").toBeGreaterThan(20);
+  const dialog = await openApproval(page, kinds);
+  await expect(dialog.getByText("Someone creates their own account", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Someone gets a message while they watch", { exact: true })).toBeVisible();
+  // What an unknown kind looks like: its raw name.
+  await expect(dialog.getByText(/^Server event/)).toHaveCount(0);
+});
 
 test("an event kind the app doesn't know is shown by its name", async ({ page }) => {
   const dialog = await openApproval(page, ["moon_landed"]);

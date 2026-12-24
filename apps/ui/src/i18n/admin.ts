@@ -670,6 +670,7 @@ export const enAdmin = {
         playback_paused: "Someone pauses",
         playback_resumed: "Someone carries on after a pause",
         playback_stopped: "Someone stops playing",
+        playback_message: "Someone gets a message while they watch",
         watch_history_cleared: "Someone clears a watch history",
         user_signed_up: "Someone creates their own account",
         sign_in_locked_out: "Signing in is paused after failed attempts",
