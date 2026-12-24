@@ -38,9 +38,12 @@ async function settle(page: Page) {
   await page.mouse.move(0, 0);
 }
 
+/** Nothing on the screen moves while it is compared. */
+const STILL = { animations: "disabled", caret: "hide" } as const;
+
 async function shot(page: Page, name: string, mask: Locator[] = []) {
   await settle(page);
-  await expect(page).toHaveScreenshot(`${name}.png`, { mask, animations: "disabled", caret: "hide" });
+  await expect(page).toHaveScreenshot(`${name}.png`, { mask, ...STILL });
 }
 
 test("pixels: home", async ({ page }, info) => {
@@ -64,13 +67,39 @@ test("pixels: library grid and list", async ({ page }, info) => {
   await shot(page, "library-list", [page.getByRole("gridcell").filter({ hasText: DATES })]);
 });
 
-test("pixels: details", async ({ page }, info) => {
-  await signInFresh(page, info.project.name);
+/** Opens the sample movie's page as this tier's account: its heading, and what its comparison masks. */
+async function openDetails(page: Page, tier: string) {
+  await signInFresh(page, tier);
   const { movie } = await ids(page);
   await page.goto(`/item/${movie}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Test Pattern One" })).toBeVisible();
-  await shot(page, "details", [page.getByText(DATES)]);
+  return { heading: page.getByRole("heading", { level: 1, name: "Test Pattern One" }), mask: [page.getByText(DATES)] };
+}
+
+test("pixels: details", async ({ page }, info) => {
+  const { heading, mask } = await openDetails(page, info.project.name);
+  await expect(heading).toBeVisible();
+  await shot(page, "details", mask);
 });
+
+// The comparison itself: a color a little off fails it (`threshold` in playwright.config.ts). Each
+// of these changes is close to the smallest it catches, and too small to notice by eye. The page
+// matches its baseline first, so the changed token is all that can make the difference.
+for (const { what, token, color } of [
+  { what: "page background", token: "--bg", color: "#131416" },
+  { what: "accent", token: "--accent", color: "#cc0000" },
+  { what: "primary text", token: "--text-1", color: "#e7e8e9" },
+]) {
+  test(`pixels: the ${what} color slightly off fails the comparison`, async ({ page }, info) => {
+    const { heading, mask } = await openDetails(page, info.project.name);
+    await expect(heading).toBeVisible();
+    await shot(page, "details", mask);
+    const before = await page.evaluate((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim(), token);
+    expect(before, `${token} (src/styles/tokens.css)`).toMatch(/^#[0-9a-f]{6}$/);
+    expect(before, `${token} differs from the color it is changed to`).not.toBe(color);
+    await page.evaluate(([name, value]) => document.documentElement.style.setProperty(name!, value!), [token, color]);
+    await expect(page).not.toHaveScreenshot("details.png", { mask, ...STILL });
+  });
+}
 
 test("pixels: search", async ({ page }, info) => {
   await signInFresh(page, info.project.name);
@@ -108,7 +137,7 @@ test("pixels: player chrome, paused", async ({ page }) => {
   const seek = page.getByRole("slider", { name: "Seek" });
   const top = page.locator("div").filter({ has: page.getByRole("heading", { level: 1 }) }).filter({ has: page.getByRole("button", { name: "Back", exact: true }) });
   const controls = page.locator("div").filter({ has: seek }).filter({ has: page.getByRole("button", { name: "Play", exact: true }) });
-  const options = { animations: "disabled", caret: "hide", style: "video { visibility: hidden; }" } as const;
+  const options = { ...STILL, style: "video { visibility: hidden; }" };
   await settle(page);
   // The innermost of the nested matches is the last in document order.
   await expect(top.last()).toHaveScreenshot("player-top.png", options);
