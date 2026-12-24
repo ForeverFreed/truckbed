@@ -92,20 +92,21 @@ const INVITE_COLUMNS: &str = "id, created_by, email, note, role_id, library_acce
     max_uses, uses, created_at, expires_at";
 
 /// Creates an invite for someone whose role holds `cap`. Refused when the invite's role
-/// doesn't exist or has a permission beyond `cap`, when a library isn't one, and when it
-/// gives a library list to a role that always sees every library.
+/// doesn't exist or has a permission or a settings area beyond `cap`, when a library isn't
+/// one, and when it gives a library list to a role that always sees every library.
 pub async fn create_invite(db: &Db, new: &NewInvite<'_>, cap: Permissions) -> Result<i64> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let role = roles::resolve(&mut tx, new.role)
         .await?
         .ok_or(Refusal::RoleNotFound)?;
-    if !cap.covers(role.permissions()) {
+    if !cap.covers(role.manages.permissions()?) {
         return Err(Refusal::Escalation(
-            "you can't invite into a role with a permission your own role doesn't have",
+            "you can't invite into a role with a permission or settings area your own role \
+             doesn't have",
         )
         .into());
     }
-    if role.full_library_access()? && new.library_access != LibraryAccess::Role {
+    if role.manages.full_library_access()? && new.library_access != LibraryAccess::Role {
         return Err(Refusal::FullAccessRole.into());
     }
     roles::check_libraries(&mut tx, new.library_ids).await?;

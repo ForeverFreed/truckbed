@@ -221,6 +221,7 @@ pub async fn update_role(
         library_ids,
         file_details: req.file_details.filter(|f| *f != existing.file_details),
         permissions,
+        settings_areas: None,
         themes: Some(themes).filter(|t| *t != existing.themes),
         languages,
         playlists: req.playlists.filter(|p| *p != existing.playlists),
