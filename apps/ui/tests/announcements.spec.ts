@@ -155,3 +155,32 @@ test("a form's error is said by a region that was there before", async ({ page }
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await says(region!, error, "Wrong username or password.");
 });
+
+test("a button at work keeps its name, and that it works is said outside it", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/settings/profile");
+  await settled(page);
+  const region = await announcer(page).elementHandle();
+  await page.getByRole("button", { name: "Change password" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change password" });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/v1/auth/password", async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: { code: "internal", message: "no" } });
+  });
+  await dialog.getByLabel("Current password").fill("not-my-password");
+  await dialog.getByLabel("New password", { exact: true }).fill("a-long-password");
+  await dialog.getByLabel("Confirm").fill("a-long-password");
+  const submit = dialog.locator("button[type=submit]");
+  const width = (await submit.boundingBox())!.width;
+  await submit.click();
+  await says(region!, announcer(page), "Working…");
+  await expect(submit).toHaveAttribute("aria-busy", "true");
+  await expect(submit).toHaveAccessibleName("Change password");
+  await expect(submit.locator("[role=status], [aria-live]")).toHaveCount(0);
+  expect((await submit.boundingBox())!.width, "as wide as before").toBe(width);
+  answer();
+  await expect(submit).not.toHaveAttribute("aria-busy", "true");
+  await expect(announcer(page)).toBeEmpty();
+});

@@ -119,8 +119,9 @@
   cursor: progress;
 }
 
+/* Out of sight behind the spinner, but still the button's name. */
 .loading .label {
-  visibility: hidden;
+  opacity: 0;
 }
 
 .spinner {
