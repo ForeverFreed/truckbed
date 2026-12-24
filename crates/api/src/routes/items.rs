@@ -4,14 +4,14 @@ use std::path::{Path as FsPath, PathBuf};
 
 use axum::Json;
 use axum::body::Body;
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
-use truckbed_core::model::{ImageKind, ItemKind};
+use truckbed_core::model::{ImageKind, ItemKind, PlayMode};
 use truckbed_db::items::{self, GenreSection, ListQuery, SortBy};
 use truckbed_db::user_data;
 
@@ -514,16 +514,13 @@ pub async fn image(
                 image.updated_at,
                 if keep_png { "png" } else { "jpg" }
             ));
-            if !tokio::fs::try_exists(&target).await.unwrap_or(false) {
-                let (src, dst) = (source.clone(), target.clone());
-                tokio::task::spawn_blocking(move || resize(&src, &dst, width, keep_png))
-                    .await
-                    .map_err(ApiError::internal)?
-                    .map_err(|e| {
-                        tracing::warn!(path = %source.display(), "cannot resize image: {e}");
-                        ApiError::not_found("image")
-                    })?;
-            }
+            let (src, dst) = (source.clone(), target.clone());
+            crate::images::scaled(&target, move || resize(&src, &dst, width, keep_png))
+                .await
+                .map_err(|e| {
+                    tracing::warn!(path = %source.display(), "cannot resize image: {e}");
+                    ApiError::not_found("image")
+                })?;
             target
         }
         None => source,
@@ -598,21 +595,22 @@ pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResu
     Ok(response.map(Body::new).into_response())
 }
 
-/// The original media file, for direct play. Supports HTTP range requests (seeking). With
-/// `session` (as in a playback info's `url`) the file is served only while that playback is
-/// live, and each request counts as a sign of life.
+/// The original media file, for direct play. Supports HTTP range requests (seeking). Use the
+/// playback info's `url`: it carries the `session` the file is served to, only while that
+/// playback is live and plays the file as it is. Each request counts as a sign of life.
 #[utoipa::path(get, path = "/items/{id}/stream", tag = "playback",
     params(("id" = i64, Path, description = "Item id"), StreamParams),
     responses(
         (status = 200, description = "The file", content_type = "video/*"),
         (status = 206, description = "Partial content", content_type = "video/*"),
-        (status = 404, description = "No such item or file, or the playback session ended", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "No `session`", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "No such item or file, or no live direct-play session of the caller for it", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn stream(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
-    Query(params): Query<StreamParams>,
+    params: Result<Query<StreamParams>, QueryRejection>,
     request: Request<Body>,
 ) -> ApiResult<Response> {
     let item = visible_item(&state, &current, id).await?;
@@ -621,17 +619,21 @@ pub async fn stream(
             "only movies and episodes can be played",
         ));
     }
-    let files = items::files_for_item(&state.db, id).await?;
-    let file = match params.file_id {
-        Some(file_id) => files.into_iter().find(|f| f.id == file_id),
-        None => files.into_iter().next(),
-    }
-    .ok_or_else(|| ApiError::not_found("file"))?;
-    if let Some(session) = &params.session
-        && !state.playbacks.touch(session, current.user.id, id)
-    {
-        return Err(ApiError::not_found("playback session"));
-    }
+    let Query(params) = params.map_err(|e| ApiError::bad_request(e.body_text()))?;
+    // A converted or repackaged playback doesn't open the original: it may be converted to
+    // fit the remote bitrate limit.
+    let playback = state
+        .playbacks
+        .get(&params.session)
+        .filter(|p| p.mode == PlayMode::Direct)
+        .filter(|p| params.file_id.is_none_or(|file_id| file_id == p.file_id))
+        .filter(|p| state.playbacks.touch(&p.id, current.user.id, id))
+        .ok_or_else(|| ApiError::not_found("playback session"))?;
+    let file = items::files_for_item(&state.db, id)
+        .await?
+        .into_iter()
+        .find(|f| f.id == playback.file_id)
+        .ok_or_else(|| ApiError::not_found("file"))?;
     let mut response = serve_file(FsPath::new(&file.path), request).await?;
     response.headers_mut().insert(
         header::CACHE_CONTROL,

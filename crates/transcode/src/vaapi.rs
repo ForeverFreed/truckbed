@@ -245,14 +245,20 @@ impl VideoEncoder for Vaapi {
             } else {
                 format!("{scale},hwdownload,format=nv12")
             };
-            burn_graph(video, &pre, overlay, "hwupload")
+            burn_graph(video, &pre, overlay, "hwupload", t.picture(true))
         } else {
             let pre = if cpu_tonemap {
                 format!("{SOFTWARE_TONEMAP},format=nv12")
             } else {
                 "format=nv12".to_owned()
             };
-            burn_graph(video, &pre, overlay, &format!("hwupload,{scale}"))
+            burn_graph(
+                video,
+                &pre,
+                overlay,
+                &format!("hwupload,{scale}"),
+                t.picture(false),
+            )
         }
     }
 
@@ -327,6 +333,8 @@ vainfo: Supported profile and entrypoints
             tonemap,
             segment_secs: 6.0,
             keyframes: Keyframes::Fixed,
+            segments: 5,
+            long_end: false,
             source_width: 3840,
             source_height: 2160,
             source_codec: codec.into(),
@@ -372,9 +380,16 @@ vainfo: Supported profile and entrypoints
         let args = v.encoder_args(&t).join(" ");
         assert!(args.contains("-c:v h264_vaapi"), "{args}");
         assert!(
-            args.contains("-g 144 -force_key_frames expr:gte(t,n_forced*6)"),
+            args.contains("-g 144 -force_key_frames expr:gte(t,n_forced*6)*lt(n_forced,5)"),
             "{args}"
         );
+        // A last segment longer than the others isn't cut by the GOP length.
+        let long = EncodeTarget {
+            long_end: true,
+            ..t
+        };
+        let args = v.encoder_args(&long).join(" ");
+        assert!(args.contains("-g 288 "), "{args}");
     }
 
     #[test]
@@ -419,12 +434,30 @@ vainfo: Supported profile and entrypoints
         );
         assert!(
             g.starts_with(
-                "[0:0]scale_vaapi=w=1280:h=720:format=nv12,hwdownload,format=nv12[base0];[0:3][base0]scale2ref"
+                "[0:0]scale_vaapi=w=1280:h=720:format=nv12,hwdownload,format=nv12[base];[0:3]scale=w=1280:h='if(gt(iw,720),1280*ih/iw,1280*9/16)',split"
             ),
             "{g}"
         );
         assert!(
-            g.ends_with("overlay=eof_action=pass:repeatlast=0,hwupload[vout]"),
+            g.ends_with("[lower]overlay=0:H-h:eof_action=pass:repeatlast=0,hwupload[vout]"),
+            "{g}"
+        );
+        // Frames the CPU decoded are still the source's size there.
+        let g = v.filter_graph(
+            "[0:0]",
+            Some(Overlay::Image {
+                label: "[0:3]",
+                offset_ms: 0,
+            }),
+            &t,
+        );
+        assert!(
+            g.starts_with("[0:0]format=nv12[base];[0:3]scale=w=3840:h='if(gt(iw,720),3840*ih/iw"),
+            "{g}"
+        );
+        assert!(g.contains("ih-2160"), "{g}");
+        assert!(
+            g.ends_with("repeatlast=0,hwupload,scale_vaapi=w=1280:h=720:format=nv12[vout]"),
             "{g}"
         );
     }

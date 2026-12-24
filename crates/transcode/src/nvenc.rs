@@ -402,7 +402,7 @@ impl VideoEncoder for Nvenc {
         };
         // What the overlay hands back isn't always NV12.
         let post = if overlay.is_some() { "format=nv12" } else { "" };
-        burn_graph(video, &pre, overlay, post)
+        burn_graph(video, &pre, overlay, post, t.picture(true))
     }
 
     fn cpu_decode_fallback(
@@ -467,6 +467,8 @@ mod tests {
             tonemap,
             segment_secs: 6.0,
             keyframes: Keyframes::Fixed,
+            segments: 5,
+            long_end: false,
             source_width: 3840,
             source_height: 2160,
             source_codec: codec.into(),
@@ -526,10 +528,17 @@ mod tests {
         assert!(args.contains("-b:v 3000000 -maxrate 4000000"), "{args}");
         assert!(
             args.contains(
-                "-g 144 -no-scenecut 1 -forced-idr 1 -force_key_frames expr:gte(t,n_forced*6)"
+                "-g 144 -no-scenecut 1 -forced-idr 1 -force_key_frames expr:gte(t,n_forced*6)*lt(n_forced,5)"
             ),
             "{args}"
         );
+        // A last segment longer than the others isn't cut by the GOP length.
+        let long = EncodeTarget {
+            long_end: true,
+            ..t
+        };
+        let args = n.encoder_args(&long).join(" ");
+        assert!(args.contains("-g 288 "), "{args}");
     }
 
     #[test]
@@ -607,12 +616,12 @@ mod tests {
         );
         assert!(
             g.starts_with(
-                "[0:0]scale_cuda=w=1280:h=720:format=nv12,hwdownload,format=nv12[base0];[0:3][base0]scale2ref"
+                "[0:0]scale_cuda=w=1280:h=720:format=nv12,hwdownload,format=nv12[base];[0:3]scale=w=1280:h='if(gt(iw,720),1280*ih/iw,1280*9/16)',split"
             ),
             "{g}"
         );
         assert!(
-            g.ends_with("overlay=eof_action=pass:repeatlast=0,format=nv12[vout]"),
+            g.ends_with("[lower]overlay=0:H-h:eof_action=pass:repeatlast=0,format=nv12[vout]"),
             "{g}"
         );
     }

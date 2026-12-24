@@ -149,13 +149,21 @@ pub struct SessionSpec {
     pub decision: Decision,
     pub start_ms: i64,
     pub duration_ms: i64,
+    /// When the video's last frame is shown, if known ([`crate::tail`]): the sound can go on
+    /// for longer, and a converted video has no segments after it.
+    pub last_frame_ms: Option<i64>,
     /// Source keyframes (ms), required when video is copied.
     pub keyframes_ms: Option<Vec<i64>>,
+    /// A seek in the source finds a position in the file, not a keyframe
+    /// ([`crate::decision::seeks_by_position`]).
+    pub seeks_by_position: bool,
     pub source_width: u32,
     pub source_height: u32,
     /// Video codec (ffprobe name) and bit depth of the source.
     pub source_codec: String,
     pub source_bit_depth: u32,
+    /// Codec (ffprobe name) of the audio track the decision names.
+    pub source_audio_codec: Option<String>,
     pub frame_rate: Option<f64>,
     /// Source bits per second, for the playlist's BANDWIDTH when copying.
     pub source_bitrate: Option<u64>,
@@ -207,11 +215,16 @@ pub struct RenditionInfo {
     pub segments_ready: usize,
 }
 
-/// Whether a running job is too slow for realtime playback. Speed is ffmpeg's average since
-/// the job started, so it needs a few seconds to mean anything, and a job that was ever
-/// throttled (paused for being far ahead) is fast enough by definition.
+/// Whether a job's speed says how fast this server makes that output. Speed is ffmpeg's
+/// average since the job started, so it needs a few seconds to mean anything, and a job that
+/// was ever throttled (paused for being far ahead) is fast enough by definition.
+fn speed_counts(running_for: Duration, ever_throttled: bool) -> bool {
+    !ever_throttled && running_for >= Duration::from_secs(10)
+}
+
+/// Whether a running job is too slow for realtime playback.
 pub fn is_slow(speed: Option<f64>, running_for: Duration, ever_throttled: bool) -> bool {
-    !ever_throttled && running_for >= Duration::from_secs(10) && speed.is_some_and(|s| s < 1.0)
+    speed_counts(running_for, ever_throttled) && speed.is_some_and(|s| s < 1.0)
 }
 
 struct Job {
@@ -226,6 +239,8 @@ struct Job {
     paused: bool,
     ever_paused: bool,
     exited: bool,
+    /// It failed, and [`Rendition::retry`] will start another at the segment last asked for.
+    retrying: bool,
     started: Instant,
     /// The job's place among the session's encoders (video encodes only), given back when
     /// the job ends.
@@ -256,6 +271,40 @@ impl Job {
             let _ = kill.send(());
         }
     }
+}
+
+/// How long after a failure in the middle of a video ffmpeg is started again: the first time,
+/// and the second within [`RETRY_WINDOW`]. Another failure in that time ends the rendition.
+const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
+const RETRY_WINDOW: Duration = Duration::from_secs(60);
+
+/// When a rendition's ffmpeg failed lately.
+#[derive(Default)]
+struct Failures(VecDeque<Instant>);
+
+impl Failures {
+    /// Notes a failure at `now`, and says after how long to try again, if at all.
+    fn retry_after(&mut self, now: Instant) -> Option<Duration> {
+        self.0.retain(|at| now.duration_since(*at) < RETRY_WINDOW);
+        let delay = RETRY_AFTER.get(self.0.len()).copied()?;
+        self.0.push_back(now);
+        Some(delay)
+    }
+}
+
+/// How far before `start_ms` to start reading a file whose seeks land between keyframes, so
+/// there is a picture from the start on: a little before the last of `keyframes` (ascending)
+/// up to there, or far enough for most files when they aren't known.
+fn preroll_ms(keyframes: &[i64], start_ms: i64) -> i64 {
+    const UNKNOWN: i64 = 10_000;
+    /// Decode times, which such a seek goes by, sit some frames before presentation times.
+    const MARGIN: i64 = 200;
+    let before = match keyframes.partition_point(|k| *k <= start_ms) {
+        0 if keyframes.is_empty() => UNKNOWN,
+        0 => start_ms,
+        n => start_ms - keyframes[n - 1] + MARGIN,
+    };
+    before.min(start_ms)
 }
 
 /// Which of a rendition's `ready` segments to delete. Kept is what overlaps the time from
@@ -289,6 +338,8 @@ struct State {
     tracks: Option<Vec<Track>>,
     requested: usize,
     error: Option<String>,
+    failures: Failures,
+    /// The latest job's speed, as ffmpeg last reported it.
     speed: Option<f64>,
 }
 
@@ -309,6 +360,8 @@ pub struct Rendition {
     /// manager): a 4K tone-mapped rendition known to run at 0.4x is flagged before it runs.
     speeds: Arc<StdMutex<HashMap<String, f64>>>,
     input: PathBuf,
+    /// Set where a seek lands between keyframes: the source's keyframes (ms), as far as known.
+    positioned: Option<Arc<[i64]>>,
     dir: PathBuf,
     config: TranscodeConfig,
     /// Current encoder. If it fails before producing anything it is switched to its own
@@ -319,6 +372,7 @@ pub struct Rendition {
     source_height: u32,
     source_codec: String,
     source_bit_depth: u32,
+    source_audio_codec: Option<String>,
     frame_rate: Option<f64>,
     bandwidth: u64,
     state: Mutex<State>,
@@ -435,13 +489,13 @@ impl Rendition {
         let (width, height) = self.size();
         let job = st.job.as_ref().filter(|j| !j.exited);
         // A running job knows best; otherwise the last measurement for this output stands.
-        let speed = st.speed.or_else(|| {
-            self.speeds
-                .lock()
-                .expect("not poisoned")
-                .get(&self.id)
-                .copied()
-        });
+        let measured = self
+            .speeds
+            .lock()
+            .expect("not poisoned")
+            .get(&self.id)
+            .copied();
+        let speed = st.speed.or(measured);
         RenditionInfo {
             id: self.id.clone(),
             mode: self.decision.mode,
@@ -455,11 +509,10 @@ impl Rendition {
             active: job.is_some(),
             speed,
             slow: matches!(self.decision.video, VideoPlan::Encode { .. })
-                && is_slow(
-                    speed,
-                    job.map_or(Duration::MAX, |j| j.started.elapsed()),
-                    job.is_some_and(|j| j.ever_paused),
-                ),
+                && match job {
+                    Some(job) => is_slow(speed, job.started.elapsed(), job.ever_paused),
+                    None => is_slow(measured, Duration::MAX, false),
+                },
             segments_ready: st.ready.len(),
         }
     }
@@ -533,16 +586,17 @@ impl Rendition {
         self.touch();
         self.position.store(index, Ordering::Relaxed);
         let deadline = Instant::now() + self.config.segment_wait;
-        // Restart the encoder at most once per request.
-        let mut restarted = false;
+        // The jobs this request started: one, and another when a request elsewhere took the
+        // encoder away before it got here.
+        let mut started: Vec<u32> = Vec::new();
         loop {
             let notified = self.changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             {
                 let mut st = self.state.lock().await;
-                st.requested = index;
                 if st.ready.contains(&index) {
+                    st.requested = index;
                     self.throttle(&mut st);
                     let rendition = self.clone();
                     tokio::spawn(async move { rendition.prune(Some(index)).await });
@@ -551,15 +605,22 @@ impl Rendition {
                 if let Some(e) = &st.error {
                     return Err(SessionError::Failed(e.clone()));
                 }
-                let reachable = st
-                    .job
-                    .as_ref()
-                    .is_some_and(|j| j.will_reach(&self.plan, index));
-                if reachable || restarted {
+                let job = st.job.as_ref();
+                let reachable = job.is_some_and(|j| j.retrying || j.will_reach(&self.plan, index));
+                // Another request's job is left alone until it has made what it was started
+                // for, so requests far apart are answered one after the other.
+                let free = job.is_none_or(|j| j.exited || j.produced.is_some());
+                if reachable {
+                    st.requested = index;
                     self.throttle(&mut st);
-                } else {
+                } else if started.is_empty()
+                    || (started.len() < 2
+                        && free
+                        && job.is_none_or(|j| Some(&j.id) != started.last()))
+                {
+                    st.requested = index;
                     self.start_job(&mut st, index)?;
-                    restarted = true;
+                    started.extend(st.job.as_ref().map(|j| j.id));
                 }
             }
             let left = deadline.saturating_duration_since(Instant::now());
@@ -583,6 +644,11 @@ impl Rendition {
             signal(job.pid, true);
             job.paused = true;
             job.ever_paused = true;
+            // It keeps up after all, whatever an earlier job measured.
+            self.speeds
+                .lock()
+                .expect("not poisoned")
+                .retain(|id, speed| *id != self.id || *speed >= 1.0);
             tracing::debug!(session = %self.session_id, rendition = %self.id, ahead_ms, "throttling encoder");
         } else if job.paused && ahead_ms < limit / 2 {
             signal(job.pid, false);
@@ -607,21 +673,34 @@ impl Rendition {
             old.stop();
         }
         st.error = None;
+        st.speed = None;
         let id = st.next_job;
         st.next_job += 1;
         let encoder = self.encoder();
+        let start_ms = self.plan.start_ms(index);
+        let segment_ms = self
+            .plan
+            .grouped_ms()
+            .unwrap_or(i64::from(self.config.segment_secs) * 1000);
         let spec = JobSpec {
             input: &self.input,
             decision: &self.decision,
             encoder: encoder.as_ref(),
             job_id: id,
             start_index: index,
-            start_ms: self.plan.start_ms(index),
-            segment_secs: f64::from(self.config.segment_secs),
+            segments: self.plan.len() - index,
+            long_end: self.plan.segment_duration_ms(self.plan.len() - 1) > segment_ms,
+            start_ms,
+            preroll_ms: self
+                .positioned
+                .as_deref()
+                .map_or(0, |keyframes| preroll_ms(keyframes, start_ms)),
+            segment_secs: segment_ms as f64 / 1000.0,
             source_width: self.source_width,
             source_height: self.source_height,
             source_codec: &self.source_codec,
             source_bit_depth: self.source_bit_depth,
+            source_audio_codec: self.source_audio_codec.as_deref(),
             frame_rate: self.frame_rate,
             keyframes: self.keyframes,
             out_dir: &self.dir,
@@ -653,6 +732,7 @@ impl Rendition {
             paused: false,
             ever_paused: false,
             exited: false,
+            retrying: false,
             started: Instant::now(),
             encoder: encoder_guard,
         });
@@ -669,8 +749,16 @@ impl Rendition {
                         continue;
                     };
                     let Some(s) = session.upgrade() else { break };
-                    s.state.lock().await.speed = Some(speed);
-                    if matches!(s.decision.video, VideoPlan::Encode { .. }) {
+                    let counts = {
+                        let mut st = s.state.lock().await;
+                        let Some(job) = st.job.as_ref().filter(|j| j.id == id) else {
+                            break;
+                        };
+                        let counts = speed_counts(job.started.elapsed(), job.ever_paused);
+                        st.speed = Some(speed);
+                        counts
+                    };
+                    if counts && matches!(s.decision.video, VideoPlan::Encode { .. }) {
                         s.speeds
                             .lock()
                             .expect("not poisoned")
@@ -727,19 +815,20 @@ impl Rendition {
                     break (child.wait().await.ok(), true);
                 }
                 status = child.wait() => break (status.ok(), false),
-                _ = tick.tick() => self.collect(job_id).await,
+                _ = tick.tick() => self.collect(job_id, None).await,
             }
         };
+        let ok = status.is_some_and(|s| s.success());
         if !killed {
-            self.collect(job_id).await;
+            self.collect(job_id, Some(ok)).await;
         }
         let mut st = self.state.lock().await;
         let current = st.job.as_ref().is_some_and(|j| j.id == job_id);
+        let mut retry = None;
         if current {
             if let Some(job) = st.job.as_mut() {
                 job.exited = true;
             }
-            let ok = status.is_some_and(|s| s.success());
             if !ok && !killed {
                 let detail = self
                     .stderr
@@ -783,18 +872,32 @@ impl Rendition {
                         }
                     }
                     None => {
-                        self.failure.report(&last);
-                        st.error = Some(last);
+                        // The encoder worked before: a driver reset or a read error on a
+                        // network share can be over in a moment.
+                        retry = (st.tracks.is_some())
+                            .then(|| st.failures.retry_after(Instant::now()))
+                            .flatten();
+                        if retry.is_none() {
+                            self.failure.report(&last);
+                            st.error = Some(last);
+                        }
                     }
                 }
             }
         }
-        // A finished encoder gives its place back (a restarted job has its own).
+        // A finished encoder gives its place back (a restarted job has its own); one that is
+        // tried again keeps it until then.
         if let Some(job) = st.job.as_mut().filter(|j| j.id == job_id && j.exited) {
-            job.encoder = None;
+            job.retrying = retry.is_some();
+            if retry.is_none() {
+                job.encoder = None;
+            }
         }
         drop(st);
         self.changed.notify_waiters();
+        if let Some(delay) = retry {
+            self.retry(job_id, delay).await;
+        }
         // Partial output of a killed job.
         if killed {
             let prefix = format!("job{job_id}");
@@ -806,6 +909,34 @@ impl Rendition {
                 }
             }
         }
+    }
+
+    /// Starts the encoder again `delay` after job `job_id` failed, at the segment last asked
+    /// for. Does nothing when another job has taken over or the session stopped this one, and
+    /// when that segment is there: the next missing one that is asked for starts the encoder.
+    async fn retry(self: &Arc<Self>, job_id: u32, delay: Duration) {
+        tokio::time::sleep(delay).await;
+        let mut st = self.state.lock().await;
+        let at = st.requested;
+        let wanted = !st.ready.contains(&at);
+        let Some(job) = st.job.as_mut().filter(|j| j.id == job_id) else {
+            return;
+        };
+        job.retrying = false;
+        if !wanted {
+            job.encoder = None;
+            return;
+        }
+        tracing::info!(session = %self.session_id, rendition = %self.id, index = at, "starting ffmpeg again after a failure");
+        if let Err(e) = self.start_job(&mut st, at) {
+            if let Some(job) = st.job.as_mut() {
+                job.encoder = None;
+            }
+            self.failure.report(&e.to_string());
+            st.error = Some(e.to_string());
+        }
+        drop(st);
+        self.changed.notify_waiters();
     }
 
     /// Deletes the segments outside the kept range ([`outside_kept_range`]). After a request
@@ -861,13 +992,16 @@ impl Rendition {
         }
     }
 
-    /// Files the segments a job has finished under their playlist index.
+    /// Files the segments a job has finished under their playlist index. `succeeded` is how
+    /// the job ended, once it has: an ffmpeg that fails still closes the segment it was
+    /// writing and lists it, so the last one of an ended playlist waits for that answer, and
+    /// is deleted when the job failed.
     ///
     /// The files are read and renamed without the state lock held, so segment requests don't
     /// wait on that I/O; the lock is taken to check the job and to record what was filed. The
     /// job's frontier moves in the same step as `ready`: a segment being filed never looks
     /// like one the job has passed without making it.
-    async fn collect(&self, job_id: u32) {
+    async fn collect(&self, job_id: u32, succeeded: Option<bool>) {
         let (tracks, seen) = {
             let st = self.state.lock().await;
             match st.job.as_ref().filter(|j| j.id == job_id) {
@@ -896,13 +1030,20 @@ impl Rendition {
         let text = tokio::fs::read_to_string(&playlist)
             .await
             .unwrap_or_default();
-        let mut found = Vec::new();
-        for name in text
+        let mut names: Vec<&str> = text
             .lines()
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .map(|l| l.rsplit('/').next().unwrap_or(l))
-            .filter(|name| !seen.contains(*name))
+            .collect();
+        if succeeded != Some(true)
+            && text.contains("#EXT-X-ENDLIST")
+            && let Some(unfinished) = names.pop()
+            && succeeded == Some(false)
         {
+            let _ = tokio::fs::remove_file(self.dir.join(unfinished)).await;
+        }
+        let mut found = Vec::new();
+        for name in names.into_iter().filter(|name| !seen.contains(*name)) {
             let start_ms = match tokio::fs::File::open(self.dir.join(name)).await {
                 Ok(mut file) => match mp4::read_segment_start_ms(&tracks, &mut file).await {
                     Ok(start_ms) => start_ms,
@@ -1339,6 +1480,7 @@ impl TranscodeManager {
             (VideoPlan::Encode { .. }, _) => Some(SegmentPlan::fixed(
                 spec.duration_ms,
                 i64::from(config.segment_secs) * 1000,
+                spec.last_frame_ms,
             )),
         }
         .ok_or_else(|| SessionError::Failed("no keyframe index for stream copy".into()))?;
@@ -1375,6 +1517,9 @@ impl TranscodeManager {
         // Absolute: jobs run with the rendition folder as their working directory.
         let root = std::path::absolute(&config.work_dir)?.join(format!("session-{id}"));
         let position = Arc::new(AtomicUsize::new(plan.index_at(spec.start_ms.max(0))));
+        let positioned: Option<Arc<[i64]>> = spec
+            .seeks_by_position
+            .then(|| spec.keyframes_ms.as_deref().unwrap_or_default().into());
         let session_access = Arc::new(StdMutex::new(Instant::now()));
         let mut renditions = Vec::with_capacity(decisions.len());
         for (i, decision) in decisions.into_iter().enumerate() {
@@ -1412,7 +1557,7 @@ impl TranscodeManager {
                 decision,
                 plan: plan.clone(),
                 // Re-encoded renditions below a copied one cut where the copy does.
-                keyframes: if copy_top {
+                keyframes: if copy_top && plan.grouped_ms().is_none() {
                     Keyframes::Source
                 } else {
                     Keyframes::Fixed
@@ -1421,6 +1566,7 @@ impl TranscodeManager {
                 session_access: session_access.clone(),
                 speeds: self.0.speeds.clone(),
                 input: spec.input.clone(),
+                positioned: positioned.clone(),
                 dir,
                 config: config.clone(),
                 encoder: StdMutex::new(self.0.encoder.clone()),
@@ -1429,6 +1575,7 @@ impl TranscodeManager {
                 source_height: spec.source_height,
                 source_codec: spec.source_codec.clone(),
                 source_bit_depth: spec.source_bit_depth,
+                source_audio_codec: spec.source_audio_codec.clone(),
                 frame_rate: spec.frame_rate,
                 state: Mutex::new(State {
                     requested: position.load(Ordering::Relaxed),
@@ -1590,7 +1737,7 @@ mod tests {
 
     /// Ten minutes in 6 s segments: 0 to 99.
     fn ten_minutes() -> SegmentPlan {
-        SegmentPlan::fixed(600_000, 6_000)
+        SegmentPlan::fixed(600_000, 6_000, None)
     }
 
     #[test]
@@ -1672,9 +1819,38 @@ mod tests {
             paused: false,
             ever_paused: false,
             exited: false,
+            retrying: false,
             started: Instant::now(),
             encoder: None,
         }
+    }
+
+    #[test]
+    fn reading_starts_before_the_last_keyframe() {
+        let keyframes = [23, 2023, 4023];
+        assert_eq!(preroll_ms(&keyframes, 3000), 1177);
+        assert_eq!(preroll_ms(&keyframes, 4023), 200);
+        assert_eq!(preroll_ms(&keyframes, 9000), 5177);
+        // Never before the start of the file.
+        assert_eq!(preroll_ms(&keyframes, 100), 100);
+        assert_eq!(preroll_ms(&keyframes, 10), 10);
+        // Keyframes that aren't known.
+        assert_eq!(preroll_ms(&[], 30_000), 10_000);
+        assert_eq!(preroll_ms(&[], 6_000), 6_000);
+        assert_eq!(preroll_ms(&[], 0), 0);
+    }
+
+    #[test]
+    fn failures_are_retried_twice_a_minute() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut failures = Failures::default();
+        assert_eq!(failures.retry_after(at(0)), Some(RETRY_AFTER[0]));
+        assert_eq!(failures.retry_after(at(10)), Some(RETRY_AFTER[1]));
+        assert_eq!(failures.retry_after(at(59)), None);
+        // The first is a minute old: one more try.
+        assert_eq!(failures.retry_after(at(61)), Some(RETRY_AFTER[1]));
+        assert_eq!(failures.retry_after(at(200)), Some(RETRY_AFTER[0]));
     }
 
     #[test]
@@ -1701,16 +1877,14 @@ mod tests {
         assert!(!exited.will_reach(&plan, 40));
     }
 
-    /// `prune` on a session whose ffmpeg writes nothing; the test puts the files there.
+    /// The one rendition of a ten-minute session whose ffmpeg writes nothing.
     #[cfg(unix)]
-    #[tokio::test]
-    async fn pruning_deletes_files_and_retries_the_ones_it_cannot() {
-        let work = tempfile::tempdir().unwrap();
+    async fn idle_rendition(work: &Path) -> (TranscodeManager, Arc<Rendition>) {
         let m = TranscodeManager::start(
             TranscodeConfig {
                 ffmpeg_path: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/idle-ffmpeg.sh")
                     .into(),
-                work_dir: work.path().to_path_buf(),
+                work_dir: work.to_path_buf(),
                 keep_behind: Duration::from_secs(12),
                 throttle_ahead: Duration::from_secs(12),
                 abr_renditions: 1,
@@ -1746,11 +1920,14 @@ mod tests {
                 },
                 start_ms: 0,
                 duration_ms: 600_000,
+                last_frame_ms: None,
                 keyframes_ms: None,
+                seeks_by_position: false,
                 source_width: 1280,
                 source_height: 720,
                 source_codec: "h264".into(),
                 source_bit_depth: 8,
+                source_audio_codec: None,
                 frame_rate: Some(24.0),
                 source_bitrate: None,
                 source_hdr: false,
@@ -1759,6 +1936,51 @@ mod tests {
             .await
             .unwrap();
         let r = session.top().clone();
+        (m, r)
+    }
+
+    /// A job held far ahead of the player proves an older slow measurement wrong.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_throttled_job_clears_a_slow_measurement() {
+        let work = tempfile::tempdir().unwrap();
+        let (m, r) = idle_rendition(work.path()).await;
+        r.state.lock().await.job = None;
+        r.speeds.lock().unwrap().insert(r.id.clone(), 0.6);
+        assert!(r.info().await.slow, "flagged by the measurement alone");
+        {
+            let mut st = r.state.lock().await;
+            st.job = Some(job(0, Some(40)));
+            r.throttle(&mut st);
+            assert!(st.job.as_ref().unwrap().paused);
+            st.job = None;
+        }
+        assert!(!r.info().await.slow);
+        m.stop_all().await;
+    }
+
+    /// The last figure of a job that has ended doesn't count as a measurement.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_ended_jobs_last_speed_flags_nothing() {
+        let work = tempfile::tempdir().unwrap();
+        let (m, r) = idle_rendition(work.path()).await;
+        {
+            let mut st = r.state.lock().await;
+            st.job = None;
+            st.speed = Some(0.1);
+        }
+        let info = r.info().await;
+        assert_eq!((info.speed, info.slow), (Some(0.1), false));
+        m.stop_all().await;
+    }
+
+    /// `prune` on a session whose ffmpeg writes nothing; the test puts the files there.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn pruning_deletes_files_and_retries_the_ones_it_cannot() {
+        let work = tempfile::tempdir().unwrap();
+        let (m, r) = idle_rendition(work.path()).await;
         for i in 0..30 {
             std::fs::write(r.segment_path(i), b"x").unwrap();
         }

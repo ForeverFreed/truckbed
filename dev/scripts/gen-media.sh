@@ -10,6 +10,15 @@
 #   many/    260 one-second movies sharing one file (hard links): a library big enough to
 #            scroll, page and virtualize in UI tests; a movie.nfo gives each a release date
 #            and genres (none for the Garden titles), so it can be grouped by genre
+#   conversion/  clips of a few seconds for the conversion tests, in no library:
+#            av1.mkv (10-bit) and hevc.mkv, which are repackaged into HLS as they are
+#            utf16le.srt and utf16be.srt, subtitles as Windows editors write them
+#            image-subs.mkv, a 960x400 film (its bars cropped) with PGS tracks: a 960x540
+#            canvas with captions at the bottom, the same at the top, and a 720x576 canvas
+#            from-zero.mkv, late-start.ts and far-start.ts, the same clip with its first
+#            timestamp at 0, 1.4 s and 100 s, as in files from discs and broadcasts
+#            long-sound.mkv, 11.8 s of the same with 14 s of sound
+#            all-intra.mkv, 12 s in which every frame is a keyframe, as cameras record
 #
 # A stamp file (.version) in the output folder records which sample set the folder holds, and is
 # written last. `gen-media.sh --ensure [dir]` generates only when the stamp is missing or differs
@@ -17,7 +26,7 @@
 # dev/hwtest use it.
 set -euo pipefail
 
-MEDIA_VERSION=1
+MEDIA_VERSION=2
 
 ENSURE=
 if [ "${1:-}" = --ensure ]; then
@@ -180,6 +189,59 @@ for adj in Amber Azure Bronze Cedar Coral Crimson Dusk Ember Frost Golden Hollow
     done
 done
 rm "$seed"
+
+# Clips for the conversion tests, a keyframe every 2 s. Their length is fixed: the tests count
+# segments.
+clips="$OUT/conversion"
+mkdir -p "$clips"
+pattern="testsrc2=size=640x360:rate=25"
+ff -f lavfi -i "$pattern:duration=6" -f lavfi -i "sine=duration=6" \
+   -c:v libsvtav1 -preset 12 -crf 40 -g 50 -svtav1-params "scd=0" -pix_fmt yuv420p10le \
+   -c:a aac -b:a 96k "$clips/av1.mkv" 2> >(grep -v "^Svt\[" >&2)
+ff -f lavfi -i "$pattern:duration=6" -f lavfi -i "sine=duration=6" \
+   -c:v libx265 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+   -x265-params "log-level=error:keyint=50:min-keyint=50:scenecut=0:open-gop=0" \
+   -c:a aac -b:a 96k "$clips/hevc.mkv"
+# UTF-16 with a byte-order mark.
+{
+    printf '\xff\xfe'
+    printf '1\r\n00:00:01,000 --> 00:00:04,000\r\nПривет, 你好\r\n' | iconv -f UTF-8 -t UTF-16LE
+} > "$clips/utf16le.srt"
+{
+    printf '\xfe\xff'
+    printf '1\r\n00:00:01,000 --> 00:00:04,000\r\nΚαλημέρα\r\n' | iconv -f UTF-8 -t UTF-16BE
+} > "$clips/utf16be.srt"
+python3 "$(dirname "$0")/make-pgs.py" "$clips/bottom.sup" 960 540 6
+python3 "$(dirname "$0")/make-pgs.py" "$clips/sd.sup" 720 576 6
+# The caption box of the first moved from line 441 to line 30 of its canvas.
+python3 - "$clips/bottom.sup" "$clips/top.sup" <<'EOF'
+import struct
+import sys
+
+data = open(sys.argv[1], "rb").read()
+at = [struct.pack(">HH", 240, line) for line in (441, 30)]
+if at[0] not in data:
+    sys.exit("gen-media: the caption box isn't at 240,441")
+open(sys.argv[2], "wb").write(data.replace(*at))
+EOF
+ff -copyts -f lavfi -i "color=c=0x203040:size=960x400:rate=25:duration=6" \
+   -i "$clips/bottom.sup" -i "$clips/top.sup" -i "$clips/sd.sup" \
+   -map 0:v -map 1:s -map 2:s -map 3:s "${X264[@]}" -crf 23 -g 50 -c:s copy "$clips/image-subs.mkv"
+rm "$clips/bottom.sup" "$clips/top.sup" "$clips/sd.sup"
+# 480p, so there is a lower quality to switch to, and brighter from second to second, so a
+# picture tells its time. The sound ends first: its padding would make the file longer than 12 s.
+ff -f lavfi -i "testsrc2=size=854x480:rate=25:duration=12,eq=brightness=t/15-0.4:eval=frame" \
+   -f lavfi -i "sine=sample_rate=48000:duration=11.9" \
+   "${X264[@]}" -crf 28 -g 50 -c:a aac -b:a 96k "$clips/from-zero.mkv"
+# The same video, ended just before 12 s, with 14 s of sound.
+ff -t 11.8 -i "$clips/from-zero.mkv" -f lavfi -i "sine=sample_rate=48000:duration=14" \
+   -map 0:v -map 1:a -c:v copy -c:a aac -b:a 96k "$clips/long-sound.mkv"
+ff -f lavfi -i "testsrc2=size=854x480:rate=24000/1001:duration=12" \
+   -f lavfi -i "sine=sample_rate=48000:duration=11.9" \
+   "${X264[@]}" -crf 30 -g 1 -c:a aac -b:a 96k "$clips/all-intra.mkv"
+# MPEG-TS starts at 1.4 s where the muxer isn't told otherwise.
+ff -i "$clips/from-zero.mkv" -c copy "$clips/late-start.ts"
+ff -i "$clips/from-zero.mkv" -c copy -output_ts_offset 100 "$clips/far-start.ts"
 
 echo "sample media in $OUT:"
 find "$OUT" -type f -not -path "$OUT/many/*" | sort | sed "s|^$OUT/|  |"

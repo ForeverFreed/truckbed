@@ -27,8 +27,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::playbacks::{NewPlayback, Playback, Playbacks, RemotePlace, finish};
 use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
 
-/// HDR shown on an SDR client without GPU tone-mapping is tone-mapped on the CPU: re-encode
-/// at most this high, or the encoder can't keep up with playback (1080p x264 on one core
+/// HDR that is converted without GPU tone-mapping is tone-mapped on the CPU: re-encode at most
+/// this high, or the encoder can't keep up with playback (1080p x264 on one core
 /// still runs ahead of realtime).
 const CPU_TONEMAP_MAX_HEIGHT: u32 = 1080;
 
@@ -232,7 +232,7 @@ pub async fn start_playback(
         .find(|s| s.kind == Some(StreamKind::Video))
         .is_some_and(|s| s.hdr.is_some());
     let gpu_tonemap = state.hardware.gpu.as_ref().is_some_and(|c| c.tonemap);
-    if source_hdr && !req.capabilities.hdr && !gpu_tonemap {
+    if source_hdr && !gpu_tonemap {
         height_cap = Some(height_cap.unwrap_or(u32::MAX).min(CPU_TONEMAP_MAX_HEIGHT));
     }
     let mut d = decision::decide(
@@ -354,8 +354,19 @@ pub async fn start_playback(
     let video = streams
         .iter()
         .find(|s| s.index == d.video_index && s.kind == Some(StreamKind::Video));
+    let source_audio_codec = streams
+        .iter()
+        .find(|s| Some(s.index) == d.audio_index)
+        .and_then(|s| s.codec.clone());
+    let mut last_frame_ms = None;
     if matches!(d.video, VideoPlan::Encode { .. }) {
         info.encoder = Some(state.transcoder.encoder_name().to_owned());
+        last_frame_ms = truckbed_transcode::tail::last_frame_ms(
+            state.library.prober(),
+            std::path::Path::new(&file.path),
+            duration_ms,
+        )
+        .await;
     }
     let codec_switch = req.capabilities.codec_switch;
     let mode = d.mode;
@@ -374,11 +385,14 @@ pub async fn start_playback(
             decision: d,
             start_ms: req.start_ms.clamp(0, duration_ms),
             duration_ms,
+            last_frame_ms,
             keyframes_ms: keyframes,
+            seeks_by_position: decision::seeks_by_position(file.container.as_deref()),
             source_width: video.and_then(|v| v.width).unwrap_or(0).max(0) as u32,
             source_height: video.and_then(|v| v.height).unwrap_or(0).max(0) as u32,
             source_codec: video.and_then(|v| v.codec.clone()).unwrap_or_default(),
             source_bit_depth: video.and_then(|v| v.bit_depth).unwrap_or(8).max(8) as u32,
+            source_audio_codec,
             frame_rate: video.and_then(|v| v.frame_rate),
             source_bitrate: file.bitrate.map(|b| b.max(0) as u64),
             source_hdr: video.is_some_and(|v| v.hdr.is_some()),

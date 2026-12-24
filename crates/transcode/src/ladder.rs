@@ -20,7 +20,7 @@ const MAX_HEIGHT_SHARE: f64 = 0.9;
 const MAX_BITRATE_SHARE: f64 = 0.6;
 
 /// Below this, a rendition isn't worth watching.
-const MIN_VIDEO_BITRATE: u64 = 300_000;
+pub(crate) const MIN_VIDEO_BITRATE: u64 = 300_000;
 
 /// What the ladder needs to know about the source.
 #[derive(Debug, Clone, Copy, PartialEq)]

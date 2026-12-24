@@ -117,7 +117,10 @@ fn codec_string(kind: [u8; 4], entry: &[u8]) -> Option<String> {
             let hvcc = child(entry.get(VISUAL_ENTRY..)?, b"hvcC")?;
             hevc_string(fourcc, hvcc)
         }
-        b"av01" => Some("av01".into()),
+        b"av01" => {
+            let av1c = child(entry.get(VISUAL_ENTRY..)?, b"av1C")?;
+            av1_string(av1c)
+        }
         b"mp4a" => {
             let esds = child(entry.get(AUDIO_ENTRY..)?, b"esds")?;
             Some(mp4a_string(esds.get(4..)?).unwrap_or_else(|| "mp4a.40.2".into()))
@@ -148,6 +151,23 @@ fn hevc_string(fourcc: &str, c: &[u8]) -> Option<String> {
         s.push_str(&format!(".{b:X}"));
     }
     Some(s)
+}
+
+/// `av01.{profile}.{level}{tier}.{bit depth}` (AV1 Codec ISO Media File Format Binding,
+/// "Codecs Parameter String").
+fn av1_string(c: &[u8]) -> Option<String> {
+    let (b1, b2) = (*c.get(1)?, *c.get(2)?);
+    let profile = b1 >> 5;
+    let level = b1 & 0x1f;
+    let tier = if b2 & 0x80 != 0 { 'H' } else { 'M' };
+    let high_bitdepth = b2 & 0x40 != 0;
+    let twelve_bit = b2 & 0x20 != 0;
+    let depth = match (high_bitdepth, twelve_bit) {
+        (false, _) => 8,
+        (true, false) => 10,
+        (true, true) => 12,
+    };
+    Some(format!("av01.{profile}.{level:02}{tier}.{depth:02}"))
 }
 
 /// Walks ES_Descriptor → DecoderConfigDescriptor (→ DecoderSpecificInfo).
@@ -437,6 +457,17 @@ mod tests {
         assert_eq!(hevc_string("hvc1", &c).unwrap(), "hvc1.2.4.L153.90");
         c[1] = 0x21; // high tier, Main
         assert_eq!(hevc_string("hvc1", &c).unwrap(), "hvc1.1.4.H153.90");
+    }
+
+    #[test]
+    fn av1_codec_string() {
+        // Main profile, level 4.0 (index 8), Main tier, 8-bit 4:2:0.
+        assert_eq!(av1_string(&[0x81, 0x08, 0x0c, 0]).unwrap(), "av01.0.08M.08");
+        // Level 5.1 (index 13), High tier, 10-bit.
+        assert_eq!(av1_string(&[0x81, 0x0d, 0xcc, 0]).unwrap(), "av01.0.13H.10");
+        // Professional profile, 12-bit.
+        assert_eq!(av1_string(&[0x81, 0x4d, 0x60, 0]).unwrap(), "av01.2.13M.12");
+        assert_eq!(av1_string(&[0x81]), None);
     }
 
     #[test]

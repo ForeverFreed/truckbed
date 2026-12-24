@@ -675,9 +675,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The original media file, for direct play. Supports HTTP range requests (seeking). With
-         *     `session` (as in a playback info's `url`) the file is served only while that playback is
-         *     live, and each request counts as a sign of life.
+         * The original media file, for direct play. Supports HTTP range requests (seeking). Use the
+         *     playback info's `url`: it carries the `session` the file is served to, only while that
+         *     playback is live and plays the file as it is. Each request counts as a sign of life.
          */
         get: operations["stream"];
         put?: never;
@@ -2744,7 +2744,8 @@ export interface components {
              */
             containers: string[];
             /**
-             * @description Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.
+             * @description Can show HDR10/HLG: HDR video may be sent as it is. Without it, HDR video is converted
+             *     to SDR. A video converted for another reason is always SDR.
              * @default false
              */
             hdr: boolean;
@@ -5354,7 +5355,7 @@ export interface components {
             codec: string;
             /** Format: int32 */
             height: number;
-            /** @description HDR source shown on an SDR client. */
+            /** @description HDR source, converted to SDR: a converted video is always SDR. */
             tonemap: boolean;
             /** Format: int32 */
             width: number;
@@ -6675,14 +6676,14 @@ export interface operations {
     };
     stream: {
         parameters: {
-            query?: {
-                /** @description Which file of the item (default: the first). */
+            query: {
+                /** @description The file the session plays (default: that one). */
                 fileId?: number;
                 /**
                  * @description The direct-play session the URL belongs to (the playback info's `url` carries it).
                  *     The file is served only while that session is live.
                  */
-                session?: string;
+                session: string;
             };
             header?: never;
             path: {
@@ -6711,7 +6712,16 @@ export interface operations {
                     "video/*": unknown;
                 };
             };
-            /** @description No such item or file, or the playback session ended */
+            /** @description No `session` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such item or file, or no live direct-play session of the caller for it */
             404: {
                 headers: {
                     [name: string]: unknown;

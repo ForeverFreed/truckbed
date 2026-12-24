@@ -7,6 +7,8 @@ use truckbed_core::model::StreamKind;
 use truckbed_db::items::{MediaFile, MediaStream};
 use utoipa::ToSchema;
 
+use crate::ladder::{MIN_VIDEO_BITRATE, RUNG_HEIGHTS};
+
 /// What a client can decode, as reported by the client itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
@@ -19,7 +21,8 @@ pub struct ClientCapabilities {
     pub audio_codecs: Vec<String>,
     /// Plays HLS with fMP4 segments (natively or through Media Source Extensions).
     pub hls: bool,
-    /// Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.
+    /// Can show HDR10/HLG: HDR video may be sent as it is. Without it, HDR video is converted
+    /// to SDR. A video converted for another reason is always SDR.
     pub hdr: bool,
     pub max_height: Option<u32>,
     /// Total bits per second the connection should carry.
@@ -106,7 +109,7 @@ pub enum VideoPlan {
         height: u32,
         /// Peak bits per second.
         bitrate: u64,
-        /// HDR source shown on an SDR client.
+        /// HDR source, converted to SDR: a converted video is always SDR.
         tonemap: bool,
     },
 }
@@ -227,6 +230,13 @@ pub fn container_name(format: &str, streams: &[MediaStream]) -> &'static str {
     }
 }
 
+/// Whether a seek in this container (an ffprobe format name) finds a position in the file
+/// rather than a keyframe: MPEG transport and program streams have no index. Video read from
+/// there has no picture until the next keyframe.
+pub fn seeks_by_position(format: Option<&str>) -> bool {
+    format.is_some_and(|f| f.split(',').any(|name| matches!(name, "mpegts" | "mpeg")))
+}
+
 /// Codecs that can go into fMP4 HLS segments as they are.
 fn copyable_video(codec: &str) -> bool {
     matches!(codec, "h264" | "hevc" | "av1")
@@ -254,6 +264,22 @@ pub fn video_bitrate_for(height: u32) -> u64 {
         h if h > 360 => 2_000_000,
         _ => 1_000_000,
     }
+}
+
+/// The height to convert to when the video may take `budget` bits per second: `height` if that
+/// is at least half of what the size is usually given ([`video_bitrate_for`]), else the
+/// largest smaller rung it is enough for, or the smallest there is.
+fn height_for(height: u32, budget: u64) -> u32 {
+    let carries = |h: u32| video_bitrate_for(h) / 2 <= budget;
+    if carries(height) {
+        return height;
+    }
+    let mut lower = RUNG_HEIGHTS.into_iter().filter(|h| *h < height);
+    lower
+        .clone()
+        .find(|h| carries(*h))
+        .or_else(|| lower.next_back())
+        .unwrap_or(height)
 }
 
 fn even(x: u32) -> u32 {
@@ -459,10 +485,11 @@ pub fn decide(
         Some(AudioPlan::Copy) => audio.and_then(|a| a.bitrate).unwrap_or(640_000) as u64,
         None => 0,
     };
-    let mut bitrate = video_bitrate_for(target_h);
-    if let Some(max) = max_bitrate {
-        bitrate = bitrate.min(max.saturating_sub(audio_bits).max(300_000));
+    let budget = max_bitrate.map(|max| max.saturating_sub(audio_bits).max(MIN_VIDEO_BITRATE));
+    if let Some(budget) = budget {
+        target_h = height_for(target_h, budget);
     }
+    let bitrate = video_bitrate_for(target_h).min(budget.unwrap_or(u64::MAX));
     let target_h = even(target_h);
     let target_w = if width > 0 && height > 0 {
         even((u64::from(width) * u64::from(target_h) / u64::from(height)) as u32)
@@ -479,7 +506,8 @@ pub fn decide(
             width: target_w,
             height: target_h,
             bitrate,
-            tonemap: video.hdr.is_some() && !caps.hdr,
+            // The output is 8-bit H.264, whatever the client could show.
+            tonemap: video.hdr.is_some(),
         },
         audio_index: audio.map(|a| a.index),
         audio: audio_plan(&audio_reasons),
@@ -720,7 +748,10 @@ mod tests {
         let d = decide(&file("mov,mp4"), &s, &browser(), &remote(3)).unwrap();
         assert_eq!(d.mode, PlayMode::Transcode);
         assert_eq!(d.reasons, [Reason::RemoteBitrateLimit]);
-        let VideoPlan::Encode { bitrate, .. } = d.video else {
+        let VideoPlan::Encode {
+            bitrate, height, ..
+        } = d.video
+        else {
             panic!("converted: {:?}", d.video);
         };
         assert_eq!(
@@ -728,6 +759,7 @@ mod tests {
             3_000_000 - 640_000,
             "the limit, less the copied audio (640 kbit/s when its bitrate isn't known)"
         );
+        assert_eq!(height, 720, "a size this bitrate can carry");
         let ladder = crate::ladder::ladder(
             &d,
             &crate::ladder::LadderSource {
@@ -761,6 +793,128 @@ mod tests {
         assert!(matches!(d.video, VideoPlan::Encode { bitrate, .. } if bitrate == 1_360_000));
         let d = decide(&file("mov,mp4"), &s, &browser(), &remote(8)).unwrap();
         assert_eq!(d.mode, PlayMode::Direct);
+    }
+
+    #[test]
+    fn converted_hdr_is_tone_mapped_for_every_client() {
+        let mut v = stream(0, StreamKind::Video, "hevc");
+        v.width = Some(3840);
+        v.height = Some(2160);
+        v.bit_depth = Some(10);
+        v.hdr = Some("hdr10".into());
+        let s = [v, stream(1, StreamKind::Audio, "aac")];
+        let hdr = ClientCapabilities {
+            video_codecs: vec!["h264".into(), "hevc".into()],
+            hdr: true,
+            ..browser()
+        };
+        let mkv = file("matroska,webm");
+        // Shown as it is where it can be copied...
+        let d = decide(&mkv, &s, &hdr, &keyed()).unwrap();
+        assert_eq!((d.mode, &d.video), (PlayMode::Remux, &VideoPlan::Copy));
+        // ... and SDR in every quality once it's converted: the output is 8-bit H.264.
+        let req = Request {
+            force_transcode: true,
+            ..keyed()
+        };
+        let d = decide(&mkv, &s, &hdr, &req).unwrap();
+        assert!(!d.reasons.contains(&Reason::HdrNotSupported));
+        let source = crate::ladder::LadderSource {
+            width: 3840,
+            height: 2160,
+            hdr: true,
+            bitrate: Some(60_000_000),
+            h264: false,
+            codec_switch: true,
+        };
+        let ladder = crate::ladder::ladder(&d, &source, 4);
+        assert_eq!(ladder.len(), 4);
+        for rung in ladder {
+            assert!(
+                matches!(rung.video, VideoPlan::Encode { tonemap: true, .. }),
+                "{:?}",
+                rung.video
+            );
+        }
+    }
+
+    #[test]
+    fn a_bitrate_limit_lowers_the_size_too() {
+        let source = |width, height| {
+            let mut v = stream(0, StreamKind::Video, "hevc");
+            v.width = Some(width);
+            v.height = Some(height);
+            let mut a = stream(1, StreamKind::Audio, "aac");
+            a.bitrate = Some(200_000);
+            [v, a]
+        };
+        let sizes = |streams: &[MediaStream], limit: u64, caps: ClientCapabilities| {
+            let req = Request {
+                remote_max_bitrate: Some(limit),
+                ..keyed()
+            };
+            let big = MediaFile {
+                bitrate: Some(60_000_000),
+                ..file("matroska,webm")
+            };
+            let d = decide(&big, streams, &caps, &req).unwrap();
+            let source = crate::ladder::LadderSource {
+                width: streams[0].width.unwrap() as u32,
+                height: streams[0].height.unwrap() as u32,
+                hdr: false,
+                bitrate: Some(60_000_000),
+                h264: false,
+                codec_switch: true,
+            };
+            crate::ladder::ladder(&d, &source, 4)
+                .into_iter()
+                .map(|d| match d.video {
+                    VideoPlan::Encode {
+                        width,
+                        height,
+                        bitrate,
+                        ..
+                    } => (width, height, bitrate),
+                    VideoPlan::Copy => panic!("{limit}: copied"),
+                })
+                .collect::<Vec<_>>()
+        };
+        let uhd = source(3840, 2160);
+        // A 4K film at 4 Mbit/s: 720p, with lower qualities below it.
+        assert_eq!(
+            sizes(&uhd, 4_000_000, browser()),
+            [
+                (1280, 720, 3_800_000),
+                (852, 480, 2_000_000),
+                (640, 360, 1_000_000)
+            ]
+        );
+        // Half of what a size is usually given is enough to keep it.
+        assert_eq!(
+            sizes(&uhd, 10_200_000, browser())[0],
+            (3840, 2160, 10_000_000)
+        );
+        assert_eq!(
+            sizes(&uhd, 10_100_000, browser())[0],
+            (1920, 1080, 8_000_000)
+        );
+        // Never below the smallest size, nor above what the client takes.
+        assert_eq!(sizes(&uhd, 500_000, browser()), [(640, 360, 300_000)]);
+        let small = ClientCapabilities {
+            max_height: Some(480),
+            ..browser()
+        };
+        assert_eq!(sizes(&uhd, 4_000_000, small)[0], (852, 480, 2_000_000));
+        // A video smaller than the smallest size keeps its own.
+        assert_eq!(
+            sizes(&source(426, 240), 500_000, browser()),
+            [(426, 240, 300_000)]
+        );
+        // A wide film keeps its shape.
+        assert_eq!(
+            sizes(&source(1920, 800), 2_300_000, browser())[0],
+            (1728, 720, 2_100_000)
+        );
     }
 
     #[test]
@@ -840,6 +994,15 @@ mod tests {
             ),
             Err(DecisionError::UnsupportedSubtitle)
         );
+    }
+
+    #[test]
+    fn mpeg_streams_have_no_index() {
+        assert!(seeks_by_position(Some("mpegts")) && seeks_by_position(Some("mpeg")));
+        for other in ["matroska,webm", "mov,mp4,m4a,3gp,3g2,mj2", "avi"] {
+            assert!(!seeks_by_position(Some(other)), "{other}");
+        }
+        assert!(!seeks_by_position(None));
     }
 
     #[test]

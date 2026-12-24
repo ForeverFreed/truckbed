@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use crate::common::{Harness, SETUP_TOKEN, direct, wait_for};
+use crate::common::{Harness, SETUP_TOKEN, direct, start, wait_for};
+use crate::direct_play::film_on_disk;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
@@ -325,13 +326,15 @@ async fn a_scanned_movie_is_listed_with_its_file() {
 async fn direct_streams_answer_ranges_and_refuse_a_sign_in_token_in_the_query() {
     let h = Harness::new().await;
     let admin = h.admin().await;
-    let (_, item) = heat_library(&h, &admin).await;
+    let (item, _) = film_on_disk(&h, "Film").await;
+    let session = start(&h, &admin, item, None).await;
+    let url = format!("/api/v1/items/{item}/stream?session={session}");
 
     // Direct play with a range request.
     let partial = h
         .send(
             Method::GET,
-            &format!("/api/v1/items/{item}/stream"),
+            &url,
             Some(&admin),
             None,
             &[("range", "bytes=4-7")],
@@ -341,9 +344,7 @@ async fn direct_streams_answer_ranges_and_refuse_a_sign_in_token_in_the_query() 
     assert_eq!(partial.body, b"4567");
     // A sign-in token is never accepted in the query (it would end up in logs and history);
     // players without the cookie use a scoped stream token (`?st=`) instead.
-    let via_query = h
-        .get(&format!("/api/v1/items/{item}/stream?token={admin}"), None)
-        .await;
+    let via_query = h.get(&format!("{url}&token={admin}"), None).await;
     assert_eq!(via_query.status, StatusCode::UNAUTHORIZED);
 }
 
@@ -849,6 +850,85 @@ async fn hls_sessions_are_private_listed_for_admins_and_stoppable() {
         .await;
     assert_eq!(stop.status, StatusCode::NO_CONTENT);
     assert_eq!(h.get(&url, Some(admin)).await.status, StatusCode::NOT_FOUND);
+    h.state.transcoder.stop_all().await;
+}
+
+/// Tone-mapping 4K on the processor doesn't keep up with playback: without a graphics card
+/// that does it, HDR is converted to 1080p at most, for a client that shows HDR as well.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_converted_hdr_is_sdr_at_a_size_the_processor_keeps_up_with() {
+    let s = Samples::new().await;
+    let hdr = s.find("HDR Test Pattern");
+    for shows_hdr in [false, true] {
+        let mut caps = browser_caps();
+        caps["videoCodecs"] = json!(["h264", "hevc"]);
+        caps["hdr"] = json!(shows_hdr);
+        let info = s
+            .play(
+                hdr,
+                &s.guest,
+                json!({"capabilities": caps, "forceTranscode": true}),
+            )
+            .await;
+        assert_eq!(info["mode"], "transcode");
+        assert_eq!(
+            (&info["video"]["height"], &info["video"]["tonemap"]),
+            (&json!(1080), &json!(true)),
+            "shows HDR: {shows_hdr}: {info}"
+        );
+    }
+    s.h.state.transcoder.stop_all().await;
+}
+
+/// A film whose sound outlasts its video, across a segment boundary, plays to its last segment.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_a_film_ends_with_its_last_listed_segment() {
+    let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
+        .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
+    let clip = std::path::Path::new(&media).join("conversion/long-sound.mkv");
+    let h = Harness::builder().ffprobe("ffprobe").build().await;
+    let admin = h.admin().await;
+    let films = tempfile::tempdir().unwrap();
+    let folder = films.path().join("Long Sound (2020)");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::copy(&clip, folder.join("Long Sound (2020).mkv")).unwrap();
+    let created = h
+        .post(
+            "/api/v1/libraries",
+            Some(&admin),
+            json!({"name": "Films", "kind": "movies", "paths": [films.path().to_string_lossy()]}),
+        )
+        .await;
+    let lib = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
+    h.state.library.scan(lib, false).await.unwrap();
+    let page = h
+        .get(&format!("/api/v1/libraries/{lib}/items"), Some(&admin))
+        .await
+        .json_ok();
+    let film = page["items"][0]["id"].as_i64().unwrap();
+    let info = h
+        .post(
+            &format!("/api/v1/items/{film}/playback"),
+            Some(&admin),
+            json!({"capabilities": browser_caps(), "forceTranscode": true}),
+        )
+        .await
+        .json_ok();
+    let master_url = info["url"].as_str().unwrap();
+    let base = master_url.trim_end_matches("master.m3u8");
+    let master = String::from_utf8(h.get(master_url, Some(&admin)).await.body).unwrap();
+    let variant = master.lines().find(|l| l.ends_with("index.m3u8")).unwrap();
+    let folder = format!("{base}{}", variant.trim_end_matches("index.m3u8"));
+    let playlist = h.get(&format!("{folder}index.m3u8"), Some(&admin)).await;
+    let playlist = String::from_utf8(playlist.body).unwrap();
+    let segments: Vec<&str> = playlist.lines().filter(|l| l.ends_with(".m4s")).collect();
+    assert_eq!(segments, ["0.m4s", "1.m4s"], "{playlist}");
+    for name in segments {
+        let r = h.get(&format!("{folder}{name}"), Some(&admin)).await;
+        assert_eq!(r.status, StatusCode::OK, "{name}");
+    }
     h.state.transcoder.stop_all().await;
 }
 

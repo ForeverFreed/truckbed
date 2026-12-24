@@ -11,10 +11,10 @@ use truckbed_library::Prober;
 use truckbed_transcode::command::MEDIA_TIME_OFFSET_MS;
 use truckbed_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
 use truckbed_transcode::mp4;
-use truckbed_transcode::session::Rendition;
+use truckbed_transcode::session::{Rendition, Session};
 use truckbed_transcode::vaapi::{self, Vaapi};
 use truckbed_transcode::{
-    Nvenc, SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder, nvenc,
+    Nvenc, SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder, nvenc, tail,
 };
 
 fn sample(rel: &str) -> PathBuf {
@@ -30,7 +30,8 @@ const SAMPLE_MIN_MS: i64 = 18_000;
 async fn probe(path: &Path) -> (MediaFile, Vec<MediaStream>, Vec<i64>) {
     let prober = Prober::new("ffprobe");
     let probe = prober.probe(path).await.unwrap();
-    if path.starts_with(sample("")) {
+    // The clips of `conversion/` have a length of their own.
+    if path.starts_with(sample("")) && !path.starts_with(sample("conversion")) {
         let duration = probe.duration_ms.unwrap_or(0);
         assert!(
             duration >= SAMPLE_MIN_MS,
@@ -98,6 +99,10 @@ fn spec(
         .iter()
         .find(|s| s.kind == Some(StreamKind::Video))
         .unwrap();
+    let audio = streams
+        .iter()
+        .find(|s| Some(s.index) == d.audio_index)
+        .and_then(|s| s.codec.clone());
     SessionSpec {
         user_id: 1,
         item_id: 1,
@@ -106,16 +111,63 @@ fn spec(
         decision: d,
         start_ms: 0,
         duration_ms: file.duration_ms.unwrap(),
+        last_frame_ms: None,
         keyframes_ms: Some(keyframes),
+        seeks_by_position: decision::seeks_by_position(file.container.as_deref()),
         source_width: video.width.unwrap() as u32,
         source_height: video.height.unwrap() as u32,
         source_codec: video.codec.clone().unwrap(),
         source_bit_depth: video.bit_depth.unwrap_or(8) as u32,
+        source_audio_codec: audio,
         frame_rate: video.frame_rate,
         source_bitrate: file.bitrate.map(|b| b as u64),
         source_hdr: video.hdr.is_some(),
         codec_switch: true,
     }
+}
+
+/// A browser that plays every codec that can be repackaged, but no Matroska.
+fn every_codec_browser() -> ClientCapabilities {
+    ClientCapabilities {
+        video_codecs: vec!["h264".into(), "hevc".into(), "av1".into()],
+        ..Default::default()
+    }
+}
+
+/// When the video of `file` ends, as the playback route finds out.
+async fn last_frame(file: &MediaFile) -> Option<i64> {
+    let duration_ms = file.duration_ms.unwrap();
+    tail::last_frame_ms(&Prober::new("ffprobe"), Path::new(&file.path), duration_ms).await
+}
+
+/// Decides and starts the playback of `path` on a client with `caps`, as `req` asks.
+async fn start(
+    m: &TranscodeManager,
+    path: &Path,
+    caps: &ClientCapabilities,
+    req: Request,
+) -> Arc<Session> {
+    let (file, streams, keyframes) = probe(path).await;
+    let req = Request {
+        has_keyframes: true,
+        ..req
+    };
+    let d = decision::decide(&file, &streams, caps, &req).unwrap();
+    let mut spec = spec(&file, &streams, keyframes, d);
+    spec.last_frame_ms = last_frame(&file).await;
+    m.create(spec).await.unwrap()
+}
+
+/// One stream field of a media file, by ffprobe.
+fn stream_field(path: &Path, stream: &str, field: &str) -> String {
+    let out = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", stream, "-show_entries"])
+        .args([&format!("stream={field}"), "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.trim().trim_end_matches(',').to_owned()
 }
 
 /// Start time (ms) of a served segment, read back from the file.
@@ -124,8 +176,27 @@ fn start_of(init: &Path, segment: &Path) -> i64 {
     mp4::segment_start_ms(&tracks, &std::fs::read(segment).unwrap()).unwrap()
 }
 
-/// Earliest video presentation time (s) in a served segment, by ffprobe.
+/// Earliest video presentation time (s) in a served segment.
 fn first_video_pts(init: &Path, segment: &Path) -> f64 {
+    video_pts(init, segment)
+        .into_iter()
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Presentation time (s) of the last sound in a served segment.
+fn last_audio_pts(init: &Path, segment: &Path) -> f64 {
+    packet_pts("a:0", init, segment)
+        .into_iter()
+        .fold(0.0, f64::max)
+}
+
+/// Presentation times (s) of the video in a served segment.
+fn video_pts(init: &Path, segment: &Path) -> Vec<f64> {
+    packet_pts("v:0", init, segment)
+}
+
+/// Presentation times (s) of one stream in a served segment, by ffprobe.
+fn packet_pts(stream: &str, init: &Path, segment: &Path) -> Vec<f64> {
     let dir = tempfile::tempdir().unwrap();
     let joined = dir.path().join("s.mp4");
     let mut bytes = std::fs::read(init).unwrap();
@@ -136,7 +207,7 @@ fn first_video_pts(init: &Path, segment: &Path) -> f64 {
             "-v",
             "error",
             "-select_streams",
-            "v:0",
+            stream,
             "-show_entries",
             "packet=pts_time",
         ])
@@ -147,7 +218,13 @@ fn first_video_pts(init: &Path, segment: &Path) -> f64 {
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.trim().trim_end_matches(',').parse::<f64>().ok())
-        .fold(f64::INFINITY, f64::min)
+        .collect()
+}
+
+/// How many video frames a served segment holds.
+#[cfg(unix)]
+fn frames(init: &Path, segment: &Path) -> usize {
+    video_pts(init, segment).len()
 }
 
 /// Every track of `segment` starts within 200 ms of `expect_ms`.
@@ -259,6 +336,243 @@ async fn remux_files_segments_by_keyframe() {
         );
     }
     m.stop_all().await;
+}
+
+/// Copied video is announced as what the init segment holds, in the form browsers take.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn copied_video_is_announced_in_full() {
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    for (clip, tag, level, codecs) in [
+        ("av1.mkv", "av01", "1", "av01.0.01M.10,mp4a.40.2"),
+        ("hevc.mkv", "hvc1", "63", "hvc1.1.6.L63.90,mp4a.40.2"),
+    ] {
+        let path = sample("conversion").join(clip);
+        let s = start(&m, &path, &every_codec_browser(), Request::default()).await;
+        assert_eq!(s.decision().mode, PlayMode::Remux, "{clip}");
+        let master = s.master_playlist().await.unwrap();
+        let init = s.init_segment().await.unwrap();
+        assert_eq!(
+            stream_field(&init, "v:0", "codec_tag_string"),
+            tag,
+            "{clip}"
+        );
+        assert_eq!(stream_field(&init, "v:0", "level"), level, "{clip}");
+        let top = master.lines().find(|l| l.contains("CODECS=")).unwrap();
+        assert!(
+            top.contains(&format!("CODECS=\"{codecs}\"")),
+            "{clip}: {top}"
+        );
+        // The tag goes with a readable stream: every segment decodes on its own.
+        let seg = s.segment(1).await.unwrap();
+        assert_tracks_aligned(&init, &seg, s.plan.start_ms(1));
+        assert!((40.0..220.0).contains(&mean_luma(&init, &seg)), "{clip}");
+        m.stop(&s.id).await;
+    }
+}
+
+/// AAC in MPEG-TS carries its headers in every packet, which MP4 segments don't take: it goes
+/// into them all the same, under copied and under converted video.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn aac_is_copied_out_of_mpeg_ts() {
+    let path = sample("conversion/late-start.ts");
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    for force_transcode in [false, true] {
+        let req = Request {
+            force_transcode,
+            ..Default::default()
+        };
+        let s = start(&m, &path, &ClientCapabilities::default(), req).await;
+        assert_eq!(s.decision().audio, Some(decision::AudioPlan::Copy));
+        let init = s.init_segment().await.unwrap();
+        for i in 0..2 {
+            let segment = s
+                .segment(i)
+                .await
+                .unwrap_or_else(|e| panic!("converted: {force_transcode}, segment {i}: {e}"));
+            let tracks = mp4::parse_init(&std::fs::read(&init).unwrap());
+            let sound = tracks
+                .iter()
+                .find(|t| !t.is_video())
+                .expect("an audio track");
+            let parts = mp4::decode_times(&std::fs::read(&segment).unwrap());
+            assert!(
+                parts.iter().any(|(id, _)| *id == sound.id),
+                "converted: {force_transcode}: segment {i} is silent"
+            );
+        }
+        m.stop(&s.id).await;
+    }
+}
+
+/// The picture of the `conversion/*-start.ts` clips at `at_ms` on the playlist's timeline,
+/// small and gray. It's read from the clip they were copied from, which can be sought in.
+fn source_picture(at_ms: i64) -> Vec<u8> {
+    let path = sample("conversion/from-zero.mkv");
+    let out = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-ss",
+            &format!("{:.3}", at_ms as f64 / 1000.0),
+        ])
+        .arg("-i")
+        .arg(path)
+        .args(["-frames:v", "1", "-vf", "scale=96:54"])
+        .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        .output()
+        .unwrap();
+    assert_eq!(out.stdout.len(), 96 * 54, "no picture at {at_ms} ms");
+    out.stdout
+}
+
+/// A served segment is what the plan says: it starts at its time and shows the source's
+/// picture of that time rather than one from a segment before or after. Its sound may start up
+/// to half a second before the picture: MPEG-TS stores it ahead, and a job started by a seek
+/// copies all it finds there.
+fn assert_is_segment(what: &str, r: &Rendition, init: &Path, segment: &Path, i: usize) {
+    let at = r.plan.start_ms(i);
+    let what = format!("{what}: segment {i} of {}", r.id);
+    let got = start_of(init, segment);
+    assert!((got - at).abs() < 200, "{what} starts at {got}, not {at}");
+    let tracks = mp4::parse_init(&std::fs::read(init).unwrap());
+    let times = mp4::decode_times(&std::fs::read(segment).unwrap());
+    let sound = tracks.iter().find(|t| !t.is_video()).unwrap();
+    let (_, time) = times
+        .iter()
+        .find(|(id, _)| *id == sound.id)
+        .unwrap_or_else(|| panic!("{what} is silent"));
+    let heard = (time * 1000 / u64::from(sound.timescale)) as i64 - MEDIA_TIME_OFFSET_MS;
+    assert!(
+        (at - 500..at + 200).contains(&heard),
+        "{what}: sound from {heard}, picture from {at}"
+    );
+    let shown = gray_frame(init, segment, 0.2, "scale=96:54");
+    assert!(!shown.is_empty(), "{what} has no picture 0.2 s in");
+    let difference = |at_ms: i64| {
+        let source = source_picture(at_ms);
+        let sum: u64 = source
+            .iter()
+            .zip(&shown)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        sum as f64 / shown.len() as f64
+    };
+    let right = difference(at + 200);
+    for other in [at - 1800, at + 2200] {
+        if other >= 0 && other < r.plan.start_ms(r.plan.len() - 1) + 1000 {
+            let wrong = difference(other);
+            assert!(
+                right * 2.0 < wrong,
+                "{what} shows {other} ms ({wrong:.1}) as much as its own time ({right:.1})"
+            );
+        }
+    }
+}
+
+/// Files that start at 0 and files that don't: after a start, a seek, a quality switch and a
+/// segment made again, every segment is the part of the film the playlist says it is.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn the_timeline_holds_wherever_a_file_starts() {
+    let work = tempfile::tempdir().unwrap();
+    for clip in ["from-zero.mkv", "late-start.ts", "far-start.ts"] {
+        let path = sample("conversion").join(clip);
+        let (file, streams, keyframes) = probe(&path).await;
+        // Copied (a segment per keyframe, every 2 s), and converted in segments that start
+        // between keyframes, with and without knowing where those are.
+        for (mode, indexed, segments) in [
+            (PlayMode::Remux, true, 6),
+            (PlayMode::Transcode, true, 4),
+            (PlayMode::Transcode, false, 4),
+        ] {
+            let what = format!("{clip}, {mode:?}, indexed: {indexed}");
+            let m = deleting_manager_with(work.path(), Duration::from_secs(60), 3).await;
+            let req = Request {
+                has_keyframes: indexed,
+                force_transcode: mode == PlayMode::Transcode,
+                ..Default::default()
+            };
+            let caps = ClientCapabilities::default();
+            let d = decision::decide(&file, &streams, &caps, &req).unwrap();
+            assert_eq!(d.mode, mode, "{what}");
+            let mut sp = spec(&file, &streams, keyframes.clone(), d);
+            if !indexed {
+                sp.keyframes_ms = None;
+            }
+            // Started in the middle, then back to the start and through the whole clip, each
+            // segment in the other quality than the one before.
+            sp.start_ms = 9_100;
+            // The sound of the .ts files goes on for 21 ms after 12 s, the video doesn't.
+            sp.last_frame_ms = last_frame(&file).await;
+            let s = m.create(sp).await.unwrap();
+            let rs = [s.top().clone(), s.renditions()[1].clone()];
+            assert_eq!(s.plan.len(), segments, "{what}: {:?}", s.plan);
+            for i in [s.plan.index_at(9_100)].into_iter().chain(0..segments) {
+                let r = &rs[i % 2];
+                let init = r.init_segment().await.unwrap();
+                let segment = r
+                    .segment(i)
+                    .await
+                    .unwrap_or_else(|e| panic!("{what}: {i}: {e}"));
+                assert_is_segment(&what, r, &init, &segment, i);
+            }
+            // Long deleted by now, and made again.
+            let (r, last) = (&rs[0], segments - 1);
+            r.segment(last).await.unwrap();
+            wait_for_old_segments_to_go(r, last, Duration::from_secs(20)).await;
+            let init = r.init_segment().await.unwrap();
+            for i in [1, 0] {
+                let again = r.segment(i).await.unwrap();
+                assert_is_segment(&what, r, &init, &again, i);
+            }
+            m.stop_all().await;
+        }
+    }
+}
+
+/// Sound that outlasts the video, across a segment boundary: the playlist lists no segment
+/// without video, which nothing would write, and the sound plays to its end.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn the_last_segment_listed_is_the_last_one_made() {
+    let path = sample("conversion/long-sound.mkv");
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    for has_keyframes in [false, true] {
+        let req = Request {
+            force_transcode: !has_keyframes,
+            ..Default::default()
+        };
+        let s = start(&m, &path, &ClientCapabilities::default(), req).await;
+        // The best quality, and one that is encoded under a copy.
+        for r in [s.top().clone(), s.renditions()[1].clone()] {
+            let last = r.plan.len() - 1;
+            let began = std::time::Instant::now();
+            // Asked for first, as after a seek to the end, and after a run from the start.
+            for i in [last, 0, last] {
+                let segment = r.segment(i).await.unwrap_or_else(|e| {
+                    panic!(
+                        "{}, segment {i} of {:?}: {e} after {:?}",
+                        r.id,
+                        r.plan,
+                        began.elapsed()
+                    )
+                });
+                let init = r.init_segment().await.unwrap();
+                assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+                if i == last {
+                    let end =
+                        last_audio_pts(&init, &segment) - MEDIA_TIME_OFFSET_MS as f64 / 1000.0;
+                    assert!((13.8..14.1).contains(&end), "{}: sound to {end} s", r.id);
+                }
+            }
+        }
+        m.stop(&s.id).await;
+    }
 }
 
 /// ABR on top of a remux: lower renditions are re-encoded with keyframes on the source's,
@@ -411,6 +725,14 @@ fn bright_share(init: &Path, segment: &Path) -> f64 {
 }
 
 fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
+    let band = "scale=1280:720,crop=640:100:320:570";
+    let pixels = gray_frame(init, segment, at_secs, band);
+    assert_eq!(pixels.len(), 640 * 100);
+    pixels.iter().filter(|&&p| p > 200).count() as f64 / pixels.len() as f64
+}
+
+/// The luma of a segment's frame `at_secs` in, after the video filter `filter`.
+fn gray_frame(init: &Path, segment: &Path, at_secs: f64, filter: &str) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
     let joined = dir.path().join("seg.mp4");
     let mut bytes = std::fs::read(init).unwrap();
@@ -419,19 +741,8 @@ fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(&joined)
-        .args([
-            "-ss",
-            &format!("{at_secs:.3}"),
-            "-vf",
-            "scale=1280:720,crop=640:100:320:570",
-            "-frames:v",
-            "1",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "gray",
-            "-",
-        ])
+        .args(["-ss", &format!("{at_secs:.3}"), "-vf", filter])
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
         .output()
         .unwrap();
     assert!(
@@ -439,31 +750,27 @@ fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(out.stdout.len(), 640 * 100);
-    out.stdout.iter().filter(|&&p| p > 200).count() as f64 / out.stdout.len() as f64
+    out.stdout
+}
+
+/// The box of bright pixels (luma > 200) in a segment's frame 1.5 s in, which is `width`
+/// wide: left, top, right and bottom, the last ones included.
+fn bright_box(init: &Path, segment: &Path, width: usize) -> Option<[usize; 4]> {
+    let frame = gray_frame(init, segment, 1.5, "null");
+    let bright = (0..frame.len()).filter(|&i| frame[i] > 200);
+    let (mut found, mut b) = (false, [usize::MAX, usize::MAX, 0, 0]);
+    for (x, y) in bright.map(|i| (i % width, i / width)) {
+        found = true;
+        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    }
+    found.then_some(b)
 }
 
 /// Mean luma (0–255) of a segment's frame 1.5 s in.
 fn mean_luma(init: &Path, segment: &Path) -> f64 {
-    let dir = tempfile::tempdir().unwrap();
-    let joined = dir.path().join("seg.mp4");
-    let mut bytes = std::fs::read(init).unwrap();
-    bytes.extend(std::fs::read(segment).unwrap());
-    std::fs::write(&joined, bytes).unwrap();
-    let out = std::process::Command::new("ffmpeg")
-        .args(["-v", "error", "-i"])
-        .arg(&joined)
-        .args(["-ss", "1.5", "-vf", "scale=96:54", "-frames:v", "1"])
-        .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(out.stdout.len(), 96 * 54);
-    out.stdout.iter().map(|&p| f64::from(p)).sum::<f64>() / out.stdout.len() as f64
+    let pixels = gray_frame(init, segment, 1.5, "scale=96:54");
+    assert_eq!(pixels.len(), 96 * 54);
+    pixels.iter().map(|&p| f64::from(p)).sum::<f64>() / pixels.len() as f64
 }
 
 /// Burns in PGS, embedded ASS and an external ASS file; captions must also show in jobs
@@ -516,6 +823,36 @@ async fn burn_in_image_and_text_subtitles() {
             }
             m.stop(&s.id).await;
         }
+    }
+}
+
+/// Image captions keep their shape and stay inside a picture whose black bars were cropped.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn image_subtitles_keep_their_shape_on_a_cropped_picture() {
+    let path = sample("conversion/image-subs.mkv");
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    // The white box inside the captions: 472x46 on the 960x540 canvas, 352x49 on the 720x576
+    // one, which covers the same 16:9 frame.
+    for (index, what, expect) in [
+        (1, "at the bottom", [244, 305, 715, 350]),
+        (2, "at the top", [244, 34, 715, 79]),
+        (3, "SD canvas", [246, 306, 713, 350]),
+    ] {
+        let req = Request {
+            burn_subtitle: Some(BurnSource::Stream(index)),
+            ..Default::default()
+        };
+        let s = start(&m, &path, &ClientCapabilities::default(), req).await;
+        let init = s.init_segment().await.unwrap();
+        let seg = s.segment(0).await.unwrap();
+        let found = bright_box(&init, &seg, 960).unwrap_or_else(|| panic!("{what}: no caption"));
+        assert!(
+            found.iter().zip(expect).all(|(f, e)| f.abs_diff(e) <= 2),
+            "{what}: {found:?}, expected {expect:?}"
+        );
+        m.stop(&s.id).await;
     }
 }
 
@@ -611,6 +948,16 @@ async fn subtitles_convert_to_webvtt() {
             .unwrap()
             .contains("Café crème")
     );
+
+    // UTF-16, which ffmpeg turns into UTF-8 by itself.
+    for (name, expect) in [("utf16le", "Привет, 你好"), ("utf16be", "Καλημέρα")] {
+        let input = sample("conversion").join(format!("{name}.srt"));
+        convert("ffmpeg", &input, None, Target::WebVtt, &vtt(name), t)
+            .await
+            .unwrap();
+        let text = std::fs::read_to_string(vtt(name)).unwrap();
+        assert!(text.contains(expect), "{name}: {text}");
+    }
 
     // Failures don't leave partial files behind.
     let err = convert("ffmpeg", &one, Some(0), Target::WebVtt, &vtt("video"), t).await;
@@ -980,6 +1327,36 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
     m.stop_all().await;
 }
 
+/// HDR that is converted comes out as SDR, also for a client that shows HDR.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn converted_hdr_is_sdr_for_a_client_that_shows_hdr() {
+    let path = sample("movies/HDR Test Pattern (2023)/HDR Test Pattern (2023).mkv");
+    let work = tempfile::tempdir().unwrap();
+    // Short segments: tone-mapping 4K on the processor is slow.
+    let config = TranscodeConfig {
+        work_dir: work.path().to_path_buf(),
+        segment_secs: 2,
+        segment_wait: Duration::from_secs(60),
+        ..Default::default()
+    };
+    let m = TranscodeManager::start(config, software()).await.unwrap();
+    let caps = ClientCapabilities {
+        hdr: true,
+        max_height: Some(480),
+        ..every_codec_browser()
+    };
+    let s = start(&m, &path, &caps, Request::default()).await;
+    assert_eq!(s.decision().mode, PlayMode::Transcode);
+    let init = s.init_segment().await.unwrap();
+    let seg = s.segment(0).await.unwrap();
+    assert_eq!(stream_field(&init, "v:0", "color_transfer"), "bt709");
+    // White at 203 nits, tone-mapped: a mid-bright picture, neither crushed nor blown out.
+    let luma = mean_luma(&init, &seg);
+    assert!((70.0..190.0).contains(&luma), "mean luma {luma}");
+    m.stop_all().await;
+}
+
 /// How far behind the position the deletion tests keep segments.
 const KEEP_BEHIND: Duration = Duration::from_secs(4);
 /// How far ahead of the position their encoders run.
@@ -1013,10 +1390,18 @@ fn long_clip(dir: &Path) -> PathBuf {
 }
 
 async fn deleting_manager(dir: &Path, rendition_idle: Duration) -> TranscodeManager {
+    deleting_manager_with(dir, rendition_idle, 2).await
+}
+
+async fn deleting_manager_with(
+    dir: &Path,
+    rendition_idle: Duration,
+    segment_secs: u32,
+) -> TranscodeManager {
     TranscodeManager::start(
         TranscodeConfig {
             work_dir: dir.to_path_buf(),
-            segment_secs: 2,
+            segment_secs,
             keep_behind: KEEP_BEHIND,
             throttle_ahead: THROTTLE_AHEAD,
             rendition_idle,
@@ -1027,6 +1412,231 @@ async fn deleting_manager(dir: &Path, rendition_idle: Duration) -> TranscodeMana
     )
     .await
     .unwrap()
+}
+
+/// An ffmpeg that notes each of its runs, and the answer to how many there were.
+#[cfg(unix)]
+fn counting_ffmpeg(dir: &Path) -> (String, impl Fn() -> usize) {
+    let runs = dir.join("runs");
+    let script = format!(
+        "#!/bin/sh\necho run >> {}\nexec ffmpeg \"$@\"\n",
+        runs.display()
+    );
+    let bin = executable(dir.join("counting-ffmpeg"), &script);
+    let count = move || std::fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
+    (bin.display().to_string(), count)
+}
+
+/// Writes a script that can be run.
+#[cfg(unix)]
+fn executable(path: PathBuf, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// An ffmpeg that dies after 5 s of video each of its first `times` runs, written to `dir`:
+/// in the middle of the third 2 s segment, which it still closes and lists.
+#[cfg(unix)]
+fn dying_ffmpeg(dir: &Path, times: u32) -> PathBuf {
+    let runs = dir.join("runs");
+    let script = format!(
+        "#!/bin/bash\n\
+         echo run >> {runs}\n\
+         [ $(wc -l < {runs}) -gt {times} ] && exec ffmpeg \"$@\"\n\
+         ffmpeg \"${{@:1:$#-1}}\" -t 5 \"${{@: -1}}\"\n\
+         echo 'Error while decoding: Input/output error' >&2\n\
+         exit 1\n",
+        runs = runs.display()
+    );
+    executable(dir.join("dying-ffmpeg"), &script)
+}
+
+/// An ffmpeg that fails in the middle of a video is started again where the player is, with
+/// the segments on the same timeline; one that keeps failing ends the conversion.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_failure_after_the_first_segment_is_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, streams, keyframes) = probe(&long_clip(dir.path())).await;
+    for (mode, force_transcode) in [(PlayMode::Transcode, true), (PlayMode::Remux, false)] {
+        for (times, survives) in [(2, true), (100, false)] {
+            let what = format!("{mode:?}, {times} failures");
+            let bin = tempfile::tempdir().unwrap();
+            let m = TranscodeManager::start(
+                TranscodeConfig {
+                    ffmpeg_path: dying_ffmpeg(bin.path(), times).display().to_string(),
+                    work_dir: dir.path().join("transcodes"),
+                    segment_secs: 2,
+                    segment_wait: SEGMENT_WAIT,
+                    ..Default::default()
+                },
+                software(),
+            )
+            .await
+            .unwrap();
+            let failures = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = failures.clone();
+            m.on_failure(Arc::new(move |f| seen.lock().unwrap().push(f.error)));
+            let req = Request {
+                has_keyframes: true,
+                force_transcode,
+                ..Default::default()
+            };
+            let caps = ClientCapabilities::default();
+            let d = decision::decide(&file, &streams, &caps, &req).unwrap();
+            assert_eq!(d.mode, mode);
+            let s = m
+                .create(spec(&file, &streams, keyframes.clone(), d))
+                .await
+                .unwrap();
+            let r = s.top().clone();
+            let init = r.init_segment().await.unwrap();
+            // Each run that dies leaves two whole segments, and a third that isn't served.
+            let mut end = None;
+            for i in 0..14 {
+                match r.segment(i).await {
+                    Ok(segment) => {
+                        assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+                        assert_eq!(frames(&init, &segment), 50, "{what}: segment {i}");
+                    }
+                    Err(e) => {
+                        end = Some((i, e.to_string()));
+                        break;
+                    }
+                }
+            }
+            let failures = failures.lock().unwrap().clone();
+            if survives {
+                assert_eq!((end, failures.len()), (None, 0), "{what}");
+            } else {
+                let (at, error) = end.unwrap_or_else(|| panic!("{what}: never fails"));
+                assert_eq!(at, 6, "{what}: three runs of two segments");
+                assert!(error.contains("Input/output error"), "{what}: {error}");
+                assert_eq!(failures.len(), 1, "{what}: told once: {failures:?}");
+            }
+            m.stop_all().await;
+        }
+    }
+}
+
+/// A manager whose ffmpeg counts its runs.
+#[cfg(unix)]
+async fn counting_manager(dir: &Path) -> (TranscodeManager, impl Fn() -> usize) {
+    let (ffmpeg_path, runs) = counting_ffmpeg(dir);
+    let config = TranscodeConfig {
+        ffmpeg_path,
+        work_dir: dir.join("transcodes"),
+        segment_wait: SEGMENT_WAIT,
+        ..Default::default()
+    };
+    let m = TranscodeManager::start(config, software()).await.unwrap();
+    (m, runs)
+}
+
+/// A file in which every frame is a keyframe is copied by one ffmpeg from start to end, in
+/// segments worth a request each, and they fit those of a job started by a seek.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn close_keyframes_are_played_by_one_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, runs) = counting_manager(dir.path()).await;
+    let caps = ClientCapabilities::default();
+    let path = sample("conversion/all-intra.mkv");
+    let s = start(&m, &path, &caps, Request::default()).await;
+    for (r, expected_runs) in [(s.top().clone(), 1), (s.renditions()[1].clone(), 2)] {
+        let mut held = Vec::new();
+        for i in 0..r.plan.len() {
+            let segment = r.segment(i).await.unwrap();
+            let init = r.init_segment().await.unwrap();
+            assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+            held.push(frames(&init, &segment));
+        }
+        assert_eq!(held.iter().sum::<usize>(), 288, "{}: {held:?}", r.id);
+        assert_eq!(runs(), expected_runs, "{}: {:?}", r.id, r.plan);
+        assert_eq!(r.plan.len(), 6, "{}: {:?}", r.id, r.plan);
+    }
+    m.stop(&s.id).await;
+
+    // From the end to the start, so a seek makes each segment: the same cuts, to a frame.
+    let s = start(&m, &path, &caps, Request::default()).await;
+    let r = s.top().clone();
+    let segments = r.plan.len();
+    for i in (0..segments).rev() {
+        let segment = r.segment(i).await.unwrap();
+        let init = r.init_segment().await.unwrap();
+        let at = start_of(&init, &segment);
+        assert!((at - r.plan.start_ms(i)).abs() <= 45, "segment {i} at {at}");
+        let held = frames(&init, &segment);
+        assert!(held.abs_diff(48) <= 1, "segment {i}: {held} frames");
+    }
+    m.stop_all().await;
+}
+
+/// Two keyframes a frame apart where a job starts: each starts a segment, as listed.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_pair_of_close_keyframes_starts_two_segments() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pair.mkv");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=640x360:rate=25:duration=6")
+        .args(["-c:v", "libx264", "-preset", "ultrafast"])
+        .args(["-pix_fmt", "yuv420p", "-g", "999", "-sc_threshold", "0"])
+        .args(["-force_key_frames", "0,0.04,2,4"])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (m, runs) = counting_manager(dir.path()).await;
+    let caps = ClientCapabilities::default();
+    let s = start(&m, &path, &caps, Request::default()).await;
+    let r = s.top().clone();
+    let mut held = Vec::new();
+    for i in 0..r.plan.len() {
+        let segment = r.segment(i).await.unwrap();
+        held.push(frames(&r.init_segment().await.unwrap(), &segment));
+    }
+    assert_eq!((held, runs()), (vec![1, 49, 50, 50], 1));
+    m.stop_all().await;
+}
+
+/// Two requests far apart in one quality at the same moment are both answered.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn requests_far_apart_are_both_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, runs) = counting_manager(dir.path()).await;
+    let req = Request {
+        force_transcode: true,
+        ..Default::default()
+    };
+    let s = start(
+        &m,
+        &long_clip(dir.path()),
+        &ClientCapabilities::default(),
+        req,
+    )
+    .await;
+    let r = s.top().clone();
+    r.init_segment().await.unwrap();
+    let last = r.plan.len() - 1;
+    let before = runs();
+    let began = std::time::Instant::now();
+    let (a, b, c) = tokio::join!(r.segment(last), r.segment(1), r.segment(last / 2 + 1));
+    let took = began.elapsed();
+    let runs = runs() - before;
+    assert!(
+        a.is_ok() && b.is_ok() && c.is_ok(),
+        "after {took:?}, {runs} runs: {a:?} {b:?} {c:?}"
+    );
+    m.stop_all().await;
 }
 
 /// The segments in a rendition's folder, by index.

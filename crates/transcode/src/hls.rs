@@ -12,39 +12,64 @@ pub struct SegmentPlan {
     /// Segment start times in ms, ascending; the first is always 0.
     starts: Vec<i64>,
     duration_ms: i64,
+    /// Set for copied video whose keyframes are too close for a segment each: how long the
+    /// segments are instead, each cut at the first keyframe after that.
+    grouped_ms: Option<i64>,
 }
 
+/// Copied video with keyframes closer than this on average (cameras record every frame as one)
+/// is cut every [`GROUPED_MS`] instead of at each of them.
+const CLOSE_MS: i64 = 100;
+const GROUPED_MS: i64 = 2_000;
+
 impl SegmentPlan {
-    /// Equal segments (the last may be shorter): used when video is re-encoded with keyframes
-    /// forced at every boundary.
-    pub fn fixed(duration_ms: i64, segment_ms: i64) -> Self {
+    /// Equal segments (the last may be shorter or longer): used when video is re-encoded with
+    /// keyframes forced at every boundary. A segment starts with a video frame, so none starts
+    /// after `last_frame_ms`, the time of the video's last frame where it's known: sound or
+    /// subtitles that go on after the video are part of the last segment.
+    pub fn fixed(duration_ms: i64, segment_ms: i64, last_frame_ms: Option<i64>) -> Self {
+        /// Frames are timed anew at a constant rate, which can move the last one a little.
+        const MARGIN_MS: i64 = 100;
         let duration_ms = duration_ms.max(1);
         let segment_ms = segment_ms.max(1);
-        let count = (duration_ms + segment_ms - 1) / segment_ms;
+        let mut count = (duration_ms + segment_ms - 1) / segment_ms;
+        if let Some(last) = last_frame_ms {
+            count = count.min((last - MARGIN_MS).max(0) / segment_ms + 1);
+        }
         Self {
             starts: (0..count).map(|i| i * segment_ms).collect(),
             duration_ms,
+            grouped_ms: None,
         }
     }
 
     /// One segment per source GOP: used when video is stream-copied, which can only be cut
-    /// at existing keyframes. `keyframes_ms` are raw presentation times (they may start a few
-    /// ms after 0). `None` if there aren't any usable keyframes.
+    /// at existing keyframes. `keyframes_ms` may start a few ms after 0. `None` if there
+    /// aren't any usable keyframes.
     pub fn from_keyframes(keyframes_ms: &[i64], duration_ms: i64) -> Option<Self> {
+        let (&first, &last) = (keyframes_ms.first()?, keyframes_ms.last()?);
+        let gaps = keyframes_ms.len() as i64 - 1;
+        let grouped_ms = (last - first < gaps * CLOSE_MS).then_some(GROUPED_MS);
         let mut starts = vec![0];
-        // ffmpeg cuts at every keyframe. The first one starts segment 0.
-        for &k in keyframes_ms.iter().skip(1) {
-            if k > *starts.last().expect("non-empty") && k < duration_ms {
+        // The first keyframe starts segment 0. ffmpeg cuts at every other one, or at the first
+        // one after each multiple of the segments' length.
+        for &k in &keyframes_ms[1..] {
+            let due = grouped_ms.is_none_or(|ms| k - first >= ms * starts.len() as i64);
+            if due && k > *starts.last().expect("non-empty") && k < duration_ms {
                 starts.push(k);
             }
-        }
-        if keyframes_ms.is_empty() {
-            return None;
         }
         Some(Self {
             starts,
             duration_ms: duration_ms.max(1),
+            grouped_ms,
         })
+    }
+
+    /// How long segments of a copied video are where they span several keyframes; `None` where
+    /// each keyframe starts one.
+    pub fn grouped_ms(&self) -> Option<i64> {
+        self.grouped_ms
     }
 
     pub fn len(&self) -> usize {
@@ -150,7 +175,7 @@ mod tests {
 
     #[test]
     fn fixed_plan() {
-        let p = SegmentPlan::fixed(75_055, 6_000);
+        let p = SegmentPlan::fixed(75_055, 6_000, None);
         assert_eq!(p.len(), 13);
         assert_eq!(p.start_ms(12), 72_000);
         assert_eq!(p.segment_duration_ms(12), 3_055);
@@ -160,6 +185,46 @@ mod tests {
         assert_eq!(p.index_at(80_000), 12);
         assert_eq!(p.nearest_index(11_959), 2);
         assert_eq!(p.nearest_index(12_095), 2);
+    }
+
+    #[test]
+    fn close_keyframes_share_a_segment() {
+        // Every frame at 25 fps, the first at 21 ms.
+        let every_frame: Vec<i64> = (0..150).map(|i| 21 + i * 40).collect();
+        let p = SegmentPlan::from_keyframes(&every_frame, 6_021).unwrap();
+        assert_eq!(
+            (p.starts, p.grouped_ms),
+            (vec![0, 2_021, 4_021], Some(2_000))
+        );
+        // At 23.976 fps no frame falls on the grid: the next one starts the segment.
+        let film: Vec<i64> = (0..150).map(|i| i * 1001 / 24).collect();
+        let p = SegmentPlan::from_keyframes(&film, 6_256).unwrap();
+        assert_eq!(p.starts, [0, 2_002, 4_004, 6_006]);
+        // Two close ones among others start a segment each.
+        let p = SegmentPlan::from_keyframes(&[0, 40, 2_000, 4_000], 6_000).unwrap();
+        assert_eq!((p.starts, p.grouped_ms), (vec![0, 40, 2_000, 4_000], None));
+        let p = SegmentPlan::from_keyframes(&[0], 6_000).unwrap();
+        assert_eq!((p.starts, p.grouped_ms), (vec![0], None));
+    }
+
+    #[test]
+    fn no_segment_starts_after_the_video() {
+        let starts = |duration, last| SegmentPlan::fixed(duration, 6_000, Some(last)).starts;
+        // The sound runs past a boundary the video doesn't reach: one longer segment.
+        assert_eq!(starts(3_600_300, 3_599_860).len(), 600);
+        let p = SegmentPlan::fixed(14_021, 6_000, Some(11_760));
+        assert_eq!((p.len(), p.segment_duration_ms(1)), (2, 8_021));
+        assert!(media_playlist(&p).contains("#EXT-X-TARGETDURATION:9\n"));
+        // Subtitles for minutes after it.
+        assert_eq!(starts(120_000, 11_760), [0, 6_000]);
+        // The video reaches it, by a few frames or by most of a segment.
+        assert_eq!(starts(14_021, 12_120), [0, 6_000, 12_000]);
+        assert_eq!(starts(14_021, 13_960), [0, 6_000, 12_000]);
+        // By a frame or two, which stay in the segment before.
+        assert_eq!(starts(12_080, 12_040), [0, 6_000]);
+        // The video is longer than the file says, or a single picture.
+        assert_eq!(starts(12_000, 14_000), [0, 6_000]);
+        assert_eq!(starts(200_000, 0), [0]);
     }
 
     #[test]
@@ -176,7 +241,7 @@ mod tests {
 
     #[test]
     fn playlists() {
-        let p = SegmentPlan::fixed(13_000, 6_000);
+        let p = SegmentPlan::fixed(13_000, 6_000, None);
         let m = media_playlist(&p);
         assert!(m.contains("#EXT-X-TARGETDURATION:6\n"));
         assert!(m.contains("#EXTINF:6.000,\n0.m4s\n"));

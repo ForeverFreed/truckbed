@@ -22,10 +22,65 @@ pub enum Overlay<'a> {
     Text { start_secs: f64, offset_ms: i64 },
 }
 
-/// Builds `[video] → pre → subtitle → post → [vout]` for CPU frames. Subtitles are drawn at
-/// the source size (after tone-mapping, so they keep their brightness) and scaled with the
-/// picture.
-pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &str) -> String {
+/// The picture a subtitle is drawn on: its size at that point of the graph, and the source's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub source_width: u32,
+    pub source_height: u32,
+}
+
+/// Draws the image subtitles `subs` on `[base]`, up to the end of the overlay filter.
+///
+/// Their canvas is the disc's or the broadcast's whole frame, while the video often has its
+/// black bars cropped. So the canvas is scaled to the picture's width and keeps its shape,
+/// and what doesn't fit in height is taken out between its two parts: the upper one is
+/// aligned with the top of the picture and the rest with the bottom, so captions stay inside
+/// it wherever they were. The parts meet a third down the canvas, where captions rarely are.
+fn draw_canvas(subs: &str, picture: Picture) -> String {
+    const OVERLAY: &str = "eof_action=pass:repeatlast=0";
+    let Picture {
+        width,
+        height,
+        source_width,
+        source_height,
+    } = picture;
+    if width == 0 || height == 0 {
+        return format!("[base]{subs}overlay=(W-w)/2:H-h:{OVERLAY}");
+    }
+    let own_shape = format!("{width}*ih/iw");
+    let scaled = if source_width > 720 {
+        // A DVD's or DVB canvas under a larger picture: its pixels aren't square, and it
+        // covers a 16:9 or a 4:3 frame.
+        let frame = if source_width * 2 >= source_height * 3 {
+            "9/16"
+        } else {
+            "3/4"
+        };
+        format!("if(gt(iw,720),{own_shape},{width}*{frame})")
+    } else {
+        own_shape
+    };
+    let upper = format!("2*trunc(max(ih/3,ih-{height})/2)");
+    format!(
+        "{subs}scale=w={width}:h='{scaled}',split[sub0][sub1];\
+         [sub0]crop=iw:'{upper}':0:0[upper];\
+         [sub1]crop=iw:'ih-{upper}':0:'{upper}'[lower];\
+         [base][upper]overlay=0:0:{OVERLAY}[drawn];\
+         [drawn][lower]overlay=0:H-h:{OVERLAY}"
+    )
+}
+
+/// Builds `[video] → pre → subtitle → post → [vout]` for CPU frames, which are `picture` when
+/// the subtitle is drawn. That is after tone-mapping, so subtitles keep their brightness.
+pub fn burn_graph(
+    video: &str,
+    pre: &str,
+    overlay: Option<Overlay<'_>>,
+    post: &str,
+    picture: Picture,
+) -> String {
     let chain = |parts: &[&str]| {
         parts
             .iter()
@@ -36,7 +91,6 @@ pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &s
     };
     match overlay {
         None => format!("{video}{}[vout]", chain(&[pre, post])),
-        // The subtitle canvas can differ from the video size: scale it to match first.
         Some(Overlay::Image { label, offset_ms }) => {
             let shift = if offset_ms == 0 {
                 String::new()
@@ -46,17 +100,10 @@ pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &s
                     offset_ms as f64 / 1000.0
                 )
             };
-            let sub = if offset_ms == 0 { label } else { "[shifted]" };
-            format!(
-                "{shift}{video}{}[base0];{sub}[base0]scale2ref[subs][base];\
-                 [base][subs]overlay=eof_action=pass:repeatlast=0{}[vout]",
-                if pre.is_empty() { "null" } else { pre },
-                if post.is_empty() {
-                    String::new()
-                } else {
-                    format!(",{post}")
-                },
-            )
+            let subs = if offset_ms == 0 { label } else { "[shifted]" };
+            let pre = if pre.is_empty() { "null" } else { pre };
+            let drawn = draw_canvas(subs, picture);
+            format!("{shift}{video}{pre}[base];{}[vout]", chain(&[&drawn, post]))
         }
         Some(Overlay::Text {
             start_secs,
@@ -89,6 +136,11 @@ pub struct EncodeTarget {
     pub segment_secs: f64,
     /// Where keyframes (and so segment boundaries) go.
     pub keyframes: Keyframes,
+    /// How many segments the job has to write, with [`Keyframes::Fixed`]: the last one runs
+    /// to the end, however long that is.
+    pub segments: usize,
+    /// That last segment is longer than the others, so nothing but a forced keyframe may cut it.
+    pub long_end: bool,
     pub source_width: u32,
     pub source_height: u32,
     /// Source codec (ffprobe name) and bit depth: decides GPU or CPU decoding.
@@ -100,7 +152,8 @@ pub struct EncodeTarget {
 /// Where an encoder puts keyframes, which is where segments are cut.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Keyframes {
-    /// Every `segment_secs`: equal segments (sessions whose best rendition is re-encoded).
+    /// Every `segment_secs`: equal segments (sessions whose best rendition is re-encoded, or
+    /// copied from a file with a keyframe every few frames).
     Fixed,
     /// On the source's keyframes: segments line up with a stream-copied rendition of the
     /// same file, so players can switch between them (ABR on top of a remux).
@@ -108,18 +161,39 @@ pub enum Keyframes {
 }
 
 impl EncodeTarget {
+    /// The picture a subtitle is drawn on: the output's size where frames were scaled before
+    /// that (`scaled`), else the source's.
+    pub fn picture(&self, scaled: bool) -> Picture {
+        let (width, height) = if scaled {
+            (self.width, self.height)
+        } else {
+            (self.source_width, self.source_height)
+        };
+        Picture {
+            width,
+            height,
+            source_width: self.source_width,
+            source_height: self.source_height,
+        }
+    }
+
     /// `-force_key_frames` value.
     pub fn force_key_frames(&self) -> String {
         match self.keyframes {
-            Keyframes::Fixed => format!("expr:gte(t,n_forced*{})", self.segment_secs),
+            Keyframes::Fixed => format!(
+                "expr:gte(t,n_forced*{})*lt(n_forced,{})",
+                self.segment_secs, self.segments
+            ),
             Keyframes::Source => "source".into(),
         }
     }
 
-    /// GOP length cap in frames: one segment, or (following the source, whose GOPs can be
-    /// long) far enough out that only the forced keyframes count.
+    /// GOP length cap in frames: one segment (two where the last one is longer than that), or,
+    /// following the source, whose GOPs can be long, far enough out that only the forced
+    /// keyframes count.
     pub fn gop_frames(&self) -> u64 {
         let secs = match self.keyframes {
+            Keyframes::Fixed if self.long_end => self.segment_secs * 2.0,
             Keyframes::Fixed => self.segment_secs,
             Keyframes::Source => 600.0,
         };
@@ -227,7 +301,7 @@ impl VideoEncoder for Software {
             post.push(format!("scale={}:{}:flags=bicubic", t.width, t.height));
         }
         post.push("format=yuv420p".into());
-        burn_graph(video, &pre, overlay, &post.join(","))
+        burn_graph(video, &pre, overlay, &post.join(","), t.picture(false))
     }
 
     fn encoder_args(&self, t: &EncodeTarget) -> Vec<String> {
@@ -278,12 +352,20 @@ pub struct JobSpec<'a> {
     pub encoder: &'a dyn VideoEncoder,
     pub job_id: u32,
     pub start_index: usize,
+    /// Segments from there to the end of the plan.
+    pub segments: usize,
+    /// The plan's last segment is longer than the others.
+    pub long_end: bool,
     pub start_ms: i64,
+    /// Re-encoded video: how far before the start to begin reading. Everything before the
+    /// start is decoded and dropped.
+    pub preroll_ms: i64,
     pub segment_secs: f64,
     pub source_width: u32,
     pub source_height: u32,
     pub source_codec: &'a str,
     pub source_bit_depth: u32,
+    pub source_audio_codec: Option<&'a str>,
     pub frame_rate: Option<f64>,
     /// Re-encoded video: keyframes on the source's (to align with a copied rendition).
     pub keyframes: Keyframes,
@@ -327,6 +409,8 @@ impl JobSpec<'_> {
                 tonemap: *tonemap,
                 segment_secs: self.segment_secs,
                 keyframes: self.keyframes,
+                segments: self.segments,
+                long_end: self.long_end,
                 source_width: self.source_width,
                 source_height: self.source_height,
                 source_codec: self.source_codec.to_owned(),
@@ -338,14 +422,12 @@ impl JobSpec<'_> {
             a.extend(self.encoder.input_args(target));
         }
         a.extend(strings(&INPUT_PROTOCOLS));
-        if self.start_ms > 0 {
+        let preroll_ms = if copy_video { 0 } else { self.preroll_ms };
+        let read_from = self.start_ms - preroll_ms;
+        if read_from > 0 {
             // Copy jobs seek just past the boundary keyframe so the demuxer doesn't go one
             // GOP back for a frame that's a millisecond earlier.
-            let at = if copy_video {
-                self.start_ms + 1
-            } else {
-                self.start_ms
-            };
+            let at = if copy_video { read_from + 1 } else { read_from };
             a.extend(["-ss".into(), secs(at)]);
             if copy_video {
                 a.push("-noaccurate_seek".into());
@@ -356,7 +438,7 @@ impl JobSpec<'_> {
             // The input seek lands on the keyframe before the start; decoded video is trimmed
             // to the start, but stream-copied audio would keep the packets in between (seconds
             // early, out of sync). Dropping everything before the start fixes that.
-            a.extend(["-ss".into(), "0".into()]);
+            a.extend(["-ss".into(), secs(preroll_ms)]);
         }
         a.extend(strings(&["-map_metadata", "-1", "-map_chapters", "-1"]));
 
@@ -368,6 +450,10 @@ impl JobSpec<'_> {
                     "-c:v".into(),
                     "copy".into(),
                 ]);
+                // Apple's rules for HLS ask for this tag; the MP4 muxer's own choice is `hev1`.
+                if self.source_codec.eq_ignore_ascii_case("hevc") {
+                    a.extend(strings(&["-tag:v", "hvc1"]));
+                }
             }
             Some(target) => {
                 let video = format!("[0:{}]", d.video_index);
@@ -381,7 +467,7 @@ impl JobSpec<'_> {
                         offset_ms: d.subtitle_offset_ms,
                     },
                     Burn::TextStream { .. } | Burn::TextFile { .. } => Overlay::Text {
-                        start_secs: self.start_ms as f64 / 1000.0,
+                        start_secs: read_from as f64 / 1000.0,
                         offset_ms: d.subtitle_offset_ms,
                     },
                 });
@@ -398,7 +484,14 @@ impl JobSpec<'_> {
         if let (Some(index), Some(plan)) = (d.audio_index, &d.audio) {
             a.extend(["-map".into(), format!("0:{index}")]);
             match plan {
-                AudioPlan::Copy => a.extend(strings(&["-c:a", "copy"])),
+                AudioPlan::Copy => {
+                    a.extend(strings(&["-c:a", "copy"]));
+                    // MPEG-TS has AAC with a header in every packet, which MP4 doesn't take.
+                    // The filter leaves other AAC as it is.
+                    if self.source_audio_codec == Some("aac") {
+                        a.extend(strings(&["-bsf:a", "aac_adtstoasc"]));
+                    }
+                }
                 AudioPlan::Encode {
                     codec,
                     channels,
@@ -430,11 +523,11 @@ impl JobSpec<'_> {
             "-output_ts_offset".into(),
             secs(self.start_ms + MEDIA_TIME_OFFSET_MS),
         ]);
-        let hls_time = if copy_video || self.keyframes == Keyframes::Source {
-            // Cut at every keyframe: segments are the file's GOPs.
-            "0.1".to_owned()
-        } else {
-            format!("{}", self.segment_secs)
+        let hls_time = match self.keyframes {
+            // Cut at every keyframe, however close: segments are the file's GOPs. (ffmpeg cuts
+            // at the first keyframe after this times the number of segments so far.)
+            Keyframes::Source => "0.001".to_owned(),
+            Keyframes::Fixed => format!("{}", self.segment_secs),
         };
         a.extend([
             "-f".into(),
@@ -485,6 +578,13 @@ mod tests {
         }
     }
 
+    const HD: Picture = Picture {
+        width: 1920,
+        height: 1080,
+        source_width: 1920,
+        source_height: 1080,
+    };
+
     fn joined(spec: &JobSpec) -> String {
         spec.args().join(" ")
     }
@@ -499,6 +599,7 @@ mod tests {
                 offset_ms: 1500,
             }),
             "",
+            HD,
         );
         assert_eq!(
             text,
@@ -512,8 +613,56 @@ mod tests {
                 offset_ms: -1500,
             }),
             "",
+            HD,
         );
-        assert!(image.contains("[s]setpts=PTS-1.500/TB[shifted]"), "{image}");
+        assert!(
+            image.starts_with(
+                "[s]setpts=PTS-1.500/TB[shifted];[v]null[base];[shifted]scale=w=1920:"
+            ),
+            "{image}"
+        );
+    }
+
+    #[test]
+    fn image_subtitles_keep_their_shape() {
+        let scale = |picture: Picture| {
+            let graph = draw_canvas("[0:3]", picture);
+            let start = graph.strip_prefix("[0:3]scale=w=").expect("scaled first");
+            start.split_once(",split").unwrap().0.to_owned()
+        };
+        // By width, whatever was cropped off the height; SD canvases by their frame's shape.
+        let scope = Picture {
+            height: 800,
+            source_height: 800,
+            ..HD
+        };
+        assert_eq!(scale(scope), "1920:h='if(gt(iw,720),1920*ih/iw,1920*9/16)'");
+        let old_film = Picture {
+            width: 960,
+            height: 720,
+            source_width: 1440,
+            source_height: 1080,
+        };
+        assert_eq!(scale(old_film), "960:h='if(gt(iw,720),960*ih/iw,960*3/4)'");
+        // An SD video has the pixels of its SD canvas.
+        let dvd = Picture {
+            width: 720,
+            height: 432,
+            source_width: 720,
+            source_height: 432,
+        };
+        assert_eq!(scale(dvd), "720:h='720*ih/iw'");
+        // A size that isn't known: drawn as it is.
+        let unknown = Picture {
+            width: 0,
+            height: 0,
+            source_width: 0,
+            source_height: 0,
+        };
+        assert_eq!(
+            draw_canvas("[0:3]", unknown),
+            "[base][0:3]overlay=(W-w)/2:H-h:eof_action=pass:repeatlast=0"
+        );
     }
 
     #[test]
@@ -541,19 +690,23 @@ mod tests {
             encoder: &enc,
             job_id: 3,
             start_index: 2,
+            segments: 5,
+            long_end: false,
             start_ms: 12_000,
+            preroll_ms: 0,
             segment_secs: 6.0,
             keyframes: Keyframes::Fixed,
             source_width: 1920,
             source_height: 1080,
             source_codec: "h264",
             source_bit_depth: 8,
+            source_audio_codec: Some("ac3"),
             frame_rate: Some(23.976),
             out_dir: Path::new("/t/s/r"),
         };
         let s = joined(&spec);
         assert!(
-            s.contains("-protocol_whitelist file,pipe -ss 12.000 -i /m/a.mkv -ss 0 "),
+            s.contains("-protocol_whitelist file,pipe -ss 12.000 -i /m/a.mkv -ss 0.000 "),
             "{s}"
         );
         assert!(!s.contains("noaccurate"));
@@ -561,7 +714,7 @@ mod tests {
             "[0:0]{SOFTWARE_TONEMAP},format=yuv420p,scale=1280:720:flags=bicubic,format=yuv420p[vout]"
         )));
         assert!(s.contains("-maxrate 4000000 -bufsize 8000000"));
-        assert!(s.contains("expr:gte(t,n_forced*6)"));
+        assert!(s.contains("expr:gte(t,n_forced*6)*lt(n_forced,5)"));
         assert!(s.contains("-map 0:2 -c:a aac -ac 2 -b:a 192000"));
         assert!(s.contains("-output_ts_offset 22.000 -f hls -hls_time 6 "));
         // Output paths use the platform's separator (`\` on Windows).
@@ -586,13 +739,17 @@ mod tests {
             encoder: &enc,
             job_id: 1,
             start_index: 2,
+            segments: 5,
+            long_end: false,
             start_ms: 20_875,
+            preroll_ms: 0,
             segment_secs: 6.0,
-            keyframes: Keyframes::Fixed,
+            keyframes: Keyframes::Source,
             source_width: 1920,
             source_height: 1080,
             source_codec: "h264",
             source_bit_depth: 8,
+            source_audio_codec: Some("ac3"),
             frame_rate: Some(23.976),
             out_dir: Path::new("/t"),
         };
@@ -602,9 +759,26 @@ mod tests {
             "{s}"
         );
         assert!(!s.contains("-ss 0 "), "{s}");
-        assert!(s.contains("-map 0:0 -c:v copy"));
-        assert!(s.contains("-c:a copy"));
-        assert!(s.contains("-hls_time 0.1 "));
+        assert!(s.contains("-map 0:0 -c:v copy -map"), "{s}");
+        assert!(s.contains("-c:a copy -fflags"), "{s}");
+        assert!(s.contains("-hls_time 0.001 "), "{s}");
+        // A copy with a keyframe every few frames is cut on a grid.
+        let grouped = JobSpec {
+            segment_secs: 2.0,
+            keyframes: Keyframes::Fixed,
+            ..spec.clone()
+        };
+        let s = joined(&grouped);
+        assert!(s.contains("-hls_time 2 "), "{s}");
+
+        let hevc = JobSpec {
+            source_codec: "hevc",
+            source_audio_codec: Some("aac"),
+            ..spec.clone()
+        };
+        let s = joined(&hevc);
+        assert!(s.contains("-map 0:0 -c:v copy -tag:v hvc1 -map"), "{s}");
+        assert!(s.contains("-c:a copy -bsf:a aac_adtstoasc -fflags"), "{s}");
 
         let mut d2 = d.clone();
         d2.video = VideoPlan::Encode {
@@ -616,6 +790,7 @@ mod tests {
         };
         d2.burn = Some(Burn::Image { index: 4 });
         spec.decision = &d2;
+        spec.keyframes = Keyframes::Fixed;
         spec.start_ms = 0;
         let s = joined(&spec);
         assert!(!s.contains("-ss "));
@@ -624,7 +799,12 @@ mod tests {
             "{s}"
         );
         assert!(s.contains(
-            "[0:0]null[base0];[0:4][base0]scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,format=yuv420p[vout]"
+            "[0:0]null[base];\
+             [0:4]scale=w=1920:h='if(gt(iw,720),1920*ih/iw,1920*9/16)',split[sub0][sub1];\
+             [sub0]crop=iw:'2*trunc(max(ih/3,ih-1080)/2)':0:0[upper];\
+             [sub1]crop=iw:'ih-2*trunc(max(ih/3,ih-1080)/2)':0:'2*trunc(max(ih/3,ih-1080)/2)'[lower];\
+             [base][upper]overlay=0:0:eof_action=pass:repeatlast=0[drawn];\
+             [drawn][lower]overlay=0:H-h:eof_action=pass:repeatlast=0,format=yuv420p[vout]"
         ), "{s}");
 
         // Text subtitles: libass on the source timeline, whatever the job's start.
@@ -636,5 +816,18 @@ mod tests {
         assert!(s.contains(
             "[0:0]setpts=PTS+12.000/TB,subtitles=burn.ass:fontsdir=fonts,setpts=PTS-12.000/TB,format=yuv420p[vout]"
         ), "{s}");
+
+        // Reading from before the start: dropped from the output, and the subtitles follow
+        // the time reading starts at.
+        spec.preroll_ms = 2_500;
+        let s = joined(&spec);
+        assert!(s.contains("-ss 9.500 -i /m/a.mkv -ss 2.500 "), "{s}");
+        assert!(s.contains("setpts=PTS+9.500/TB,subtitles="), "{s}");
+        assert!(s.contains("-output_ts_offset 22.000 "), "{s}");
+        // From the very start of the file: nothing to seek to.
+        spec.preroll_ms = 12_000;
+        let s = joined(&spec);
+        assert!(s.contains("file,pipe -i /m/a.mkv -ss 12.000 "), "{s}");
+        assert!(s.contains("[0:0]subtitles=burn.ass"), "{s}");
     }
 }

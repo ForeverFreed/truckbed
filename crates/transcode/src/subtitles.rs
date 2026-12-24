@@ -10,9 +10,8 @@
 //! * except for players that draw a format themselves (`ClientCapabilities::subtitle_formats`):
 //!   they get the original ASS/SSA (`.ass`) or PGS (`.sup`) track instead.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -23,6 +22,7 @@ use truckbed_library::probe::INPUT_PROTOCOLS;
 use utoipa::ToSchema;
 
 use crate::decision::is_image_subtitle;
+use crate::in_flight::InFlight;
 
 /// Text subtitle codecs ffmpeg can turn into WebVTT or ASS (ffprobe names and the
 /// extensions used for external files).
@@ -220,47 +220,20 @@ static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 pub const MAX_RUNS: usize = 4;
 static RUNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(MAX_RUNS);
 
-type InFlight = Arc<tokio::sync::OnceCell<Result<(), ConvertError>>>;
-/// Cached conversions being made, by output path.
-static IN_FLIGHT: LazyLock<Mutex<HashMap<PathBuf, InFlight>>> = LazyLock::new(Mutex::default);
+/// Cached conversions being made.
+static IN_FLIGHT: LazyLock<InFlight<Result<(), ConvertError>>> = LazyLock::new(InFlight::default);
 
-/// Forgets an in-flight entry once it has a result (so a failure can be tried again later)
-/// or nobody is left waiting for one.
-struct Waiter<'a> {
-    out: &'a Path,
-    cell: InFlight,
-}
-
-impl Drop for Waiter<'_> {
-    fn drop(&mut self) {
-        let mut in_flight = IN_FLIGHT.lock().expect("not poisoned");
-        let ours = in_flight
-            .get(self.out)
-            .is_some_and(|cell| Arc::ptr_eq(cell, &self.cell));
-        // Two references: the map's and this one.
-        if ours && (self.cell.initialized() || Arc::strong_count(&self.cell) <= 2) {
-            in_flight.remove(self.out);
-        }
-    }
-}
-
-/// Runs `make` to produce `out`, unless a run for the same `out` is already in flight: then
-/// this waits for that one and returns its result.
+/// Runs `make` to produce `out`, or waits for the run that already does, see [`InFlight`].
 async fn merged(
     out: &Path,
     make: impl Future<Output = Result<(), ConvertError>>,
 ) -> Result<(), ConvertError> {
-    let cell = IN_FLIGHT
-        .lock()
-        .expect("not poisoned")
-        .entry(out.to_path_buf())
-        .or_default()
-        .clone();
-    let waiter = Waiter { out, cell };
-    match waiter.cell.get_or_init(|| make).await {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e.again()),
-    }
+    IN_FLIGHT
+        .run(out, make, |result| match result {
+            Ok(()) => Ok(()),
+            Err(e) => Err(e.again()),
+        })
+        .await
 }
 
 /// [`convert`] into a cache: nothing runs when `out` exists, and requests for the same `out`
@@ -285,6 +258,14 @@ pub async fn convert_cached(
         convert(ffmpeg, input, stream, target, out, timeout).await
     })
     .await
+}
+
+/// The encoding ffmpeg must be told an external subtitle file is in; `None` for the ones it
+/// reads by itself: UTF-8, and UTF-16 with a byte-order mark, which it turns into UTF-8 before
+/// it would apply a declared encoding on top. Anything else is most often Windows-1252.
+fn declared_encoding(text: &[u8]) -> Option<&'static str> {
+    let utf16 = text.starts_with(&[0xFF, 0xFE]) || text.starts_with(&[0xFE, 0xFF]);
+    (!utf16 && std::str::from_utf8(text).is_err()).then_some("WINDOWS-1252")
 }
 
 /// Target of a [`convert`].
@@ -329,11 +310,9 @@ pub async fn convert(
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
     if stream.is_none() && target != Target::Sup {
-        // External files from the wild: not UTF-8 is most often Windows-1252.
         let bytes = tokio::fs::read(input).await?;
-        let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-        if std::str::from_utf8(text).is_err() {
-            cmd.args(["-sub_charenc", "WINDOWS-1252"]);
+        if let Some(encoding) = declared_encoding(&bytes) {
+            cmd.args(["-sub_charenc", encoding]);
         }
     }
     cmd.args(INPUT_PROTOCOLS).arg("-i").arg(input);
@@ -487,7 +466,16 @@ mod tests {
         // The finished run is forgotten: the next request tries again.
         follower().await.unwrap();
         assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 2);
-        assert!(!IN_FLIGHT.lock().unwrap().contains_key(out));
+        assert!(!IN_FLIGHT.contains(out));
+    }
+
+    #[test]
+    fn only_legacy_encodings_are_declared() {
+        assert_eq!(declared_encoding("Café".as_bytes()), None);
+        assert_eq!(declared_encoding(b"\xEF\xBB\xBFCaf\xC3\xA9"), None);
+        assert_eq!(declared_encoding(b"\xFF\xFEC\0a\0f\0\xE9\0"), None);
+        assert_eq!(declared_encoding(b"\xFE\xFF\0C\0a\0f\0\xE9"), None);
+        assert_eq!(declared_encoding(b"Caf\xE9"), Some("WINDOWS-1252"));
     }
 
     #[test]

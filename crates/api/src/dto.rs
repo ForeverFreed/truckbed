@@ -1345,11 +1345,11 @@ pub struct ImageParams {
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct StreamParams {
-    /// Which file of the item (default: the first).
+    /// The file the session plays (default: that one).
     pub file_id: Option<i64>,
     /// The direct-play session the URL belongs to (the playback info's `url` carries it).
     /// The file is served only while that session is live.
-    pub session: Option<String>,
+    pub session: String,
 }
 
 // ---- preferences --------------------------------------------------------------------------

@@ -288,9 +288,9 @@ Changes apply when saved, to playbacks started after that.
 `playback.remote_max_bitrate_mbps`: Mbit/s, default 0 (no limit).
 
 It caps what a [remote](#local-networks) playback is sent, like a device's own limit: a file
-above it is converted to fit, and a stream with several qualities offers none above it. The
-player's Playback info gives the server's limit as the reason. Local playbacks aren't
-affected. Set it a little below your upload speed, divided by how many remote streams you
+above it is converted to fit, at a size that bitrate can carry (a 4K film at 4 Mbit/s becomes
+720p), and a stream with several qualities offers none above it. The player's Playback info
+gives the server's limit as the reason. Local playbacks aren't affected. Set it a little below your upload speed, divided by how many remote streams you
 expect at once. Changes apply when saved, to playbacks started after that.
 
 ## Sites that may embed TruckBed
