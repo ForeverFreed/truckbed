@@ -4,7 +4,7 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, BookmarkPlus, Check, Ellipsis, LayoutGrid, List, Search, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import {
   LIBRARY_PAGE_SIZE,
   libraryIds,
@@ -110,13 +110,19 @@ function LibraryPage({ id }: { id: number }) {
   // Phones reach a library from the Libraries tab; the top bar leads back there.
   const phone = !useMediaQuery("(min-width: 900px)");
 
-  // Restore the remembered view when the URL doesn't specify one (once per library).
-  const restored = useRef<number | null>(null);
+  // Restore the remembered view when the viewer arrives at a URL without one: on opening the
+  // library, on choosing it again while it's open, and on Back. What the page's own changes
+  // (`setUrl`) leave out of the URL is meant.
+  const { key: entry } = useLocation();
+  const ownChange = useRef(false);
+  const seen = useRef<{ id: number; entry: string } | null>(null);
   const urlHasView = VIEW_KEYS.some((k) => params.has(k));
   useEffect(() => {
-    if (!prefs.data || restored.current === id) return;
-    restored.current = id;
-    if (urlHasView || !remembered) return;
+    if (!prefs.data || (seen.current?.id === id && seen.current.entry === entry)) return;
+    const own = ownChange.current;
+    ownChange.current = false;
+    seen.current = { id, entry };
+    if (own || urlHasView || !remembered) return;
     setParams(
       (prev) => {
         const p = new URLSearchParams(prev);
@@ -125,9 +131,10 @@ function LibraryPage({ id }: { id: number }) {
       },
       { replace: true },
     );
-  }, [prefs.data, id, urlHasView, remembered, setParams]);
+  }, [prefs.data, id, entry, urlHasView, remembered, setParams]);
 
-  const setUrl = (next: Record<string, string | null>) =>
+  const setUrl = (next: Record<string, string | null>) => {
+    ownChange.current = true;
     setParams(
       (prev) => {
         const p = new URLSearchParams(prev);
@@ -139,6 +146,7 @@ function LibraryPage({ id }: { id: number }) {
       },
       { replace: true },
     );
+  };
 
   /** Change the view: URL first, then remember it for this library (not for a smart view). */
   const change = (patch: Partial<Omit<LibraryViewState, "q">>, cols = columns) => {
