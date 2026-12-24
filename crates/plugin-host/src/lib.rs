@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
@@ -108,6 +108,27 @@ pub struct PluginInfo {
     pub task_runs: BTreeMap<String, i64>,
 }
 
+/// What the metadata plugins answered ([`PluginHost::lookup`]). Iterating over it gives what
+/// was found.
+#[derive(Debug, Clone, Default)]
+pub struct Lookup {
+    /// What each plugin that knows the title found, in id order.
+    pub found: Vec<(String, ItemMetadata)>,
+    /// Plugins whose lookup failed, which means "try again later": the title should be looked
+    /// up again. One that has done nothing but fail for [`Limits::lookup_retry`] isn't among
+    /// them, so a plugin that never works doesn't have every title refreshed with each scan.
+    pub retry: Vec<String>,
+}
+
+impl IntoIterator for Lookup {
+    type Item = (String, ItemMetadata);
+    type IntoIter = std::vec::IntoIter<Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.found.into_iter()
+    }
+}
+
 /// Why an HTTP route call got no answer from the plugin.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum RouteError {
@@ -174,6 +195,8 @@ struct Status {
     settings: Result<Value, String>,
     error: Option<String>,
     traps: u32,
+    /// Since when its metadata lookups have done nothing but fail.
+    lookups_failing_since: Option<Instant>,
 }
 
 impl Loaded {
@@ -305,6 +328,7 @@ impl PluginHost {
             status.granted = approved;
             status.error = None;
             status.traps = 0;
+            status.lookups_failing_since = None;
         }
         // Restart it, so it runs with what was just approved.
         *plugin.sandbox.lock().await = None;
@@ -350,7 +374,11 @@ impl PluginHost {
             return;
         };
         let resolved = self.inner.resolve_settings(&plugin.manifest).await;
-        plugin.status.lock().expect("status lock").settings = resolved;
+        {
+            let mut status = plugin.status.lock().expect("status lock");
+            status.settings = resolved;
+            status.lookups_failing_since = None;
+        }
         *plugin.sandbox.lock().await = None;
     }
 
@@ -438,8 +466,9 @@ impl PluginHost {
         self.inner.run_task(&plugin, task).await.map_err(Into::into)
     }
 
-    /// Asks every running metadata plugin, in id order. Failures are logged and skipped.
-    pub async fn lookup(&self, query: &LookupQuery) -> Vec<(String, ItemMetadata)> {
+    /// Asks every running metadata plugin, in id order. A failure is logged and reported in
+    /// [`Lookup::retry`]; the other plugins are still asked.
+    pub async fn lookup(&self, query: &LookupQuery) -> Lookup {
         let plugins: Vec<Arc<Loaded>> = self
             .inner
             .plugins
@@ -449,26 +478,42 @@ impl PluginHost {
             .filter(|p| p.manifest.provides("metadata") && p.running())
             .cloned()
             .collect();
-        let mut found = Vec::new();
+        let mut lookup = Lookup::default();
         for plugin in plugins {
             let result = call(&self.inner.runtime, &self.inner.db, &plugin, async |s| {
                 s.lookup(query).await
             })
             .await;
             let id = plugin.manifest.id.clone();
+            let failing_since = {
+                let mut status = plugin.status.lock().expect("status lock");
+                match &result {
+                    Ok(_) => status.lookups_failing_since = None,
+                    Err(_) => {
+                        status
+                            .lookups_failing_since
+                            .get_or_insert_with(Instant::now);
+                    }
+                }
+                status.lookups_failing_since
+            };
             match result {
-                Ok(Some(metadata)) => found.push((id, metadata)),
+                Ok(Some(metadata)) => lookup.found.push((id, metadata)),
                 Ok(None) => {}
                 Err(e) => {
                     tracing::warn!(
                         plugin = id,
                         title = query.title,
                         "metadata lookup failed: {e}"
-                    )
+                    );
+                    let limit = self.inner.runtime.limits().lookup_retry;
+                    if failing_since.is_none_or(|since| since.elapsed() < limit) {
+                        lookup.retry.push(id);
+                    }
                 }
             }
         }
-        found
+        lookup
     }
 
     /// Whether any running plugin provides metadata.
@@ -700,6 +745,7 @@ impl Inner {
                 settings,
                 error: row.last_error,
                 traps: 0,
+                lookups_failing_since: None,
             }),
             sandbox: tokio::sync::Mutex::new(None),
             events: tx,

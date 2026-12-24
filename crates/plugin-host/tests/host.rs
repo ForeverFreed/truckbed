@@ -447,29 +447,33 @@ async fn events_reach_subscribed_plugins_with_their_details() {
     server.verify().await;
 }
 
-#[tokio::test]
-#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
-async fn metadata_lookups_ask_running_providers() {
-    let bytes = plugin("probe");
-    let f = fixture(Limits::default()).await;
-    f.host.install(bytes).await.unwrap();
-    let query = LookupQuery {
+fn movie(title: &str) -> LookupQuery {
+    LookupQuery {
         kind: MediaKind::Movie,
-        title: "Big Buck Bunny".into(),
+        title: title.into(),
         year: Some(2008),
         ids: vec![],
         series_ids: vec![],
         season_number: None,
         episode_number: None,
         language: "en-US".into(),
-    };
-    assert!(f.host.lookup(&query).await.is_empty());
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn metadata_lookups_ask_running_providers() {
+    let bytes = plugin("probe");
+    let f = fixture(Limits::default()).await;
+    f.host.install(bytes).await.unwrap();
+    let query = movie("Big Buck Bunny");
+    assert!(f.host.lookup(&query).await.found.is_empty());
     assert!(!f.host.has_metadata_providers());
     f.host.enable("probe", asked()).await.unwrap();
     assert!(f.host.has_metadata_providers());
-    let found = f.host.lookup(&query).await;
-    assert_eq!(found.len(), 1);
-    let (id, m) = &found[0];
+    let lookup = f.host.lookup(&query).await;
+    assert_eq!((lookup.found.len(), lookup.retry.len()), (1, 0));
+    let (id, m) = &lookup.found[0];
     assert_eq!(id, "probe");
     assert_eq!(m.original_title.as_deref(), Some("BIG BUCK BUNNY"));
     assert_eq!(m.overview.as_deref(), Some("MediaKind::Movie in en-US"));
@@ -478,11 +482,43 @@ async fn metadata_lookups_ask_running_providers() {
         m.ids,
         vec![("probe".to_owned(), "big buck bunny".to_owned())]
     );
-    let unknown = LookupQuery {
-        title: "Unknown".into(),
-        ..query
-    };
-    assert!(f.host.lookup(&unknown).await.is_empty());
+}
+
+/// "Not found" is an answer; an error means the title should be looked up again.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_failed_lookup_asks_for_another_try() {
+    let f = fixture(Limits::default()).await;
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+
+    let lookup = f.host.lookup(&movie("Unknown")).await;
+    assert!(lookup.found.is_empty() && lookup.retry.is_empty());
+    let lookup = f.host.lookup(&movie("Unavailable")).await;
+    assert!(lookup.found.is_empty());
+    assert_eq!(lookup.retry, ["probe"]);
+}
+
+/// A plugin that has only failed for longer than the limit has no titles kept for it, until
+/// it answers again.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_plugin_that_only_fails_stops_asking_for_another_try() {
+    let f = fixture(Limits {
+        lookup_retry: Duration::ZERO,
+        ..Limits::default()
+    })
+    .await;
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    let lookup = f.host.lookup(&movie("Unavailable")).await;
+    assert!(lookup.found.is_empty() && lookup.retry.is_empty());
+    let info = f.host.info("probe").await.unwrap();
+    assert_eq!(info.state, PluginState::Enabled);
+    assert_eq!(
+        info.error.as_deref(),
+        Some("the probe has no answer right now")
+    );
 }
 
 #[tokio::test]

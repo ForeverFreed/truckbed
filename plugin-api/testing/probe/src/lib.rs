@@ -104,6 +104,9 @@ impl Plugin for Probe {
         if query.title == "Unknown" {
             return Ok(None);
         }
+        if query.title == "Unavailable" {
+            return Err("the probe has no answer right now".into());
+        }
         Ok(Some(ItemMetadata {
             ids: vec![("probe".into(), query.title.to_lowercase())],
             title: None,

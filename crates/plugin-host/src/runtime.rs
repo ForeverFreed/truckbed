@@ -72,6 +72,9 @@ pub struct Limits {
     /// How long an HTTP route call waits for a plugin that is busy with another call
     /// before the caller is told it's busy.
     pub route_wait: Duration,
+    /// How long a plugin whose metadata lookups do nothing but fail has titles kept for
+    /// another try (`Lookup::retry`).
+    pub lookup_retry: Duration,
     /// Hosts every plugin may reach besides its own, for tests against a local mock server.
     /// Only the `test-hosts` feature has it, which only this crate's own tests turn on, so
     /// a server can't give plugins hosts an admin didn't approve.
@@ -91,6 +94,7 @@ impl Default for Limits {
             // the fetch's error and can still answer, instead of running out of time.
             route: Duration::from_secs(45),
             route_wait: Duration::from_secs(10),
+            lookup_retry: Duration::from_secs(24 * 3600),
             #[cfg(feature = "test-hosts")]
             extra_hosts: Vec::new(),
         }

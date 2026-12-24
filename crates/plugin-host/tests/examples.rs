@@ -313,7 +313,8 @@ async fn wikidata_finds_movies_by_id_or_title() {
     let by_id = s
         .host
         .lookup(&query(MediaKind::Movie, "", None, &[("imdb", "tt1254207")]))
-        .await;
+        .await
+        .found;
     check(&by_id);
     let sparql = server
         .received_requests()
@@ -338,19 +339,22 @@ async fn wikidata_finds_movies_by_id_or_title() {
     let by_title = s
         .host
         .lookup(&query(MediaKind::Movie, "Big Buck Bunny", Some(2008), &[]))
-        .await;
+        .await
+        .found;
     check(&by_title);
     // The wrong year, a kind Wikidata isn't asked about, an id that can't be in a query.
     assert!(
         s.host
             .lookup(&query(MediaKind::Movie, "Big Buck Bunny", Some(1990), &[]))
             .await
+            .found
             .is_empty()
     );
     assert!(
         s.host
             .lookup(&query(MediaKind::Episode, "Big Buck Bunny", None, &[]))
             .await
+            .found
             .is_empty()
     );
     let before = server.received_requests().await.unwrap().len();
@@ -363,6 +367,7 @@ async fn wikidata_finds_movies_by_id_or_title() {
                 &[("imdb", "tt1\" } ?x")]
             ))
             .await
+            .found
             .is_empty()
     );
     assert_eq!(server.received_requests().await.unwrap().len(), before);
@@ -472,11 +477,12 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     let server = MockServer::start().await;
     let s = setup("tvdb", json!({ "api_url": format!("{}/v4", server.uri()) })).await;
     // Without a key it says what's missing.
-    let found = s
+    let lookup = s
         .host
         .lookup(&query(MediaKind::Series, "Breaking Bad", Some(2008), &[]))
         .await;
-    assert!(found.is_empty());
+    assert!(lookup.found.is_empty());
+    assert_eq!(lookup.retry, ["tvdb"], "asked again once there is a key");
     let info = s.host.info("tvdb").await.unwrap();
     assert!(info.error.unwrap().contains("no TheTVDB API key"));
 
@@ -493,7 +499,7 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
 
     let mut series_query = query(MediaKind::Series, "Breaking Bad", Some(2008), &[]);
     series_query.language = "de-DE".into();
-    let found = s.host.lookup(&series_query).await;
+    let found = s.host.lookup(&series_query).await.found;
     let (_, m) = &found[0];
     assert_eq!(
         m.overview.as_deref(),
@@ -523,7 +529,8 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
             None,
             &[("imdb", "tt0903747")],
         ))
-        .await;
+        .await
+        .found;
     assert_eq!(
         found[0].1.overview.as_deref(),
         Some("A chemistry teacher...")
@@ -533,7 +540,7 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     let mut season = query(MediaKind::Season, "Season 1", None, &[]);
     season.series_ids = vec![("tvdb".into(), "81189".into())];
     season.season_number = Some(1);
-    let found = s.host.lookup(&season).await;
+    let found = s.host.lookup(&season).await.found;
     assert_eq!(
         found[0].1.images[0].url,
         "https://artworks.thetvdb.com/banners/seasons/81189-1.jpg"
@@ -543,7 +550,7 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     episode.season_number = Some(1);
     episode.episode_number = Some(2);
     episode.language = "de-DE".into();
-    let found = s.host.lookup(&episode).await;
+    let found = s.host.lookup(&episode).await.found;
     let (_, m) = &found[0];
     assert_eq!(m.title.as_deref(), Some("Die Katze ist im Sack..."));
     assert_eq!(
@@ -560,6 +567,7 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
         s.host
             .lookup(&query(MediaKind::Movie, "Heat", Some(1995), &[]))
             .await
+            .found
             .is_empty()
     );
     // One sign-in for all of that; the token is in the plugin's storage.
@@ -605,7 +613,8 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     let found = s
         .host
         .lookup(&query(MediaKind::Series, "", None, &[("tvdb", "81189")]))
-        .await;
+        .await
+        .found;
     assert_eq!(found[0].1.title.as_deref(), Some("Breaking Bad"));
     server.verify().await;
 }
@@ -619,7 +628,8 @@ async fn wikidata_live() {
     let found = s
         .host
         .lookup(&query(MediaKind::Movie, "Big Buck Bunny", Some(2008), &[]))
-        .await;
+        .await
+        .found;
     let (_, m) = found.first().expect("found");
     assert!(
         m.ids.contains(&("wikidata".into(), "Q282456".into())),
@@ -636,7 +646,8 @@ async fn wikidata_live() {
             None,
             &[("imdb", "tt0903747")],
         ))
-        .await;
+        .await
+        .found;
     let (_, m) = found.first().expect("found");
     eprintln!("{m:#?}");
     assert_eq!(m.title.as_deref(), Some("Breaking Bad"));
