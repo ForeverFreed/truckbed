@@ -149,7 +149,9 @@ export class WebPlayer implements Player {
           error: (e) => this.fail(e),
         });
       },
-      (e: unknown) => this.fail({ kind: "network", detail: String(e) }),
+      (e: unknown) => {
+        if (generation === this.generation) this.fail({ kind: "network", code: "engine-missing", detail: String(e) });
+      },
     );
   }
 

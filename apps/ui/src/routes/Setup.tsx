@@ -5,7 +5,8 @@ import { useSetup } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
 import { cx } from "@/lib/cx";
-import { errorText } from "@/lib/errors";
+import { refusedField, usernameError } from "@/lib/accountFields";
+import { refusalText } from "@/lib/errors";
 import { usePageTitle } from "@/lib/pageTitle";
 import s from "./Auth.module.css";
 
@@ -28,7 +29,8 @@ export default function Setup({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     const errs: typeof errors = {};
     if (!token.trim()) errs.token = t("setup.tokenRequired");
-    if (!username.trim()) errs.username = t("auth.usernameRequired");
+    const badUsername = usernameError(username.trim());
+    if (badUsername) errs.username = badUsername;
     if (password.length < 8) errs.password = t("auth.passwordTooShort");
     if (password !== confirm) errs.confirm = t("auth.passwordsDiffer");
     setErrors(errs);
@@ -40,7 +42,10 @@ export default function Setup({ onDone }: { onDone: () => void }) {
         onError: (err) => {
           if (isApiError(err, 401) || isApiError(err, 403)) setErrors({ token: t("setup.tokenWrong") });
           else if (isApiError(err, 409)) setErrors({ form: t("setup.alreadySetUp") });
-          else setErrors({ form: errorText(err) });
+          else {
+            const field = refusedField(err);
+            setErrors({ [field === "username" || field === "password" ? field : "form"]: refusalText(err) });
+          }
         },
       },
     );
@@ -76,7 +81,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
             </pre>
           </div>
           <FieldRow>
-            <Field label={t("auth.username")} error={errors.username}>
+            <Field label={t("auth.username")} helper={t("auth.usernameRule")} error={errors.username}>
               {(p) => (
                 <TextInput {...p} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} />
               )}

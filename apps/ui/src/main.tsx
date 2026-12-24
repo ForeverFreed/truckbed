@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./i18n";
 import "./styles/base.css";
 import { App } from "./App";
+import { initChunkErrors } from "./lib/chunkErrors";
 import { initPressFeedback } from "./lib/pressFeedback";
 import { initSpatialNav } from "./lib/spatialNav";
 import { initTheme } from "./lib/theme";
@@ -15,6 +16,7 @@ initTvLayout();
 initSpatialNav();
 initShellSafeArea();
 initPressFeedback();
+initChunkErrors();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root missing from index.html");

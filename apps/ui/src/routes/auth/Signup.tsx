@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
+import { usernameError } from "@/lib/accountFields";
 import { browserName } from "@/lib/browserName";
 import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
@@ -48,15 +49,16 @@ export default function Signup() {
         {back}
       </AuthPage>
     );
-  const error = token ? invite.error : options.error;
-  if (error)
+  const source = token ? invite : options;
+  // Only without an answer: a refetch that fails must not take the form away from someone typing.
+  if (source.error && !source.data)
     return (
       <AuthPage title={t("signup.title")}>
-        <ErrorState error={error} onRetry={() => void (token ? invite.refetch() : options.refetch())} />
+        <ErrorState error={source.error} onRetry={() => void source.refetch()} />
         {back}
       </AuthPage>
     );
-  if ((token && !invite.data) || (!token && !options.data))
+  if (!source.data)
     return (
       <AuthPage title={t("signup.title")}>
         <Delayed>
@@ -120,7 +122,8 @@ function SignupForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const errs: Errors = {};
-    if (!username.trim()) errs.username = t("auth.usernameRequired");
+    const badUsername = usernameError(username.trim());
+    if (badUsername) errs.username = badUsername;
     if (emailRequired && !email.trim()) errs.email = t("signup.emailRequired");
     else if (email.trim() && !/^[^\s@]+@[^\s@]+$/.test(email.trim())) errs.email = t("signup.emailInvalid");
     if (password.length < 8) errs.password = t("auth.passwordTooShort");
@@ -154,7 +157,7 @@ function SignupForm({
   return (
     <Form onSubmit={submit}>
       <FieldRow>
-        <Field label={t("auth.username")} error={errors.username}>
+        <Field label={t("auth.username")} helper={t("auth.usernameRule")} error={errors.username}>
           {(p) => (
             <TextInput
               {...p}

@@ -1,5 +1,7 @@
 import type { components, PlaybackInfo, PlaybackRequest, SessionInfo } from "@truckbed/api-client";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
+import { keys } from "./keys";
 
 /**
  * Playback sessions: imperative, because they follow the player's lifecycle rather than a
@@ -44,12 +46,39 @@ export type ProgressAnswer = {
 
 const NOTHING: ProgressAnswer = { fate: "live", stopMessage: null, messages: [] };
 
+/** Per title, the progress reports still on their way to the server. */
+const underway = new Map<number, Promise<unknown>>();
+
+/** Resolves once every report sent for the title so far is answered or has failed. */
+export const reportsSettled = (itemId: number): Promise<unknown> => underway.get(itemId) ?? Promise.resolve();
+
 /**
  * Reports where the player is and what it's doing. Resolves to what the server says of the
  * named session, and the messages waiting for the viewer; a failed report resolves `live`
  * with none.
  */
-export async function reportProgress(itemId: number, report: ProgressReport, keepalive = false): Promise<ProgressAnswer> {
+export function reportProgress(itemId: number, report: ProgressReport, keepalive = false): Promise<ProgressAnswer> {
+  const answer = sendReport(itemId, report, keepalive);
+  const all = Promise.all([reportsSettled(itemId), answer]);
+  underway.set(itemId, all);
+  void all.then(() => {
+    if (underway.get(itemId) === all) underway.delete(itemId);
+  });
+  return answer;
+}
+
+/**
+ * For the player as it closes: refreshes everything about titles once its last report is in. The
+ * app's live events aren't followed while the player is open (the shell isn't there), so its
+ * position, watched mark and place in Continue watching are out of date everywhere else. Works
+ * on the query cache, so it outlives the player.
+ */
+export function useRefreshAfterPlayback() {
+  const qc = useQueryClient();
+  return (itemId: number) => void reportsSettled(itemId).then(() => qc.invalidateQueries({ queryKey: keys.items.all }));
+}
+
+async function sendReport(itemId: number, report: ProgressReport, keepalive: boolean): Promise<ProgressAnswer> {
   try {
     const { data } = await api.POST("/api/v1/items/{id}/progress", { params: { path: { id: itemId } }, body: report, keepalive });
     if (!data) return NOTHING;

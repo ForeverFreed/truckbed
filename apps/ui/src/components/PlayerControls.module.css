@@ -20,8 +20,11 @@ html[data-tv] .controls {
   padding-inline-end: calc(var(--page-gutter) + var(--overscan-x));
 }
 
+/* Out of reach of a finger or pointer as well, so a tap meant to bring them up can't land on one.
+   They still take focus, which shows them. */
 .hidden:not(:focus-within) {
   opacity: 0;
+  pointer-events: none;
 }
 
 .seek {

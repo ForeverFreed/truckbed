@@ -7,6 +7,7 @@ import { useUiExtensions } from "@/api/extensions";
 import { keys } from "@/api/keys";
 import { signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
 import { useBrandSync } from "@/lib/branding";
@@ -59,11 +60,14 @@ export function App() {
       <BrowserRouter>
         <TopProgress />
         <HistoryTrail />
-        <Boot />
+        {/* Whatever fails outside a page in the shell (below): sign-in, the player, the shell. */}
+        <ErrorBoundary frame={(message) => <Centered>{message}</Centered>}>
+          <Boot />
+          <Suspense fallback={null}>
+            <Toaster />
+          </Suspense>
+        </ErrorBoundary>
       </BrowserRouter>
-      <Suspense fallback={null}>
-        <Toaster />
-      </Suspense>
     </QueryClientProvider>
   );
 }
@@ -101,8 +105,14 @@ function Boot() {
   const signedIn = Boolean(me.data && !me.data.mfaSetupRequired);
   const scripts = <PluginScripts signedIn={signedIn} />;
 
-  if (setup.error) return <Centered><ErrorState error={setup.error} onRetry={() => void setup.refetch()} page /></Centered>;
-  if (!setup.data) return <Delayed><Centered /></Delayed>;
+  // Data before errors, here and for `me`: a failed refetch keeps the data and sets `error` too,
+  // and must not take the running app away (DESIGN.md §9).
+  if (!setup.data)
+    return setup.error ? (
+      <Centered><ErrorState error={setup.error} onRetry={() => void setup.refetch()} page /></Centered>
+    ) : (
+      <Delayed><Centered /></Delayed>
+    );
   if (setup.data.setupRequired)
     return (
       <Suspense fallback={null}>
@@ -222,9 +232,12 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
         <Route
           element={
             <AppShell>
-              <Suspense fallback={null}>
-                <Outlet />
-              </Suspense>
+              {/* Inside the shell, so the way to other pages stays (DESIGN.md §9). */}
+              <ErrorBoundary>
+                <Suspense fallback={null}>
+                  <Outlet />
+                </Suspense>
+              </ErrorBoundary>
             </AppShell>
           }
         >

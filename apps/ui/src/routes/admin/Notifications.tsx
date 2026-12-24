@@ -30,7 +30,7 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox, RadioGroup, Switch } from "@/components/Toggle";
 import { cx } from "@/lib/cx";
-import { errorText } from "@/lib/errors";
+import { errorText, refusalText } from "@/lib/errors";
 import { joinMeta } from "@/lib/format";
 import { settle } from "@/lib/settle";
 import shared from "@/styles/shared.module.css";
@@ -285,9 +285,7 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
       setErrors(
         isApiError(err, 409) && err.code !== "destination_limit"
           ? { name: t("admin.notifications.nameTaken") }
-          : isApiError(err, 400)
-            ? { form: t("admin.notifications.rejected", { reason: err.message }) }
-            : { form: errorText(err) },
+          : { form: refusalText(err) },
       );
     if (destination) {
       const body: { id: number } & UpdateDestination = { id: destination.id, ...fields, clearSecret: clearSecret && !fields.secret };

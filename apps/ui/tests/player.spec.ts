@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, installFakeShell, leavePlayer, playDirect, sessionOf } from "./fakePlayer";
 import { openPlayer, setUp } from "./fixtures";
+import { idle } from "./wait";
 
 /**
  * The player screen talks to its engine only through the `Player` interface (docs/decisions.md,
@@ -153,6 +154,40 @@ test("a click on the scrub bar moves it there once, without flashing back", asyn
   const jumped = positions.findIndex((p) => p > 14);
   expect(jumped, `positions: ${positions.join(", ")}`).toBeGreaterThanOrEqual(0);
   expect(positions.slice(jumped).filter((p) => p < 14), `positions: ${positions.join(", ")}`).toEqual([]);
+});
+
+test("the controls hide under a resting mouse and stay hidden; a click there brings them back and does nothing else", async ({ page }) => {
+  const movie = await setUp(page, "player-resting-mouse");
+  await installDirectShell(page);
+  await playDirect(page, movie);
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  const opacity = () =>
+    pause.evaluate((el) => {
+      let o = 1;
+      for (let e: Element | null = el; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+      return o;
+    });
+  const engine = () => page.evaluate(() => {
+    const { currentTime, paused } = (window as unknown as { __fakePlayer: { currentTime: number; paused: boolean } }).__fakePlayer;
+    return { currentTime, paused };
+  });
+  // On the Pause button, which a click would press if it were still there.
+  await pause.hover();
+  await expect.poll(opacity).toBe(1);
+  await expect.poll(opacity).toBe(0);
+  await idle(page);
+  expect(await opacity(), "still hidden").toBe(0);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(opacity).toBe(1);
+  expect(await engine()).toEqual({ currentTime: 12, paused: false });
+  // On the picture a click pauses and plays, and a double click is full screen.
+  await page.mouse.click(720, 400);
+  await expect.poll(async () => (await engine()).paused).toBe(true);
+  await page.mouse.dblclick(720, 400);
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  await page.evaluate(() => document.exitFullscreen());
+  await leavePlayer(page);
 });
 
 test("a bridge older than the UI supports is ignored: the browser's player plays", async ({ page }) => {
