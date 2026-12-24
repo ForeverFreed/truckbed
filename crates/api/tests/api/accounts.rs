@@ -2,12 +2,13 @@
 //! reset, two-step sign-in (authenticator codes, recovery codes, enforcement), quick
 //! connect, passkeys (with a software authenticator), and the test email.
 
-use crate::common::Harness;
+use crate::common::{Harness, wait_for};
 use axum::http::{Method, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 use truckbed_api::accounts::{AccountPolicy, MfaRequirement};
 use truckbed_auth::mail::{OutgoingEmail, SmtpConfig, SmtpSecurity};
 
@@ -294,11 +295,23 @@ async fn invites_open_signup_and_email_confirmation() {
     assert_eq!(not_admin.status, StatusCode::FORBIDDEN);
 }
 
+/// The emails sent since the last look, once there is one.
+async fn next_mail(h: &Harness) -> Vec<OutgoingEmail> {
+    wait_for("an email", Duration::from_secs(10), async || {
+        match h.take_mail() {
+            mail if mail.is_empty() => Err("none".to_owned()),
+            mail => Ok(mail),
+        }
+    })
+    .await
+}
+
 #[tokio::test]
 async fn password_reset_by_email() {
     let h = harness().await;
     let admin = h.admin().await;
     user(&h, &admin, "sam", Some("sam@example.com")).await;
+    user(&h, &admin, "kim", Some("kim@example.com")).await;
     user(&h, &admin, "noemail", None).await;
     let old_session = h.login("sam", "user-password").await.json_ok()["token"]
         .as_str()
@@ -320,7 +333,6 @@ async fn password_reset_by_email() {
             .await;
         assert_eq!(r.status, StatusCode::ACCEPTED, "same answer for {login}");
     }
-    assert!(h.take_mail().is_empty());
     let r = h
         .post(
             "/api/v1/auth/password-reset",
@@ -329,7 +341,8 @@ async fn password_reset_by_email() {
         )
         .await;
     assert_eq!(r.status, StatusCode::ACCEPTED);
-    let mail = h.take_mail();
+    // Sent after the answer; the ones asked for before it sent nothing.
+    let mail = next_mail(&h).await;
     assert_eq!(mail.len(), 1);
     assert_eq!(mail[0].to, "sam@example.com");
     assert!(
@@ -338,10 +351,15 @@ async fn password_reset_by_email() {
             .contains(&format!("{ORIGIN}/reset-password?token="))
     );
     let token = link_token(&mail[0]);
-    // Asking again right away doesn't send another (or spam the inbox).
-    h.post("/api/v1/auth/password-reset", None, json!({"login": "sam"}))
-        .await;
-    assert!(h.take_mail().is_empty());
+    // Asking again right away doesn't send another (or spam the inbox): only the one asked
+    // for after it arrives.
+    for login in ["sam", "kim"] {
+        h.post("/api/v1/auth/password-reset", None, json!({"login": login}))
+            .await;
+    }
+    let mail = next_mail(&h).await;
+    assert_eq!(mail.len(), 1);
+    assert_eq!(mail[0].to, "kim@example.com");
 
     let short = h
         .post(

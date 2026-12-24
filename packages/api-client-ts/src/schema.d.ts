@@ -204,7 +204,8 @@ export interface paths {
         put?: never;
         /**
          * Sends a password reset link to the account's confirmed email address. Always answers
-         *     202, whether or not the account exists, so it can't be used to find accounts.
+         *     202 at once, before it looks for the account, so neither the answer nor the time it takes
+         *     can be used to find accounts.
          */
         post: operations["request_reset"];
         delete?: never;

@@ -459,7 +459,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sends a password reset link to the account's confirmed email address. Always answers\n202, whether or not the account exists, so it can't be used to find accounts.",
+        "summary": "Sends a password reset link to the account's confirmed email address. Always answers\n202 at once, before it looks for the account, so neither the answer nor the time it takes\ncan be used to find accounts.",
         "operationId": "request_reset",
         "requestBody": {
           "content": {

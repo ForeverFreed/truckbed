@@ -1,10 +1,16 @@
 //! The links the server emails (address confirmation, password reset): how often one goes
 //! out, what a failed one leaves behind, and what the answers give away.
 
-use crate::accounts::{harness, link_token, smtp, user};
-use crate::common::Harness;
+use crate::accounts::{harness, link_token, mail_policy, smtp, user};
+use crate::common::{Harness, wait_for};
 use axum::http::StatusCode;
 use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use truckbed_api::accounts::AccountPolicy;
+use truckbed_auth::mail::{Mailer, SmtpConfig, SmtpSecurity};
 
 const PASSWORD: &str = "user-password";
 
@@ -226,4 +232,143 @@ async fn a_sign_up_whose_email_fails_says_so_and_keeps_the_account() {
         )
         .await;
     assert_eq!(r.json_ok()["user"]["username"], "sam");
+}
+
+/// A mail server that greets nobody until `open`, and then takes every message.
+struct SlowSmtp {
+    port: u16,
+    open: tokio::sync::watch::Sender<bool>,
+    connections: Arc<AtomicUsize>,
+    recipients: Arc<Mutex<Vec<String>>>,
+}
+
+impl SlowSmtp {
+    async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = Self {
+            port: listener.local_addr().unwrap().port(),
+            open: tokio::sync::watch::channel(false).0,
+            connections: Arc::default(),
+            recipients: Arc::default(),
+        };
+        let (open, connections, recipients) = (
+            server.open.subscribe(),
+            server.connections.clone(),
+            server.recipients.clone(),
+        );
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                connections.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(Self::serve(socket, open.clone(), recipients.clone()));
+            }
+        });
+        server
+    }
+
+    async fn serve(
+        socket: tokio::net::TcpStream,
+        mut open: tokio::sync::watch::Receiver<bool>,
+        recipients: Arc<Mutex<Vec<String>>>,
+    ) {
+        if open.wait_for(|open| *open).await.is_err() {
+            return;
+        }
+        let (read, mut write) = socket.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let mut reply = "220 fake ESMTP";
+        let mut in_data = false;
+        loop {
+            if !reply.is_empty()
+                && write
+                    .write_all(format!("{reply}\r\n").as_bytes())
+                    .await
+                    .is_err()
+            {
+                return;
+            }
+            let Ok(Some(line)) = lines.next_line().await else {
+                return;
+            };
+            reply = if in_data {
+                in_data = line != ".";
+                if in_data { "" } else { "250 queued" }
+            } else if let Some(to) = line.strip_prefix("RCPT TO:") {
+                recipients.lock().unwrap().push(to.trim().to_owned());
+                "250 ok"
+            } else if line == "DATA" {
+                in_data = true;
+                "354 go"
+            } else {
+                "250 ok"
+            };
+        }
+    }
+
+    /// Waits until `n` emails are being sent.
+    async fn connected(&self, n: usize) {
+        wait_for(
+            &format!("{n} emails"),
+            Duration::from_secs(10),
+            async || match self.connections.load(Ordering::SeqCst) {
+                got if got == n => Ok(()),
+                got => Err(format!("{got}")),
+            },
+        )
+        .await;
+    }
+}
+
+/// Asking for a reset answers the same, as fast, whether or not the account exists: nothing
+/// waits for the mail server. The email still goes out, once per account.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn asking_for_a_reset_never_waits_for_the_mail_server() {
+    let server = SlowSmtp::start().await;
+    let h = Harness::builder()
+        .mailer(Mailer::Smtp)
+        .account_policy(AccountPolicy {
+            password_reset: true,
+            smtp: Some(SmtpConfig {
+                host: "127.0.0.1".into(),
+                port: server.port,
+                security: SmtpSecurity::None,
+                ..smtp()
+            }),
+            ..mail_policy()
+        })
+        .build()
+        .await;
+    let admin = h.admin().await;
+    for name in ["sam", "riley"] {
+        user(&h, &admin, name, Some(&format!("{name}@example.com"))).await;
+    }
+    let ask = async |login: &str| {
+        let r = tokio::time::timeout(
+            Duration::from_secs(5),
+            h.post("/api/v1/auth/password-reset", None, json!({"login": login})),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("the answer for {login} waits for the mail server"));
+        (r.status, r.text())
+    };
+    let unknown = ask("nobody").await;
+    assert_eq!(unknown.0, StatusCode::ACCEPTED);
+    assert_eq!(ask("sam").await, unknown);
+    server.connected(1).await;
+    // Again while the first one is still being sent, under both names: no second email.
+    assert_eq!(ask("sam").await, unknown);
+    assert_eq!(ask("SAM@example.com").await, unknown);
+    assert_eq!(ask("riley").await, unknown);
+    server.connected(2).await;
+    server.open.send_replace(true);
+    let recipients = wait_for("both emails", Duration::from_secs(10), async || {
+        let mut got = server.recipients.lock().unwrap().clone();
+        got.sort();
+        if got.len() >= 2 {
+            Ok(got)
+        } else {
+            Err(format!("{got:?}"))
+        }
+    })
+    .await;
+    assert_eq!(recipients, ["<riley@example.com>", "<sam@example.com>"]);
 }

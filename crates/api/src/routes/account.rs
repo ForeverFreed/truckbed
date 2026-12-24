@@ -394,7 +394,8 @@ pub struct ResetRequest {
 }
 
 /// Sends a password reset link to the account's confirmed email address. Always answers
-/// 202, whether or not the account exists, so it can't be used to find accounts.
+/// 202 at once, before it looks for the account, so neither the answer nor the time it takes
+/// can be used to find accounts.
 #[utoipa::path(post, path = "/auth/password-reset", tag = "auth", security(), request_body = ResetRequest,
     responses(
         (status = 202, description = "If the account has a confirmed address, a link is on its way"),
@@ -416,7 +417,18 @@ pub async fn request_reset(
     }
     let ip = client_ip(&state, &headers, peer);
     throttle_action(&state, "reset", ip).await?;
-    let login = req.login.trim();
+    tokio::spawn(async move {
+        if let Err(e) = send_requested_reset(&state, req.login.trim()).await {
+            tracing::warn!("a requested password reset email failed: {}", e.message());
+        }
+    });
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Emails the reset link someone asked for on the sign-in page, if `login` (a username or an
+/// email address) is an account that can get one. At most one per account every few minutes,
+/// whoever asks. Runs after the answer: only the log says what came of it.
+async fn send_requested_reset(state: &AppState, login: &str) -> ApiResult<()> {
     let user = match users::get_for_login(&state.db, login).await? {
         Some((user, _)) => Some(user),
         None if login.contains('@') => users::find_by_email(&state.db, login).await?,
@@ -427,18 +439,11 @@ pub async fn request_reset(
         && user.email_verified
         && let Some(email) = &user.email
     {
-        // At most one reset email per account every few minutes, whoever asks.
-        if let Err(e) =
-            crate::emails::send_reset_link(&state, user.id, &user.display_name, email).await
-        {
-            tracing::warn!(
-                user_id = user.id,
-                "password reset email failed: {}",
-                e.message()
-            );
-        }
+        let link = crate::emails::send_reset_link(state, user.id, &user.display_name, email).await;
+        tracing::info!(user_id = user.id, sent = ?link.as_ref().ok(), "password reset requested");
+        link?;
     }
-    Ok(StatusCode::ACCEPTED)
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
