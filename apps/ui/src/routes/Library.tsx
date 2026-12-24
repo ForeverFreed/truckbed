@@ -820,8 +820,7 @@ function ItemTable({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const keys = useShortcutsEnabled();
-  // Re-render the visible rows when the selection changes.
-  const selecting = useSelectedCount(selection) > 0;
+  const selected = useSelectedCount(selection);
   const fileDetails = useFileDetails();
   const every: Column<ItemSummary>[] = [
     { id: "title", label: t("library.colTitle"), width: 320, minWidth: 160, sortField: "title", required: true, render: (r) => <span className={s.cellTitle}>{r.title}</span> },
@@ -868,8 +867,9 @@ function ItemTable({
       storageKey={`library-${libraryId}`}
       onRangeChange={pages.setRange}
       selection={{
-        selecting,
+        count: selected,
         isSelected: (r) => selection.has(r.id),
+        label: (r) => t("select.selectTitle", { title: r.title }),
         toggle: (r, index, range) => (range ? selection.extend(index, (i) => pages.itemAt(i)?.id) : selection.toggle(r.id, index)),
         keys,
       }}

@@ -1,7 +1,7 @@
 import type { SortOrder } from "@truckbed/api-client";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, Columns3 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
 import { IconButton } from "./Button";
@@ -9,14 +9,20 @@ import { Icon } from "./Icon";
 import { Menu, MenuCheckboxItem, MenuLabel } from "./Menu";
 import { Skeleton } from "./Skeleton";
 import s from "./DataTable.module.css";
+import { arrowDir } from "@/lib/spatialNav";
 import { tokenPx } from "@/lib/tokens";
 import { isTv } from "@/lib/tv";
 
 export type TableSelection<T> = {
-  /** Anything selected: clicks select rather than open. */
-  selecting: boolean;
+  /**
+   * How many rows are selected. With any, clicks select rather than open; and a change of it
+   * draws the rows again, which `isSelected` can't ask for by itself.
+   */
+  count: number;
   isSelected: (row: T) => boolean;
   toggle: (row: T, index: number, range: boolean) => void;
+  /** What the row's checkbox is called ("Select Alien"). */
+  label: (row: T) => string;
   /** Single-key shortcuts are on (`X`). */
   keys: boolean;
 };
@@ -56,9 +62,10 @@ function loadWidths(key: string): Record<string, number> {
  * technical values. Rows are virtualized against the window, so it scales to any count;
  * `rowAt` may return `undefined` for rows still loading (drawn as skeletons).
  *
- * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
- * selects a row, and while anything is selected a click, Enter or Space selects instead of
- * opening (Shift: a range). It is then an ARIA grid, whose rows can say they're selected.
+ * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads: the whole cell is the
+ * checkbox, Left from the row reaches it and Right goes back. Space (or `X`) on a row selects it
+ * too, and while anything is selected a click or Enter selects instead of opening (Shift: a
+ * range). It is then an ARIA grid, whose rows can say they're selected.
  *
  * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
  * table, never focused; Up and Down step over them.
@@ -152,6 +159,7 @@ export function DataTable<T>({
     });
 
   const cell = selection ? "gridcell" : "cell";
+  const selecting = Boolean(selection?.count);
 
   const toggle = (id: string, on: boolean) => {
     if (on) {
@@ -247,31 +255,48 @@ export function DataTable<T>({
                 aria-selected={selection ? selected : undefined}
                 tabIndex={0}
                 onClick={(e) => {
-                  if (selection && (selection.selecting || e.shiftKey)) select(e.shiftKey && selection.selecting);
+                  if (!ofRow(e)) return;
+                  if (selection && (selecting || e.shiftKey)) select(e.shiftKey && selecting);
                   else open();
                 }}
-                onKeyDown={(e: KeyboardEvent) => {
+                onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+                  const box = e.currentTarget.querySelector<HTMLElement>("[data-row-select]");
+                  // Keys in the row's other controls are theirs.
+                  if (e.target !== e.currentTarget && e.target !== box) return;
+                  const onBox = e.target === box;
+                  // Enter and Space press the checkbox like any button.
+                  if (onBox && (e.key === "Enter" || e.key === " ")) return;
                   const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
-                  if (selection && plain && ((selection.keys && (e.key === "x" || e.key === "X")) || (selection.selecting && (e.key === "Enter" || e.key === " "))))
+                  const way = plain ? arrowDir(e.key) : undefined;
+                  const toBox = document.documentElement.dir === "rtl" ? "right" : "left";
+                  if (way === "up" || way === "down") {
+                    const next = nextRow(e.currentTarget, way === "down" ? "nextElementSibling" : "previousElementSibling");
+                    // Past the last row, the page's own arrows go on.
+                    if (!next) return;
+                    ((onBox && next.querySelector<HTMLElement>("[data-row-select]")) || next).focus();
+                  } else if (way) {
+                    if (!box || onBox === (way === toBox)) return;
+                    (onBox ? e.currentTarget : box).focus();
+                  } else if (selection && plain && ((selection.keys && (e.key === "x" || e.key === "X")) || e.key === " " || (e.key === "Enter" && selecting)))
                     select(e.shiftKey);
                   else if (e.key === "Enter") open();
-                  else if (e.key === "ArrowDown") nextRow(e.currentTarget, "nextElementSibling")?.focus();
-                  else if (e.key === "ArrowUp") nextRow(e.currentTarget, "previousElementSibling")?.focus();
                   else return;
                   e.preventDefault();
                 }}
               >
                 {selection && (
                   <div role={cell} className={s.cell}>
-                    {/* The row itself is the control (X, Enter, click); this box only shows the state. */}
-                    <span
-                      className={cx(s.selectBox, selected && s.selectBoxOn)}
-                      aria-hidden="true"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        select(e.shiftKey);
-                      }}
-                    >
+                    {/* Over the whole cell; the box under it only shows the state. */}
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={selected}
+                      aria-label={selection.label(row)}
+                      className={s.selectCell}
+                      data-row-select=""
+                      onClick={(e) => select(e.shiftKey)}
+                    />
+                    <span className={cx(s.selectBox, selected && s.selectBoxOn)} aria-hidden="true">
                       {selected && <Icon icon={Check} size="sm" />}
                     </span>
                   </div>
@@ -290,6 +315,11 @@ export function DataTable<T>({
       </div>
     </div>
   );
+}
+
+/** Whether a click is on the row itself, not on a control in it or in a menu or dialog one of them opened. */
+function ofRow(e: MouseEvent<HTMLElement>): boolean {
+  return e.target instanceof Element && e.currentTarget.contains(e.target) && !e.target.closest("button, a");
 }
 
 /** The next focusable row that way, past group headings. */

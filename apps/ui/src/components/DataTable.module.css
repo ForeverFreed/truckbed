@@ -200,7 +200,30 @@
   margin-inline-start: var(--space-3);
   margin-inline-end: var(--space-3);
 }
-/* Multi-select (DESIGN.md §10): the leading checkbox column and selected rows. */
+
+/* Multi-select (DESIGN.md §10): the leading checkbox column and selected rows. The checkbox
+   covers its cell for the row's full height (the row is what it is placed in), so a near miss
+   doesn't open the row. */
+.selectCell {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  inline-size: var(--control-md);
+  padding: 0;
+  border: 0;
+  background: none;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: 0;
+  }
+}
+
+.selectCell:focus {
+  outline-offset: calc(var(--focus-ring) * -1);
+}
+
 .selectBox {
   display: inline-flex;
   align-items: center;
@@ -233,6 +256,11 @@
 @media (pointer: coarse) {
   .sortButton {
     min-block-size: var(--hit-min);
+  }
+
+  /* Into the next cell's padding, where the column is narrower than a fingertip. */
+  .selectCell {
+    min-inline-size: var(--hit-min);
   }
 
   .resize {
