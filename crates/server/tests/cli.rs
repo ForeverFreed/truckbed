@@ -12,14 +12,18 @@ use serde_json::{Value, json};
 
 /// The server binary with every folder in `dir` and `env` set.
 fn server(dir: &Path, env: &[(&str, &str)]) -> Command {
+    server_with(dir, &dir.join("data"), &dir.join("cache"), env)
+}
+
+fn server_with(config: &Path, data: &Path, cache: &Path, env: &[(&str, &str)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_truckbed-server"));
     command
         .arg("--config-dir")
-        .arg(dir)
+        .arg(config)
         .arg("--data-dir")
-        .arg(dir.join("data"))
+        .arg(data)
         .arg("--cache-dir")
-        .arg(dir.join("cache"))
+        .arg(cache)
         .env_remove("RUST_LOG")
         .env_remove("TRUCKBED__LOGGING__LEVEL")
         .env_remove("TRUCKBED__TRANSCODING__TRANSCODE_DIR");
@@ -90,6 +94,8 @@ struct Running {
     addr: SocketAddr,
     /// The log lines up to "listening".
     log: Vec<Value>,
+    /// The lines after it.
+    lines: mpsc::Receiver<String>,
     /// The first admin's token.
     token: String,
 }
@@ -105,6 +111,13 @@ impl Running {
     /// Starts the server on a free port with `settings` added to its config file, waits until
     /// it listens and creates the admin. Fails when the server ends instead.
     fn start(dir: &Path, settings: &str, env: &[(&str, &str)]) -> Self {
+        let mut running = Self::launch(dir, settings, env);
+        running.set_up(dir);
+        running
+    }
+
+    /// [`start`](Self::start) without creating the admin.
+    fn launch(dir: &Path, settings: &str, env: &[(&str, &str)]) -> Self {
         std::fs::write(
             dir.join("truckbed.toml"),
             format!("server.bind = \"127.0.0.1:0\"\nlogging.format = \"json\"\n{settings}"),
@@ -117,40 +130,54 @@ impl Running {
             .spawn()
             .expect("the server binary runs");
         let stdout = BufReader::new(child.stdout.take().unwrap());
-        let (lines, rx) = mpsc::channel();
+        let (sender, lines) = mpsc::channel();
         // Reads until the server ends, so its log never fills the pipe.
         std::thread::spawn(move || {
             for line in stdout.lines().map_while(Result::ok) {
-                let _ = lines.send(line);
+                let _ = sender.send(line);
             }
         });
         let mut running = Self {
             child,
             addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             log: Vec::new(),
+            lines,
             token: String::new(),
         };
+        running.wait_until_listening();
+        running
+    }
+
+    /// Reads the log until the server says it listens, and notes the address.
+    fn wait_until_listening(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(60);
-        while running.addr.port() == 0 {
-            let Ok(line) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            else {
-                let _ = running.child.kill();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Ok(line) = self.lines.recv_timeout(left) else {
+                let _ = self.child.kill();
                 let mut stderr = String::new();
-                let pipe = running.child.stderr.as_mut().unwrap();
+                let pipe = self.child.stderr.as_mut().unwrap();
                 pipe.read_to_string(&mut stderr).unwrap();
                 panic!(
                     "the server didn't start listening: {stderr}\n{:#?}",
-                    running.log
+                    self.log
                 );
             };
             let line: Value = serde_json::from_str(&line).expect("the log is JSON");
-            if line["message"] == "listening" {
-                running.addr = line["addr"].as_str().unwrap().parse().unwrap();
+            let addr = (line["message"] == "listening")
+                .then(|| line["addr"].as_str().unwrap().parse().unwrap());
+            self.log.push(line);
+            if let Some(addr) = addr {
+                self.addr = addr;
+                return;
             }
-            running.log.push(line);
         }
+    }
+
+    /// Creates the first admin with the setup token in the config folder.
+    fn set_up(&mut self, dir: &Path) {
         let setup_token = std::fs::read_to_string(dir.join("setup-token")).unwrap();
-        let (status, admin) = running.request(
+        let (status, admin) = self.request(
             "POST",
             "/setup",
             Some(json!({
@@ -160,8 +187,7 @@ impl Running {
             })),
         );
         assert_eq!(status, 201, "{admin}");
-        running.token = admin["token"].as_str().unwrap().to_owned();
-        running
+        self.token = admin["token"].as_str().unwrap().to_owned();
     }
 
     /// Sends a request to the API as the admin; the status and the JSON answer.
@@ -192,6 +218,9 @@ impl Running {
             .nth(1)
             .and_then(|s| s.parse().ok())
             .unwrap_or_else(|| panic!("no status in {head}"));
+        if body.is_empty() {
+            return (status, Value::Null);
+        }
         let body = serde_json::from_str(body)
             .unwrap_or_else(|e| panic!("the answer isn't JSON ({e}): {response}"));
         (status, body)
@@ -214,6 +243,120 @@ impl Running {
             line["level"] == "WARN" && line["message"].as_str().is_some_and(|m| m.contains(text))
         })
     }
+}
+
+/// Runs a server that has to end by itself with an error; what it printed.
+fn refused(mut server: Command) -> String {
+    let mut child = server
+        .env("TRUCKBED__TRANSCODING__HARDWARE_ACCELERATION", "none")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the server binary runs");
+    let (ended, rx) = mpsc::channel();
+    let (mut stdout, mut stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    // Both pipes close when the server ends.
+    std::thread::spawn(move || {
+        let mut printed = String::new();
+        let read = stdout
+            .read_to_string(&mut printed)
+            .and_then(|_| stderr.read_to_string(&mut printed));
+        let _ = ended.send(read.map(|_| printed));
+    });
+    let Ok(printed) = rx.recv_timeout(Duration::from_secs(20)) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("the server went on running");
+    };
+    let printed = printed.unwrap();
+    assert!(!child.wait().unwrap().success(), "{printed}");
+    printed
+}
+
+/// Whether a server answers `/health` at `addr`, asked the way the container does.
+fn healthy(dir: &Path, addr: SocketAddr) -> bool {
+    server(dir, &[("TRUCKBED__SERVER__BIND", &addr.to_string())])
+        .arg("healthcheck")
+        .output()
+        .expect("the server binary runs")
+        .status
+        .success()
+}
+
+#[test]
+fn a_second_server_on_the_same_folders_is_refused_and_touches_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = Running::launch(dir.path(), "", &[]);
+    let token = std::fs::read_to_string(dir.path().join("setup-token")).unwrap();
+    let segment = dir.path().join("cache/transcodes/session-1/0.m4s");
+    std::fs::create_dir_all(segment.parent().unwrap()).unwrap();
+    std::fs::write(&segment, "video").unwrap();
+
+    let same = first.addr.to_string();
+    let other = tempfile::tempdir().unwrap();
+    let other_address = [("TRUCKBED__SERVER__BIND", "127.0.0.1:0")];
+    for (what, second) in [
+        (
+            "the same address",
+            server(dir.path(), &[("TRUCKBED__SERVER__BIND", &same)]),
+        ),
+        ("another address", server(dir.path(), &other_address)),
+        (
+            "only the same cache",
+            server_with(
+                other.path(),
+                other.path(),
+                &dir.path().join("cache"),
+                &other_address,
+            ),
+        ),
+    ] {
+        let printed = refused(second);
+        assert!(
+            printed.contains("is in use by another"),
+            "{what}: {printed}"
+        );
+        assert!(segment.exists(), "{what}: the playback's folder is gone");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("setup-token")).unwrap(),
+            token,
+            "{what}"
+        );
+        assert!(healthy(dir.path(), first.addr), "{what}");
+    }
+
+    // The token still works, and what a killed server leaves behind blocks nothing.
+    first.set_up(dir.path());
+    drop(first);
+    let again = Running::launch(dir.path(), "", &[]);
+    assert!(healthy(dir.path(), again.addr));
+}
+
+/// On Unix the restarted server is the same process, so the test can follow it.
+#[cfg(unix)]
+#[test]
+fn a_restart_takes_the_folders_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Running::start(dir.path(), "", &[]);
+    let (status, _) = server.request("POST", "/system/restart", None);
+    assert_eq!(status, 202);
+    server.wait_until_listening();
+    assert!(healthy(dir.path(), server.addr));
+    assert!(refused(self::server(dir.path(), &[])).contains("is in use by another"));
+}
+
+#[test]
+fn a_taken_port_ends_startup_before_anything_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = taken.local_addr().unwrap().to_string();
+    let printed = refused(server(dir.path(), &[("TRUCKBED__SERVER__BIND", &addr)]));
+    assert!(
+        printed.contains(&format!("cannot listen on {addr}")),
+        "{printed}"
+    );
+    assert!(!dir.path().join("data/truckbed.db").exists());
+    assert!(!dir.path().join("setup-token").exists());
 }
 
 /// A path no platform can create a folder at: below a regular file.

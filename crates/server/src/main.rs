@@ -88,10 +88,13 @@ fn main() -> anyhow::Result<()> {
                 tracing::warn!("{warning}");
             }
             let problems = problem.into_iter().collect();
+            let lock = truckbed_server::startup::FolderLock::take(&dirs)?;
             let restart = runtime.block_on(serve(&dirs, &loaded.settings, logs, problems))?;
             // Connections, encoders and the database are closed by now; background workers
             // (scans) get a moment to notice, then are dropped.
             runtime.shutdown_timeout(Duration::from_secs(5));
+            // Before a restart: the new copy takes the folders itself.
+            drop(lock);
             if restart {
                 tracing::warn!("restarting");
                 return Err(truckbed_server::restart_process());
@@ -117,10 +120,12 @@ async fn serve(
         "starting TruckBed"
     );
     let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-    let started = truckbed_server::startup::start(dirs, settings, logs, problems).await?;
+    // First, so a port that is taken ends startup before it changes anything. Connections
+    // made while the server starts wait until it answers.
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("cannot listen on {bind}"))?;
+    let started = truckbed_server::startup::start(dirs, settings, logs, problems).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
     let app = truckbed_server::app(started.state.clone(), &server);
     let (lifecycle, draining) = (started.state.clone(), started.state.clone());

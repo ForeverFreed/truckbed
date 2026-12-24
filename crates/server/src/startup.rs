@@ -1,6 +1,7 @@
 //! Building the running server from settings: database, event bus, metadata, library
 //! worker, watcher and first-run setup.
 
+use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,7 +27,60 @@ pub struct Started {
     pub db: Db,
 }
 
-/// Opens everything and starts the background workers. `logs` is the in-memory log the
+/// Keeps other servers off this one's data and cache folders while it lives. A second server
+/// on them would delete the folders of running playbacks and replace the setup token.
+///
+/// The lock is the operating system's, on an empty file that stays behind in each folder, so
+/// it is gone when the process is, however that ended.
+pub struct FolderLock {
+    _files: Vec<File>,
+}
+
+impl FolderLock {
+    /// Creates the server's folders where they don't exist and locks them. Fails when
+    /// another server has one of them. Blocks.
+    pub fn take(dirs: &Dirs) -> anyhow::Result<Self> {
+        dirs.create_all()
+            .context("cannot create server directories")?;
+        let mut folders = Vec::new();
+        for dir in [&dirs.data, &dirs.cache] {
+            let dir = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+            // One folder can be both.
+            if !folders.contains(&dir) {
+                folders.push(dir);
+            }
+        }
+        let mut files = Vec::new();
+        for dir in folders {
+            let file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(dir.join("truckbed.lock"));
+            let locked = file.and_then(|file| match file.try_lock() {
+                Ok(()) => Ok(Some(file)),
+                Err(TryLockError::WouldBlock) => Ok(None),
+                Err(TryLockError::Error(e)) => Err(e),
+            });
+            match locked {
+                Ok(Some(file)) => files.push(file),
+                Ok(None) => anyhow::bail!(
+                    "{} is in use by another TruckBed server: stop that one, or give this one folders of its own",
+                    dir.display()
+                ),
+                // Some network shares have no locks; the server works there all the same.
+                Err(e) => tracing::warn!(
+                    dir = %dir.display(),
+                    "the folder can't be locked, so a second server using it wouldn't be noticed: {e}"
+                ),
+            }
+        }
+        Ok(Self { _files: files })
+    }
+}
+
+/// Opens everything and starts the background workers, in folders that exist and that no
+/// other server uses ([`FolderLock::take`]). `logs` is the in-memory log the
 /// dashboard reads and `problems` what is already known to be wrong (both from
 /// [`crate::init_logging`]).
 pub async fn start(
@@ -35,8 +89,6 @@ pub async fn start(
     logs: truckbed_events::LogBuffer,
     mut problems: Vec<Problem>,
 ) -> anyhow::Result<Started> {
-    dirs.create_all()
-        .context("cannot create server directories")?;
     let server: ServerSettings = settings.get();
     let auth: AuthSettings = settings.get();
     let library: LibrarySettings = settings.get();
