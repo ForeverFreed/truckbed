@@ -34,12 +34,22 @@ import { useCanAny, useFileDetails, useUser } from "@/lib/session";
 import { cx } from "@/lib/cx";
 import { myEntries, myPages } from "@/lib/settingsEntries";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import { setTvLayout, useTvLayout } from "@/lib/tv";
 import { platform } from "@/platform";
 import shared from "@/styles/shared.module.css";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
 import { ThemeSetting } from "./ThemeSetting";
 import s from "./Settings.module.css";
+
+/**
+ * Says why something wasn't saved: with `show`, in the form it came from, or in a toast once the
+ * viewer has left that page.
+ */
+function useSayFailure() {
+  const here = useStillMounted();
+  return (text: string, show: (text: string) => void) => (here() ? show(text) : toast({ title: text, tone: "error" }));
+}
 
 const ChangePasswordDialog = lazy(() => import("@/components/ChangePasswordDialog"));
 // Two-step sign-in and passkeys: opened once in a while, so its own chunk (with the WebAuthn helper).
@@ -218,6 +228,13 @@ function PictureEditor({ name, src }: { name: string; src?: string | null }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const say = useSayFailure();
+  const save = (picture: Blob | null, saved: string) =>
+    settle(
+      setAvatar.mutateAsync(picture),
+      () => setDone(saved),
+      (e) => say(errorText(e), setError),
+    );
   const choose = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
@@ -229,18 +246,12 @@ function PictureEditor({ name, src }: { name: string; src?: string | null }) {
       setError(t("me.pictureUnreadable"));
       return;
     }
-    setAvatar.mutate(picture, {
-      onSuccess: () => setDone(t("me.pictureSaved")),
-      onError: (e) => setError(errorText(e)),
-    });
+    save(picture, t("me.pictureSaved"));
   };
   const remove = () => {
     setError(null);
     setDone(null);
-    setAvatar.mutate(null, {
-      onSuccess: () => setDone(t("me.pictureRemoved")),
-      onError: (e) => setError(errorText(e)),
-    });
+    save(null, t("me.pictureRemoved"));
   };
   return (
     <div className={s.picture} id="setting-picture">
@@ -283,6 +294,7 @@ function NameEditor({ current, username }: { current: string; username: string }
   const [value, setValue] = useState(current);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const say = useSayFailure();
   // Changed elsewhere (another device): follow it unless you're editing.
   const [seen, setSeen] = useState(current);
   if (seen !== current) {
@@ -300,15 +312,13 @@ function NameEditor({ current, username }: { current: string; username: string }
         setSaved(false);
         if (invalid) return setError(invalid);
         setError(null);
-        update.mutate(
-          { displayName: trimmed },
-          {
-            onSuccess: (user) => {
-              setValue(user.displayName);
-              setSaved(true);
-            },
-            onError: (err) => setError(errorText(err)),
+        settle(
+          update.mutateAsync({ displayName: trimmed }),
+          (user) => {
+            setValue(user.displayName);
+            setSaved(true);
           },
+          (err) => say(errorText(err), setError),
         );
       }}
     >
@@ -345,6 +355,7 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
   const [saved, setSaved] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const say = useSayFailure();
   // Changed elsewhere (another device, an admin): follow it unless you're editing.
   const [seen, setSeen] = useState(current);
   if (seen !== current) {
@@ -375,21 +386,19 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
         if (!password) errs.password = t("profile.currentRequired");
         setErrors(errs);
         if (Object.keys(errs).length) return;
-        update.mutate(
-          { email: trimmed, currentPassword: password },
-          {
-            onSuccess: (user) => {
-              setValue(user.email ?? "");
-              setPassword("");
-              setSaved(user.email ? t("profile.saved") : t("me.emailRemoved"));
-            },
-            onError: (err) =>
-              setErrors(
-                hasCode(err, "wrong_password")
-                  ? { password: t("profile.currentWrong") }
-                  : { email: isApiError(err, 409) ? t("me.emailTaken") : isApiError(err, 400) ? t("me.emailInvalid") : (tooManyText(err) ?? errorText(err)) },
-              ),
+        settle(
+          update.mutateAsync({ email: trimmed, currentPassword: password }),
+          (user) => {
+            setValue(user.email ?? "");
+            setPassword("");
+            setSaved(user.email ? t("profile.saved") : t("me.emailRemoved"));
           },
+          (err) =>
+            hasCode(err, "wrong_password")
+              ? say(t("profile.currentWrong"), (text) => setErrors({ password: text }))
+              : say(isApiError(err, 409) ? t("me.emailTaken") : isApiError(err, 400) ? t("me.emailInvalid") : (tooManyText(err) ?? errorText(err)), (text) =>
+                  setErrors({ email: text }),
+                ),
         );
       }}
     >
@@ -708,6 +717,7 @@ function ApproveDevice() {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const say = useSayFailure();
   return (
     <Section title={t("me.approveTitle")} id="approve-title">
       <form
@@ -721,20 +731,22 @@ function ApproveDevice() {
           const value = code.replace(/[\s-]/g, "").toUpperCase();
           if (!/^[A-Z0-9]{6}$/.test(value)) return setError(t("me.approveFormat"));
           setError(null);
-          approve.mutate(value, {
-            onSuccess: (r) => {
+          settle(
+            approve.mutateAsync(value),
+            (r) => {
               setCode("");
               setDone(t("me.approved", { device: r.deviceName || t("me.unnamedDevice") }));
             },
-            onError: (err) =>
-              setError(
+            (err) =>
+              say(
                 hasCode(err, "code_not_found")
                   ? t("me.codeNotFound")
                   : hasCode(err, "quick_connect_disabled")
                     ? t("me.quickConnectOff")
                     : (tooManyText(err) ?? errorText(err)),
+                setError,
               ),
-          });
+          );
         }}
       >
         <Field label={t("me.approveCode")} helper={t("me.approveHelp")} error={error}>
