@@ -1,5 +1,5 @@
 import type { HardwareInfo } from "@truckbed/api-client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { isApiError } from "@/api/client";
@@ -156,6 +156,7 @@ export function SchemaForm({
   const savedOf = (f: SettingField) => values[f.section]?.[f.key] ?? null;
   const [draft, setDraft] = useState<Draft>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const invalid = Object.keys(errors).length;
   const [failure, setFailure] = useState<unknown>(null);
   const [conflict, setConflict] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -229,6 +230,13 @@ export function SchemaForm({
     if (err) setErrors((e) => ({ ...e, [f.id]: err }));
   };
 
+  // Each refused save leads to the first field to fix, once Advanced is open if that's where it is.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [refused, setRefused] = useState(0);
+  useEffect(() => {
+    if (refused) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refused]);
+
   const discard = () => {
     setDraft({});
     setErrors({});
@@ -244,7 +252,9 @@ export function SchemaForm({
     }
     setErrors(found);
     if (Object.keys(found).length) {
-      document.getElementById(`setting-${Object.keys(found)[0]}`)?.querySelector("input")?.focus();
+      // Opened to show the value, not because the viewer wants it open: not remembered.
+      if (Object.keys(found).some((id) => byId.get(id)?.advanced)) setLocalOpen(true);
+      setRefused((n) => n + 1);
       return;
     }
     const sections = new Map<string, Record<string, unknown>>();
@@ -320,6 +330,7 @@ export function SchemaForm({
 
   return (
     <form
+      ref={formRef}
       className={s.form}
       noValidate
       onSubmit={(e) => {
@@ -345,6 +356,9 @@ export function SchemaForm({
           <div className={s.saveText}>
             <span className={s.saveCount} role="status">
               {t("settings.unsaved", { count: dirtyIds.length })}
+            </span>
+            <span className={cx(s.saveInvalid, shared.live)} role="status">
+              {invalid > 0 && t("settings.needFixing", { count: invalid })}
             </span>
             {restartNote && <span className={s.saveNote}>{t("settings.someNeedRestart")}</span>}
             {failure !== null && <FormError>{failureText(failure)}</FormError>}

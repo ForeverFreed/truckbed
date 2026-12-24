@@ -722,6 +722,8 @@ export const en = {
     unsavedRegion: "Unsaved changes",
     unsaved_one: "{{count}} unsaved change",
     unsaved_other: "{{count}} unsaved changes",
+    needFixing_one: "{{count}} value needs fixing before you can save.",
+    needFixing_other: "{{count}} values need fixing before you can save.",
     someNeedRestart: "Some of these apply after a restart.",
     discard: "Discard",
     saved: "Settings saved",

@@ -311,6 +311,11 @@
   font-weight: 600;
 }
 
+.saveInvalid {
+  color: var(--danger-text);
+  font: var(--text-small);
+}
+
 .saveNote {
   color: var(--text-2);
   font: var(--text-small);
