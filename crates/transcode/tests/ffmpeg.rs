@@ -11,6 +11,7 @@ use truckbed_library::Prober;
 use truckbed_transcode::command::MEDIA_TIME_OFFSET_MS;
 use truckbed_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
 use truckbed_transcode::mp4;
+use truckbed_transcode::session::Rendition;
 use truckbed_transcode::vaapi::{self, Vaapi};
 use truckbed_transcode::{
     Nvenc, SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder, nvenc,
@@ -976,5 +977,192 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(running <= 2, "{running} encoders in one session");
+    m.stop_all().await;
+}
+
+/// How far behind the position the deletion tests keep segments.
+const KEEP_BEHIND: Duration = Duration::from_secs(4);
+/// How far ahead of the position their encoders run.
+const THROTTLE_AHEAD: Duration = Duration::from_secs(6);
+
+/// How long their requests wait for a segment.
+const SEGMENT_WAIT: Duration = Duration::from_secs(20);
+
+/// A two-minute 720p clip with a keyframe every 2 s (its sound ends a little earlier, so the
+/// encoder's padding doesn't add a 61st segment): long enough that an encoder held at
+/// [`THROTTLE_AHEAD`] is still running halfway through it.
+fn long_clip(dir: &Path) -> PathBuf {
+    let path = dir.join("long.mkv");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=1280x720:rate=25:duration=120")
+        .args(["-f", "lavfi", "-i"])
+        .arg("sine=frequency=440:sample_rate=48000:duration=119")
+        .args(["-c:v", "libx264", "-preset", "ultrafast"])
+        .args(["-pix_fmt", "yuv420p", "-g", "50", "-sc_threshold", "0"])
+        .args(["-c:a", "aac", "-b:a", "128k"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    path
+}
+
+async fn deleting_manager(dir: &Path, rendition_idle: Duration) -> TranscodeManager {
+    TranscodeManager::start(
+        TranscodeConfig {
+            work_dir: dir.to_path_buf(),
+            segment_secs: 2,
+            keep_behind: KEEP_BEHIND,
+            throttle_ahead: THROTTLE_AHEAD,
+            rendition_idle,
+            segment_wait: SEGMENT_WAIT,
+            ..Default::default()
+        },
+        software(),
+    )
+    .await
+    .unwrap()
+}
+
+/// The segments in a rendition's folder, by index.
+fn segments_on_disk(dir: &Path) -> Vec<usize> {
+    let mut found: Vec<usize> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix(".m4s")?.parse().ok()
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// Waits until nothing older than the kept range of `position` is left in `r`'s folder, and
+/// returns what is there. Fails after `patience`.
+async fn wait_for_old_segments_to_go(
+    r: &Rendition,
+    position: usize,
+    patience: Duration,
+) -> Vec<usize> {
+    let from = r.plan.start_ms(position) - KEEP_BEHIND.as_millis() as i64;
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        let left = segments_on_disk(r.dir());
+        let old = left.iter().filter(|&&i| r.plan.end_ms(i) <= from).count();
+        if old == 0 {
+            return left;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "at segment {position} of {}, {old} segments before {from} ms are left: {left:?}",
+            r.id
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Plays segments `range` of `r` in order; after each, nothing older than the kept range is
+/// left on disk.
+async fn play(r: &Arc<Rendition>, init: &Path, range: std::ops::Range<usize>) {
+    // The segments from `KEEP_BEHIND` before the position up to it, all 2 s long.
+    let most_behind = KEEP_BEHIND.as_secs() as usize / 2 + 2;
+    for i in range {
+        let segment = r.segment(i).await.unwrap();
+        assert_tracks_aligned(init, &segment, r.plan.start_ms(i));
+        let left = wait_for_old_segments_to_go(r, i, Duration::from_secs(5)).await;
+        assert!(left.contains(&i), "segment {i} itself stays: {left:?}");
+        let behind = left.iter().filter(|&&l| l <= i).count();
+        assert!(behind <= most_behind, "at segment {i}: {left:?}");
+    }
+}
+
+/// Segment 0, deleted a while ago, is made again: in time, whole and at its old place.
+async fn assert_start_is_made_again(r: &Arc<Rendition>, init: &Path) {
+    assert!(!segments_on_disk(r.dir()).contains(&0), "0 is deleted");
+    let zero = r
+        .segment(0)
+        .await
+        .unwrap_or_else(|e| panic!("segment 0 of {} again: {e}", r.id));
+    assert_tracks_aligned(init, &zero, 0);
+    let first = first_video_pts(init, &zero);
+    let offset = MEDIA_TIME_OFFSET_MS as f64 / 1000.0;
+    assert!(
+        (first - offset).abs() < 0.2,
+        "its first frame is at {first} s"
+    );
+}
+
+/// A playback keeps the segments near its position, whether encoded or copied, and makes a
+/// deleted one again when it is asked for.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn old_segments_are_deleted_and_made_again() {
+    let work = tempfile::tempdir().unwrap();
+    let (file, streams, keyframes) = probe(&long_clip(work.path())).await;
+    for (mode, force_transcode) in [(PlayMode::Transcode, true), (PlayMode::Remux, false)] {
+        let req = Request {
+            has_keyframes: true,
+            force_transcode,
+            ..Default::default()
+        };
+        let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+        assert_eq!(d.mode, mode);
+        // Idle qualities keep their encoder for longer than a request waits: housekeeping
+        // can't be what gets a stuck request going again.
+        let m = deleting_manager(&work.path().join("transcodes"), 2 * SEGMENT_WAIT).await;
+        let s = m
+            .create(spec(&file, &streams, keyframes.clone(), d))
+            .await
+            .unwrap();
+        let r = s.top().clone();
+        assert_eq!(r.plan.len(), 60, "{mode:?}");
+        let init = r.init_segment().await.unwrap();
+
+        play(&r, &init, 0..30).await;
+        if mode == PlayMode::Transcode {
+            // The encoder that wrote segment 0 is still running, far past it. (A copy is
+            // through the whole clip before anything can pause it.)
+            assert!(r.info().await.active, "the clip is too short to test this");
+        }
+        assert_start_is_made_again(&r, &init).await;
+
+        play(&r, &init, 1..60).await;
+        // At the last segment nothing is ahead: this is all a playback leaves behind.
+        let left = wait_for_old_segments_to_go(&r, 59, Duration::from_secs(5)).await;
+        assert_eq!(left, [57, 58, 59], "{mode:?}");
+        assert_eq!(r.info().await.segments_ready, left.len(), "{mode:?}");
+        assert_start_is_made_again(&r, &init).await;
+        m.stop_all().await;
+    }
+}
+
+/// After a quality switch nobody asks for the old quality, but its segments go too as the
+/// playback moves on.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_quality_switched_away_from_is_deleted_as_well() {
+    let work = tempfile::tempdir().unwrap();
+    let (file, streams, keyframes) = probe(&long_clip(work.path())).await;
+    let req = Request {
+        has_keyframes: true,
+        ..Default::default()
+    };
+    let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+    assert_eq!(d.mode, PlayMode::Remux);
+    let m = deleting_manager(&work.path().join("transcodes"), Duration::from_secs(1)).await;
+    let s = m.create(spec(&file, &streams, keyframes, d)).await.unwrap();
+    let (copied, encoded) = (s.top().clone(), s.renditions()[1].clone());
+    play(&copied, &copied.init_segment().await.unwrap(), 0..3).await;
+    assert!(!segments_on_disk(copied.dir()).is_empty());
+
+    play(&encoded, &encoded.init_segment().await.unwrap(), 3..20).await;
+    // The housekeeping runs every 5 s, for qualities idle for a second here.
+    let left = wait_for_old_segments_to_go(&copied, 19, Duration::from_secs(20)).await;
+    assert!(left.len() <= 6, "only what is near the position: {left:?}");
     m.stop_all().await;
 }

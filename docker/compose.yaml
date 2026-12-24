@@ -16,7 +16,9 @@ services:
       # TRUCKBED__LOGGING__FORMAT: json
     volumes:
       - ./config:/config       # all state: settings, database, images, plugins
-      - type: tmpfs            # transcodes are disposable; keep them off the disk
+      # Transcodes are disposable; keep them off the disk. A playback holds about 4.5 minutes of
+      # video, so 4 GB are enough for about 14 conversions to 1080p or two 40 Mbit/s remuxes.
+      - type: tmpfs
         target: /cache
         tmpfs:
           size: 4g

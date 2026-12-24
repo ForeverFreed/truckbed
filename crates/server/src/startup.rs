@@ -186,6 +186,7 @@ pub async fn start(
             segment_wait: Duration::from_secs(30),
             abr_renditions: transcoding.abr_renditions as usize,
             rendition_idle: Duration::from_secs(30),
+            keep_behind: Duration::from_secs(180),
         },
         encoder,
         fallback,

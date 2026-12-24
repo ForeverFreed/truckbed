@@ -577,7 +577,16 @@ pub async fn rendition_file(
                 .strip_suffix(".m4s")
                 .and_then(|n| n.parse().ok())
                 .ok_or_else(|| ApiError::not_found("file"))?;
-            media_file(&rendition.segment(index).await?, request).await
+            // A player that has moved on can have the segment deleted between its path being
+            // handed out and the file being opened. Asking once more makes it again.
+            let (parts, _) = request.into_parts();
+            let ask = || Request::from_parts(parts.clone(), Body::empty());
+            match media_file(&rendition.segment(index).await?, ask()).await {
+                Err(e) if e.code() == "not_found" => {
+                    media_file(&rendition.segment(index).await?, ask()).await
+                }
+                answer => answer,
+            }
         }
     }
 }
