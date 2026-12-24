@@ -358,6 +358,22 @@ fn unusable_values_are_refused_when_saved_or_imported() {
     assert_eq!(std::fs::read_dir(&good).unwrap().count(), 0);
 }
 
+/// The folders the server creates are its owner's alone; one that exists keeps its mode.
+#[cfg(unix)]
+#[test]
+fn new_folders_and_the_database_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    std::fs::create_dir(&config).unwrap();
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _server = Running::start(&config, "", &[]);
+    assert_eq!(mode(&config), 0o755);
+    assert_eq!(mode(&config.join("data")), 0o700);
+    assert_eq!(mode(&config.join("data/truckbed.db")), 0o600);
+}
+
 /// A folder that exists but can't be written, e.g. one owned by another user in a container.
 #[cfg(unix)]
 #[test]

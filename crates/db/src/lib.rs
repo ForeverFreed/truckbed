@@ -20,6 +20,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 
 pub mod accounts;
 pub mod audit;
+mod file;
 pub mod history;
 pub mod items;
 pub mod libraries;
@@ -46,6 +47,8 @@ pub enum DbError {
     Sqlx(#[from] sqlx::Error),
     #[error("migration failed: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("cannot prepare the database file: {0}")]
+    File(#[from] std::io::Error),
     #[error("corrupt row: {0}")]
     Corrupt(String),
     #[error("already exists: {0}")]
@@ -126,6 +129,8 @@ pub struct Db {
 impl Db {
     /// Opens (creating if needed) the database file and runs pending migrations.
     pub async fn open(path: &Path) -> Result<Self> {
+        let file = path.to_owned();
+        blocking(move || file::make_private(&file)).await?;
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true);
@@ -169,6 +174,14 @@ impl Db {
         }
         self.pool.close().await;
     }
+}
+
+/// Runs file work off the async threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T> {
+    let done = tokio::task::spawn_blocking(work).await;
+    Ok(done.map_err(std::io::Error::other).flatten()?)
 }
 
 /// Current time in unix milliseconds.
@@ -256,6 +269,44 @@ mod tests {
         db.close().await;
         // Reopening runs the migrator again; it must be a no-op.
         let db = Db::open(&path).await.unwrap();
+        db.close().await;
+    }
+
+    /// The database holds password hashes, sign-in secrets and tokens.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_database_is_private_to_its_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let files = ["truckbed.db", "truckbed.db-wal", "truckbed.db-shm"];
+        let modes = |dir: &Path| {
+            files.map(|name| {
+                let meta =
+                    std::fs::metadata(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                meta.permissions().mode() & 0o777
+            })
+        };
+        let chmod = |file: &Path, mode: u32| {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let db = Db::open(&path).await.unwrap();
+        assert_eq!(modes(dir.path()), [0o600; 3], "a new database");
+
+        // What a server that was killed leaves behind, as SQLite creates it by default.
+        let killed = tempfile::tempdir().unwrap();
+        for name in files {
+            std::fs::copy(dir.path().join(name), killed.path().join(name)).unwrap();
+            chmod(&killed.path().join(name), 0o644);
+        }
+        db.close().await;
+        let db = Db::open(&killed.path().join("truckbed.db")).await.unwrap();
+        assert_eq!(modes(killed.path()), [0o600; 3], "one everybody could read");
+        db.close().await;
+
+        chmod(&path, 0o640);
+        let db = Db::open(&path).await.unwrap();
+        assert_eq!(modes(dir.path()), [0o640; 3], "a group the owner let in");
         db.close().await;
     }
 

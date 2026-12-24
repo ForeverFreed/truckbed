@@ -908,11 +908,17 @@ impl Dirs {
         self.config.join("truckbed.toml")
     }
 
+    /// Creates the folders that don't exist. The config and data folders hold secrets, so on
+    /// Unix new ones are only open to their owner.
     pub fn create_all(&self) -> std::io::Result<()> {
-        for dir in [&self.config, &self.data, &self.cache] {
-            std::fs::create_dir_all(dir)?;
+        for dir in [&self.config, &self.data] {
+            let mut builder = std::fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder.create(dir)?;
         }
-        Ok(())
+        std::fs::create_dir_all(&self.cache)
     }
 }
 
