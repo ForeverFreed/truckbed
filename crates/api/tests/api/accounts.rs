@@ -616,6 +616,61 @@ async fn the_users_list_filters_inactive_accounts() {
     assert_eq!(r.json_at(StatusCode::BAD_REQUEST)["code"], "bad_request");
 }
 
+/// Second-step codes sent together, each with a sign-in of its own: exactly the limit are
+/// looked at. A refused one leaves its sign-in waiting for the retry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn simultaneous_codes_get_exactly_the_limit_and_keep_their_challenge() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let sam_id = user(&h, &admin, "sam", None).await;
+    let secret = truckbed_auth::mfa::new_totp_secret();
+    let db = &h.state.db;
+    assert!(
+        truckbed_db::accounts::begin_totp(db, sam_id, &secret)
+            .await
+            .unwrap()
+    );
+    assert!(
+        truckbed_db::accounts::enable_totp(db, sam_id, &[])
+            .await
+            .unwrap()
+    );
+    let mut challenges = Vec::new();
+    for _ in 0..12 {
+        let r = h.login("sam", "user-password").await;
+        let token = r.json_at(StatusCode::ACCEPTED)["mfaToken"].clone();
+        challenges.push(token.as_str().unwrap().to_owned());
+    }
+    let send = |token: String| {
+        h.post(
+            "/api/v1/auth/login/mfa",
+            None,
+            json!({"mfaToken": token, "code": "zzzzz-zzzzz"}),
+        )
+    };
+    let answers = futures::future::join_all(challenges.iter().cloned().map(send)).await;
+    let with = |status: StatusCode| answers.iter().filter(|r| r.status == status).count();
+    assert_eq!(
+        (
+            with(StatusCode::UNAUTHORIZED),
+            with(StatusCode::TOO_MANY_REQUESTS)
+        ),
+        (5, 7)
+    );
+    let refused = answers
+        .iter()
+        .position(|r| r.status == StatusCode::TOO_MANY_REQUESTS)
+        .unwrap();
+    // Still the throttle's answer, not 401 `mfa_expired`: the challenge is there.
+    let again = send(challenges[refused].clone()).await;
+    assert_eq!(
+        again.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        again.text()
+    );
+}
+
 async fn secret_of(h: &Harness, user_id: i64) -> Vec<u8> {
     truckbed_db::accounts::totp(&h.state.db, user_id)
         .await

@@ -37,7 +37,7 @@ pub(crate) const CEREMONY_TTL: Duration = Duration::from_secs(5 * 60);
 /// Wrong codes before a second-step challenge is dropped (sign in again).
 const MAX_CODE_FAILURES: u32 = 5;
 
-fn too_many(wait: Duration) -> ApiError {
+pub(crate) fn too_many(wait: Duration) -> ApiError {
     ApiError::too_many_requests(wait.as_secs().max(1))
 }
 
@@ -51,9 +51,9 @@ fn throttle_action(state: &AppState, action: &str, ip: Option<std::net::IpAddr>)
     state
         .accounts
         .action_limiter
-        .check(&key, None)
-        .map_err(too_many)?;
-    state.accounts.action_limiter.record_failure(&key, None);
+        .attempt(&key, None)
+        .map_err(too_many)?
+        .failed();
     Ok(())
 }
 
@@ -503,22 +503,36 @@ pub async fn mfa_login(
     State(state): State<AppState>,
     Json(req): Json<MfaLoginRequest>,
 ) -> ApiResult<Response> {
+    // The attempt is counted before the challenge is taken: past the limit the challenge
+    // stays, and the right code works once the wait is over.
+    let user_id = state
+        .accounts
+        .pending
+        .with(&req.mfa_token, |p| match p {
+            Pending::Mfa { user_id, .. } => Some(*user_id),
+            _ => None,
+        })
+        .flatten()
+        .ok_or_else(mfa_expired)?;
+    let attempt = state
+        .accounts
+        .code_limiter
+        .attempt(&format!("mfa:{user_id}"), None)
+        .map_err(too_many)?;
     let Some((
         Pending::Mfa {
-            user_id,
             device,
             client,
             failures,
+            ..
         },
         expires,
     )) = state.accounts.pending.take_with_expiry(&req.mfa_token)
     else {
+        // Another request with the same challenge took it in between.
+        attempt.withdrawn();
         return Err(mfa_expired());
     };
-    let key = format!("mfa:{user_id}");
-    if let Err(wait) = state.accounts.code_limiter.check(&key, None) {
-        return Err(too_many(wait));
-    }
     let user = users::get(&state.db, user_id)
         .await?
         .filter(|u| !u.disabled)
@@ -537,7 +551,7 @@ pub async fn mfa_login(
         }
     };
     if !valid {
-        state.accounts.code_limiter.record_failure(&key, None);
+        attempt.failed();
         if failures + 1 < MAX_CODE_FAILURES {
             state.accounts.pending.put_back(
                 req.mfa_token,
@@ -556,7 +570,7 @@ pub async fn mfa_login(
             "that code isn't right",
         ));
     }
-    state.accounts.code_limiter.record_success(&key);
+    attempt.succeeded();
     sign_in(&state, user, &device, &client, StatusCode::OK).await
 }
 
@@ -1002,10 +1016,10 @@ pub async fn quick_connect_approve(
         return Err(quick_connect_disabled());
     }
     let key = format!("qc:{}", current.user.id);
-    state
+    let attempt = state
         .accounts
         .code_limiter
-        .check(&key, None)
+        .attempt(&key, None)
         .map_err(too_many)?;
     let code = normalize_code(&req.code);
     let user_id = current.user.id;
@@ -1025,12 +1039,12 @@ pub async fn quick_connect_approve(
     );
     match device {
         Some(device_name) => {
-            state.accounts.code_limiter.record_success(&key);
+            attempt.succeeded();
             tracing::info!(user_id, device = %device_name, "quick connect approved");
             Ok(Json(ApprovedDevice { device_name }))
         }
         None => {
-            state.accounts.code_limiter.record_failure(&key, None);
+            attempt.failed();
             Err(ApiError::new(
                 StatusCode::NOT_FOUND,
                 "code_not_found",
