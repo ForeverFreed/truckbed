@@ -167,7 +167,7 @@ fn body_limit(operation: &Operation) -> (usize, &'static str) {
     }
 }
 
-/// A body, query or path the server can't read is answered with the API's error body
+/// A body, query, path or method the server can't read is answered with the API's error body
 /// on every route, and never with 422.
 #[tokio::test]
 async fn requests_no_handler_can_read_get_the_error_body() {
@@ -270,6 +270,31 @@ async fn requests_no_handler_can_read_get_the_error_body() {
             });
             report(&format!("{param}=abc"), problem);
         }
+
+        let served = &DOCUMENT["paths"][operation.path];
+        let other = [
+            Method::DELETE,
+            Method::PATCH,
+            Method::PUT,
+            Method::POST,
+            Method::GET,
+        ]
+        .into_iter()
+        .find(|m| served.get(m.as_str().to_lowercase()).is_none())
+        .unwrap_or(Method::TRACE);
+        let r = h
+            .send_body(other.clone(), &uri, auth, Body::empty(), &[])
+            .await;
+        let allow = r
+            .headers
+            .get(header::ALLOW)
+            .map_or("", |a| a.to_str().unwrap());
+        let problem =
+            wrong(&r, StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed").or_else(|| {
+                (!allow.split(',').any(|m| m == method.as_str()))
+                    .then(|| format!("Allow: {allow:?}"))
+            });
+        report(&format!("the method {other}"), problem);
     }
     let not_walked: Vec<_> = NOT_WALKED
         .iter()
@@ -331,4 +356,36 @@ async fn an_unreadable_request_is_refused_for_who_sent_it_first() {
         let problem = wrong(&r, StatusCode::FORBIDDEN, "forbidden");
         assert_eq!(problem, None, "{method} {uri}, without the permission");
     }
+}
+
+/// A path under `/api` that no route has is the JSON 404 for every method, wherever it stops
+/// matching a route; other paths are left to the web UI.
+#[tokio::test]
+async fn unknown_api_paths_are_a_json_404() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    for uri in [
+        "/api",
+        "/api/",
+        "/api/v1",
+        "/api/v1/",
+        "/api/v2/items",
+        "/api/v1/nope",
+        "/api/v1/items",
+        "/api/v1/items/1/",
+        "/api/v1/items/1/nope",
+        "/api/v1/items/1/played/nope",
+        "/api/v1/plugins/x/http",
+    ] {
+        for method in [Method::GET, Method::POST, Method::DELETE] {
+            for auth in [None, Some(admin.as_str())] {
+                let r = h.send(method.clone(), uri, auth, None, &[]).await;
+                let problem = wrong(&r, StatusCode::NOT_FOUND, "not_found");
+                assert_eq!(problem, None, "{method} {uri}");
+                assert_eq!(r.json()["message"], "endpoint not found");
+            }
+        }
+    }
+    let ui = h.get("/library/1", None).await;
+    assert_eq!((ui.status, ui.text().as_str()), (StatusCode::NOT_FOUND, ""));
 }

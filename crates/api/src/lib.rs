@@ -12,6 +12,7 @@
 
 use axum::Router;
 use axum::extract::State;
+use axum::http::{Method, StatusCode};
 use axum::routing::any;
 use truckbed_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -306,8 +307,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .nest(truckbed_core::API_PREFIX, v1)
 }
 
-/// The API router, without UI serving or middleware. Unknown `/api/...` paths get a JSON
-/// 404; everything else is left to the caller's fallback (the web UI). Also starts the watch
+/// The API router, without UI serving or middleware. `/api` and unknown paths below it get a
+/// JSON 404, and a method a path doesn't serve a JSON 405; everything else is left to the
+/// caller's fallback (the web UI). Also starts the watch
 /// for playbacks that end by themselves ([`playbacks::spawn_reaper`]) and the watch history
 /// writer ([`playbacks::spawn_history_writer`]) and the notifier, so call it inside the
 /// runtime. Failed conversions are published as `transcode_failed` from then on.
@@ -330,6 +332,9 @@ pub fn router(state: AppState) -> Router {
         }));
     let (router, _) = api_router().split_for_parts();
     router
+        .method_not_allowed_fallback(method_not_allowed)
+        .route("/api", any(api_not_found))
+        .route("/api/", any(api_not_found))
         .route("/api/{*rest}", any(api_not_found))
         .with_state(state)
 }
@@ -343,6 +348,15 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 async fn api_not_found() -> ApiError {
     ApiError::not_found("endpoint")
+}
+
+/// axum adds the `Allow` header.
+async fn method_not_allowed(method: Method) -> ApiError {
+    ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        format!("this endpoint doesn't take {method}"),
+    )
 }
 
 /// Liveness check for Docker/Kubernetes/systemd. Always `200 {"status":"ok"}` while the
