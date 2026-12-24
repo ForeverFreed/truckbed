@@ -148,28 +148,41 @@ async function loadApi() {
   const client = await import("../src/api/client");
   const seriesPlayback = await import("../src/api/seriesPlayback");
   const eventStream = await import("../src/api/eventStream");
-  return { ...client, ...seriesPlayback, ...eventStream };
+  const pluginPages = await import("../src/api/pluginPages");
+  return { ...client, ...seriesPlayback, ...eventStream, ...pluginPages };
 }
 
 test.describe("requests", () => {
   test.afterEach(() => onlineManager.setOnline(true));
 
   test("only a network failure marks the server unreachable", async () => {
-    const { call, ApiError, hasCode } = await loadApi();
+    const { api, call, ApiError, hasCode, callPluginRoute } = await loadApi();
+    /** A request through the app's client whose fetch does `fetch`. */
+    const ask = (fetch: () => Promise<Response>) => call(api.GET("/api/v1/setup", { baseUrl: "http://truckbed.invalid", fetch })).catch((e: unknown) => e);
     // A body that isn't JSON (a proxy's page with a 200): an answer came, so the app stays online.
-    const malformed = await call(Promise.reject(new SyntaxError("Unexpected token '<'"))).catch((e: unknown) => e);
-    expect(malformed).toBeInstanceOf(SyntaxError);
+    expect(await ask(() => Promise.resolve(new Response("<h1>Hello</h1>")))).toBeInstanceOf(SyntaxError);
     expect(onlineManager.isOnline()).toBe(true);
-    // A middleware's own error is passed on as it is.
-    const own = new RangeError("middleware");
-    expect(await call(Promise.reject(own)).catch((e: unknown) => e)).toBe(own);
-    expect(onlineManager.isOnline()).toBe(true);
+    // A proxy's error page while the server is away is an answer too.
+    for (const status of [502, 503, 504]) {
+      const error = await ask(() => Promise.resolve(new Response("<h1>Bad Gateway</h1>", { status })));
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status, code: "http" });
+      expect(onlineManager.isOnline()).toBe(true);
+    }
     // An abort is the caller's.
     const abort = new DOMException("aborted", "AbortError");
-    expect(await call(Promise.reject(abort)).catch((e: unknown) => e)).toBe(abort);
+    expect(await ask(() => Promise.reject(abort))).toBe(abort);
     expect(onlineManager.isOnline()).toBe(true);
-    // fetch's TypeError: no answer at all.
-    const lost = await call(Promise.reject(new TypeError("Failed to fetch"))).catch((e: unknown) => e);
+    // A TypeError from anywhere but fetch: a request that can't be made (its content type isn't a
+    // header's value), a mistake in the code around it.
+    const unsent = await callPluginRoute("probe", "/x", { method: "POST", body: "a", contentType: "a\nb" }).catch((e: unknown) => e);
+    expect(unsent).toBeInstanceOf(TypeError);
+    expect(onlineManager.isOnline()).toBe(true);
+    const mistake = new TypeError("x is undefined");
+    expect(await call(Promise.reject(mistake)).catch((e: unknown) => e)).toBe(mistake);
+    expect(onlineManager.isOnline()).toBe(true);
+    // fetch's own TypeError: no answer at all.
+    const lost = await ask(() => Promise.reject(new TypeError("Failed to fetch")));
     expect(lost).toBeInstanceOf(ApiError);
     expect(hasCode(lost, "network")).toBe(true);
     expect(onlineManager.isOnline()).toBe(false);

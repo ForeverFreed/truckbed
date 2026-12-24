@@ -29,6 +29,17 @@ export function setMfaSetupRequiredHandler(handler: () => void) {
 }
 
 api.use({
+  /**
+   * What the fetch itself failed with. Its `TypeError` means no answer came, and only that marks
+   * the server unreachable (AGENTS.md "Offline state"): the request fails with a `network`
+   * `ApiError`. An abort is passed on. A request that couldn't be made or an answer that couldn't
+   * be read doesn't come through here, and is thrown as it is.
+   */
+  onError({ error }) {
+    if (!(error instanceof TypeError)) return undefined;
+    reportUnreachable();
+    return new ApiError(0, "network", error.message);
+  },
   async onResponse({ response }) {
     reportReachable();
     if (response.status === 403) {
@@ -72,27 +83,9 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
 
-/**
- * A request's promise rejected. Only fetch's `TypeError` means no answer came (AGENTS.md
- * "Offline state"): that marks the server unreachable and throws a `network` `ApiError`.
- * Anything else got an answer, or never left the page (an abort, a body that isn't the JSON
- * it should be, a middleware's own error), and is rethrown as it is.
- */
-export function requestFailed(e: unknown): never {
-  if (!(e instanceof TypeError)) throw e;
-  reportUnreachable();
-  throw new ApiError(0, "network", e.message);
-}
-
 /** Await an openapi-fetch call and return its data, or throw an `ApiError`. */
 export async function call<T>(request: Promise<Result<T>>): Promise<T> {
-  let result: Result<T>;
-  try {
-    result = await request;
-  } catch (e) {
-    requestFailed(e);
-  }
-  const { data, error, response } = result;
+  const { data, error, response } = await request;
   if (!response.ok) {
     if (isErrorBody(error)) throw new ApiError(response.status, error.code, error.message, response);
     throw new ApiError(response.status, "http", `HTTP ${response.status}`, response);

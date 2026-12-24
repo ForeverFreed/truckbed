@@ -313,6 +313,25 @@ test("the bridge's fetch reaches only the page's own plugin's routes", async ({ 
   expect(state.calls.slice(count).map((c) => c.path)).toEqual([`${ID}:/echo`]);
 });
 
+test("a page's request the browser can't make fails for the page alone", async ({ page }) => {
+  await fake(page);
+  await page.goto(`/plugin/${ID}/main`);
+  const frame = await pageFrame(page, "Fake page");
+  /** Whether the app ever thought the server unreachable. */
+  const offline = await page.evaluateHandle(() => {
+    const seen = { times: 0 };
+    new MutationObserver(() => (seen.times += Number(document.documentElement.hasAttribute("data-offline")))).observe(document.documentElement, { attributeFilter: ["data-offline"] });
+    return seen;
+  });
+  // Not a header's value: the browser refuses it before anything is sent, so it says nothing of the server.
+  const refused = await inFrame(frame, `await truckbed.fetch("/echo", { method: "POST", body: "a", headers: { "content-type": "a\\nb" } }); return "sent";`);
+  expect(refused).toEqual({ error: expect.stringMatching(/header/i) });
+  // The answer to the next request comes after anything the first one set off.
+  expect(await inFrame(frame, `return (await truckbed.fetch("/echo")).status;`)).toBe(200);
+  await idle(page);
+  expect(await offline.evaluate((seen) => seen.times), "the app never showed its offline state").toBe(0);
+});
+
 test("the theme's tokens reach the page and follow the app's theme", async ({ page }) => {
   await fake(page);
   await page.goto(`/plugin/${ID}/main`);

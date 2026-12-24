@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, ApiError, requestFailed } from "./client";
+import { api, ApiError } from "./client";
 import { keys } from "./keys";
 
 /**
@@ -53,25 +53,19 @@ export async function callPluginRoute(pluginId: string, path: string, request: P
     bodySerializer: () => body,
     headers: { "Content-Type": contentType ?? (typeof body === "string" ? "text/plain;charset=utf-8" : "application/octet-stream") },
   };
-  let data: unknown;
-  let response: Response;
-  try {
-    const withAny = body === undefined ? init : { ...init, ...withBody };
-    // A DELETE has no body (the API's contract has none for it).
-    ({ data, response } =
-      method === "GET"
-        ? await api.GET(ROUTE, init)
-        : method === "DELETE"
-          ? await api.DELETE(ROUTE, init)
-          : method === "POST"
-            ? await api.POST(ROUTE, withAny)
-            : method === "PUT"
-              ? await api.PUT(ROUTE, withAny)
-              : await api.PATCH(ROUTE, withAny));
-  } catch (e) {
-    requestFailed(e);
-  }
-  const bytes = response.ok ? data : await (errorBody ?? Promise.resolve(undefined));
+  const withAny = body === undefined ? init : { ...init, ...withBody };
+  // A DELETE has no body (the API's contract has none for it).
+  const { data, response } =
+    method === "GET"
+      ? await api.GET(ROUTE, init)
+      : method === "DELETE"
+        ? await api.DELETE(ROUTE, init)
+        : method === "POST"
+          ? await api.POST(ROUTE, withAny)
+          : method === "PUT"
+            ? await api.PUT(ROUTE, withAny)
+            : await api.PATCH(ROUTE, withAny);
+  const bytes: unknown = response.ok ? data : await (errorBody ?? Promise.resolve(undefined));
   return {
     ok: response.ok,
     status: response.status,
