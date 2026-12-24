@@ -43,8 +43,10 @@
   font: var(--text-small);
 }
 
+/* The command wraps instead of scrolling sideways: a region that scrolls needs a tab stop. */
 .help pre {
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--surface-2);

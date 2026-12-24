@@ -22,7 +22,6 @@ const shot = (name: string, project: string) => ({ path: `/state/screens/e2e/fir
 
 // Before the path below, which leaves the Setup screen for good.
 test("the Setup screen is accessible and fits the page", async ({ page }, info) => {
-  test.fixme(info.project.name === "firstrun-xs", "axe, scrollable-region-focusable: on a phone the setup token's command scrolls sideways and the keyboard can't reach it (src/routes/Setup.tsx, the <pre>)");
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Set up TruckBed" })).toBeVisible();
   await audit(page, "Setup", shot("setup", info.project.name));

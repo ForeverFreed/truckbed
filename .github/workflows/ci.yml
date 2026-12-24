@@ -205,7 +205,10 @@ jobs:
           path: |
             dev/state/playwright-results/
             dev/state/playwright-results-alone/
+            dev/state/playwright-results-firstrun/
             dev/state/e2e-server-failed.log
+            dev/state/e2e-server-firstrun-failed.log
+            dev/state/e2e-server-firstrun-xs-failed.log
           retention-days: 5
           if-no-files-found: ignore
 

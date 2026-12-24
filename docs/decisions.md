@@ -648,7 +648,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **The Windows lint needs no setup from contributors:** the quick check runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
 - **Contributors run the quick check;** CI runs the dev image part on the pull request. The full check before a push stays the maintainer's rule.
 - **Docs-only changes get a small CI job:** spelling, and the test that every setting's help link names a heading that exists.
-- **The pixel comparison gets an explicit per-pixel threshold** *(planned)*, low enough that a wrong background, accent or text color fails, shown by a test that changes one.
+- **The pixel comparison has an explicit per-pixel threshold** (0.01), low enough that a background, accent or text color a few steps off fails, shown by tests that change one.
 
 ### Host toolchain
 
