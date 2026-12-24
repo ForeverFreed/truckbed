@@ -1038,3 +1038,94 @@ async fn an_episode_with_another_number_is_looked_up_again() {
     assert_eq!(shows.len(), 2, "the misnamed series is gone: {shows:?}");
     assert_eq!(f.missing().await, Vec::<i64>::new());
 }
+
+/// A library from when every `Part N` was a piece of a split movie: the one title of three
+/// movies stays the first one's, the others are new, and a sequel that went by the first
+/// movie's name is looked up by its own.
+#[tokio::test]
+async fn movies_that_were_taken_for_pieces_come_apart() {
+    let f = Fixture::new(LibraryKind::Movies).await;
+    let godfather = ["", " Part 2", " Part 3"].map(|part| format!("The Godfather{part}.mkv"));
+    let dune = "Dune Part 2.mkv";
+    for file in godfather.iter().map(String::as_str).chain([dune]) {
+        f.add(file);
+    }
+    f.manager.scan(f.library, false).await.unwrap();
+    let (first, sequel) = (f.item_of(&godfather[0]).await, f.item_of(dune).await);
+    let states = (f.watch(first).await, f.watch(sequel).await);
+    // As the old rule left it.
+    for file in &godfather[1..] {
+        let item = f.item_of(file).await;
+        sqlx::query("UPDATE media_files SET item_id = ? WHERE item_id = ?")
+            .bind(first)
+            .bind(item)
+            .execute(f.db.pool())
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM items WHERE id = ?")
+            .bind(item)
+            .execute(f.db.pool())
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE items SET identity = ?, title = 'Dune' WHERE id = ?")
+        .bind(format!("movie:{}", f.path("Dune").to_string_lossy()))
+        .bind(sequel)
+        .execute(f.db.pool())
+        .await
+        .unwrap();
+    for (item, id) in [(first, "238"), (sequel, "841")] {
+        let metadata = items::ItemMetadata {
+            overview: Some("Fetched.".into()),
+            ..Default::default()
+        };
+        items::set_metadata(&f.db, item, &metadata).await.unwrap();
+        items::set_external_id(&f.db, item, "tmdb", id)
+            .await
+            .unwrap();
+    }
+
+    let report = f.manager.scan(f.library, false).await.unwrap();
+    assert_eq!((report.added, report.removed), (2, 0));
+    assert_eq!(f.item_of(&godfather[0]).await, first);
+    assert_eq!(f.item_of(dune).await, sequel);
+    assert_eq!((f.watched(first).await, f.watched(sequel).await), states);
+    assert_eq!(f.listed().await.len(), 4);
+    let read = async |id| items::get(&f.db, id).await.unwrap().unwrap();
+    assert_eq!(read(first).await.overview.as_deref(), Some("Fetched."));
+    let dune = read(sequel).await;
+    assert_eq!((dune.title.as_str(), dune.overview), ("Dune Part 2", None));
+    assert_eq!(dune.metadata_refreshed_at, None);
+    assert_eq!(items::external_ids(&f.db, sequel).await.unwrap(), vec![]);
+}
+
+/// Pieces that arrive out of order are titles of their own until they are complete. The
+/// title the others join keeps its item, and nobody's watch state is deleted.
+#[tokio::test]
+async fn pieces_become_one_movie_when_they_are_complete() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    let [one, two, three] = [1, 2, 3].map(|n| format!("Epic Part {n}.mkv"));
+    f.add(&two);
+    f.add(&three);
+    f.scan().await;
+    let (second, third) = (f.item_of(&two).await, f.item_of(&three).await);
+    assert_ne!(second, third);
+    let states = (f.watch(second).await, f.watch(third).await);
+
+    f.add(&one);
+    let events = f.scan().await;
+    assert_eq!(changes(&events), (vec![], vec![]));
+    for file in [&one, &two, &three] {
+        assert_eq!(f.item_of(file).await, second, "{file}");
+    }
+    let whole = items::get(&f.db, second).await.unwrap().unwrap();
+    assert_eq!(whole.title, "Epic");
+    assert_eq!(f.missing().await, [third]);
+    assert_eq!((f.watched(second).await, f.watched(third).await), states);
+
+    f.remove(&one);
+    f.scan().await;
+    assert_eq!(f.item_of(&three).await, third);
+    assert_eq!(f.listed().await, [second, third]);
+    assert_eq!((f.watched(second).await, f.watched(third).await), states);
+}

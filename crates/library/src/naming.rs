@@ -14,6 +14,7 @@
 //! Provider ids in names (`{tmdb-1234}`, `[tmdbid-1234]`, `{imdb-tt0078748}`) are extracted
 //! so metadata matching can skip searching.
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -166,7 +167,8 @@ static QUALITY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static MULTI_SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s{2,}").unwrap());
 static PART: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)[\s._-]*[\[(]?(?:cd|dvd|disc|disk|part|pt)[\s._-]*(\d{1,2})[\])]?$").unwrap()
+    Regex::new(r"(?i)(?:^|[\s._-]+[\[(]?|[\[(])(cd|dvd|disc|disk|part|pt)[\s._-]*(\d{1,2})[\])]?$")
+        .unwrap()
 });
 
 fn extract_ids(name: &str) -> NameIds {
@@ -243,15 +245,47 @@ fn clean(s: &str) -> String {
     MULTI_SPACE.replace_all(trimmed, " ").trim().to_owned()
 }
 
-/// Multi-part suffix (`cd1`, `part 2`, `disc1`), stripped from a file stem.
-pub fn split_part(stem: &str) -> (String, Option<u32>) {
-    match PART.captures(stem) {
-        Some(cap) => {
-            let base = stem[..cap.get(0).unwrap().start()].to_owned();
-            (base, cap[1].parse().ok())
-        }
-        None => (stem.to_owned(), None),
+/// The piece of a split movie that a file stem ends with.
+struct Piece<'a> {
+    /// What comes before it.
+    base: &'a str,
+    number: u32,
+    /// `part 2`, which titles end in, too; `cd2` and `disc 2` only ever name a piece.
+    is_part: bool,
+}
+
+fn piece(stem: &str) -> Option<Piece<'_>> {
+    let cap = PART.captures(stem)?;
+    Some(Piece {
+        base: &stem[..cap.get(0)?.start()],
+        number: cap[2].parse().ok()?,
+        is_part: cap[1].to_lowercase().starts_with('p'),
+    })
+}
+
+/// The name of the movie each of a folder's videos (`stems`) belongs to: the stem, without
+/// the piece it ends with. `Part 2` names a piece only when the folder has every part from
+/// the first on, under the same name, and no video by that name alone. Otherwise it is the
+/// title's: `The Godfather Part 2` beside `The Godfather`.
+pub fn movie_names(stems: &[String]) -> Vec<String> {
+    let mut parts: HashMap<&str, BTreeSet<u32>> = HashMap::new();
+    for piece in stems.iter().filter_map(|s| piece(s)).filter(|p| p.is_part) {
+        parts.entry(piece.base).or_default().insert(piece.number);
     }
+    parts.retain(|base, numbers| {
+        numbers.len() > 1
+            && numbers.iter().copied().eq(1..=numbers.len() as u32)
+            && !stems.iter().any(|s| s == base)
+    });
+    stems
+        .iter()
+        .map(|stem| match piece(stem) {
+            Some(piece) if !piece.is_part || parts.contains_key(piece.base) => {
+                piece.base.to_owned()
+            }
+            _ => stem.clone(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -836,12 +870,10 @@ mod tests {
 
     #[test]
     fn parts_and_ignores() {
-        assert_eq!(split_part("Kill Bill cd1"), ("Kill Bill".into(), Some(1)));
-        assert_eq!(
-            split_part("Movie (2000) - Part 2"),
-            ("Movie (2000)".into(), Some(2))
-        );
-        assert_eq!(split_part("Apollo 13"), ("Apollo 13".into(), None));
+        let split = |stem| piece(stem).map(|p| (p.base, p.number));
+        assert_eq!(split("Kill Bill cd1"), Some(("Kill Bill", 1)));
+        assert_eq!(split("Movie (2000) - Part 2"), Some(("Movie (2000)", 2)));
+        assert_eq!(split("Apollo 13"), None);
         for name in [
             "Alien-sample.mkv",
             "Alien.1979.sample.mkv",

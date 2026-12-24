@@ -302,14 +302,13 @@ fn plan_movies(root: &Path, files: Vec<FoundFile>) -> Vec<PlannedMovie> {
 
     let mut movies = Vec::new();
     for (dir, files) in by_dir {
-        let bases: HashSet<String> = files
-            .iter()
-            .map(|f| naming::split_part(&file_stem(&f.path)).0.to_lowercase())
-            .collect();
+        let stems: Vec<String> = files.iter().map(|f| file_stem(&f.path)).collect();
+        let names = naming::movie_names(&stems);
+        let bases: HashSet<String> = names.iter().map(|name| name.to_lowercase()).collect();
         let folder_movie = dir != root && bases.len() == 1;
         if folder_movie {
             let folder = naming::parse_title(&file_name(&dir));
-            let from_file = naming::parse_title(&naming::split_part(&file_stem(&files[0].path)).0);
+            let from_file = naming::parse_title(&names[0]);
             let use_folder =
                 !folder.title.is_empty() && (folder.year.is_some() || from_file.year.is_none());
             let chosen = if use_folder { &folder } else { &from_file };
@@ -322,12 +321,11 @@ fn plan_movies(root: &Path, files: Vec<FoundFile>) -> Vec<PlannedMovie> {
                 files,
             });
         } else {
-            // Loose files, or a folder of unrelated movies: one movie per file (parts of
-            // the same movie still group by their shared base name).
+            // Loose files, or a folder of unrelated movies: one movie per file (the pieces
+            // of one movie still group by the name they share).
             let mut groups: BTreeMap<String, Vec<FoundFile>> = BTreeMap::new();
-            for file in files {
-                let base = naming::split_part(&file_stem(&file.path)).0;
-                groups.entry(base).or_default().push(file);
+            for (name, file) in names.into_iter().zip(files) {
+                groups.entry(name).or_default().push(file);
             }
             for (base, files) in groups {
                 let parsed = naming::parse_title(&base);
@@ -614,6 +612,23 @@ pub async fn apply(
     Ok(())
 }
 
+/// Whether a movie that went by the identity `former` was looked up under another title than
+/// `identity` gives it: both name it by its files in the same folder, and the names say
+/// different titles. A movie that was its whole folder stays the movie it is.
+fn is_another_movie(former: &str, identity: &str) -> bool {
+    let (Some(former), Some(identity)) = (
+        former.strip_prefix("movie:").map(Path::new),
+        identity.strip_prefix("movie:").map(Path::new),
+    ) else {
+        return false;
+    };
+    let title = |path: &Path| {
+        let parsed = naming::parse_title(&file_name(path));
+        (parsed.title, parsed.year)
+    };
+    former.parent() == identity.parent() && title(former) != title(identity)
+}
+
 /// One title's writes in progress, and what they will add to the scan's report, its seen
 /// paths and its events once they are committed.
 struct Title {
@@ -645,7 +660,12 @@ impl Title {
         planned: &HashSet<&str>,
         item: ScannedItem<'_>,
     ) -> Result<i64, DbError> {
-        self.batch.follow_file(&item, paths, planned).await?;
+        let followed = self.batch.follow_file(&item, paths, planned).await?;
+        if let Some((id, former)) = followed
+            && is_another_movie(&former, item.identity)
+        {
+            self.batch.forget_metadata(id).await?;
+        }
         self.upsert(item).await
     }
 
@@ -809,6 +829,93 @@ mod tests {
         // Built with the platform's separator, like the scanner (`\` on Windows).
         let rocky = Path::new("/m/Collection").join("Rocky (1976)");
         assert_eq!(movies[2].identity, format!("movie:{}", rocky.display()));
+    }
+
+    /// `Part N` is a piece of a split movie only when the pieces are complete.
+    #[test]
+    fn part_numbers_are_pieces_or_part_of_the_title() {
+        /// A folder's files, and the title, year and number of files of each movie in it.
+        type Case<'a> = (&'a [&'a str], &'a [(&'a str, Option<i32>, usize)]);
+        let titles = |files: &[&str]| -> Vec<(String, Option<i32>, usize)> {
+            let files = files.iter().map(|f| file(f)).collect();
+            plan_movies(Path::new("/m"), files)
+                .into_iter()
+                .map(|m| (m.title, m.year, m.files.len()))
+                .collect()
+        };
+        let cases: &[Case] = &[
+            (
+                &[
+                    "/m/The Godfather.mkv",
+                    "/m/The Godfather Part 2.mkv",
+                    "/m/The Godfather Part 3.mkv",
+                ],
+                &[
+                    ("The Godfather", None, 1),
+                    ("The Godfather Part 2", None, 1),
+                    ("The Godfather Part 3", None, 1),
+                ],
+            ),
+            (
+                &[
+                    "/m/Trilogy/The.Godfather.mkv",
+                    "/m/Trilogy/The.Godfather.Part.2.mkv",
+                ],
+                &[
+                    ("The Godfather", None, 1),
+                    ("The Godfather Part 2", None, 1),
+                ],
+            ),
+            (
+                &["/m/Saw.mkv", "/m/Saw Part 1.mkv", "/m/Saw Part 2.mkv"],
+                &[
+                    ("Saw", None, 1),
+                    ("Saw Part 1", None, 1),
+                    ("Saw Part 2", None, 1),
+                ],
+            ),
+            (&["/m/Dune Part 2.mkv"], &[("Dune Part 2", None, 1)]),
+            (&["/m/Dune Part 1.mkv"], &[("Dune Part 1", None, 1)]),
+            (
+                &["/m/Harry Potter and the Deathly Hallows Part 2 (2011).mkv"],
+                &[("Harry Potter and the Deathly Hallows Part 2", Some(2011), 1)],
+            ),
+            (&["/m/Rampart 2.mkv"], &[("Rampart 2", None, 1)]),
+            (&["/m/ABCD 1.mkv"], &[("ABCD 1", None, 1)]),
+            (
+                &["/m/Movie (2000) - part1.mkv", "/m/Movie (2000) - part2.mkv"],
+                &[("Movie", Some(2000), 2)],
+            ),
+            (
+                &["/m/Movie (2000)/part1.mkv", "/m/Movie (2000)/part2.mkv"],
+                &[("Movie", Some(2000), 2)],
+            ),
+            (
+                &[
+                    "/m/movie_[pt1].mkv",
+                    "/m/movie_[pt2].mkv",
+                    "/m/movie_[pt3].mkv",
+                ],
+                &[("movie", None, 3)],
+            ),
+            (
+                &["/m/Movie (2000) - part1.mkv"],
+                &[("Movie", Some(2000), 1)],
+            ),
+            // Discs are always pieces.
+            (&["/m/Kill Bill cd1.mkv"], &[("Kill Bill", None, 1)]),
+            (
+                &["/m/Kill Bill (2003)/CD1.mkv", "/m/Kill Bill (2003)/CD2.mkv"],
+                &[("Kill Bill", Some(2003), 2)],
+            ),
+        ];
+        for (files, wanted) in cases {
+            let wanted: Vec<_> = wanted
+                .iter()
+                .map(|(title, year, n)| ((*title).to_owned(), *year, *n))
+                .collect();
+            assert_eq!(titles(files), wanted, "{files:?}");
+        }
     }
 
     #[test]

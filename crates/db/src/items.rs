@@ -2178,12 +2178,14 @@ impl ScanBatch {
     /// An item whose identity is among `planned`, the identities the scan is writing, stays
     /// what it is. That includes one that took a new identity earlier in the scan: of two
     /// titles whose files belong to one item, the first written gets it.
+    ///
+    /// Returns the item that took the identity, with the one it had before.
     pub async fn follow_file(
         &mut self,
         item: &ScannedItem<'_>,
         paths: &[String],
         planned: &HashSet<&str>,
-    ) -> Result<()> {
+    ) -> Result<Option<(i64, String)>> {
         let holder: Option<i64> =
             sqlx::query_scalar("SELECT id FROM items WHERE library_id = ? AND identity = ?")
                 .bind(item.library_id)
@@ -2205,21 +2207,21 @@ impl ScanBatch {
                 continue;
             };
             if Some(id) == holder {
-                return Ok(());
+                return Ok(None);
             }
             if follower.is_none() && !planned.contains(held.as_str()) {
-                follower = Some(id);
+                follower = Some((id, held));
             }
         }
-        let Some(follower) = follower else {
-            return Ok(());
+        let Some((id, former)) = follower else {
+            return Ok(None);
         };
         // The holder first: an identity belongs to one item of a library at a time. What it
         // gets instead is no title's, so a file of its own can take it along again.
         for (identity, id) in holder
             .map(|id| (format!("displaced:{id}"), id))
             .into_iter()
-            .chain([(item.identity.to_owned(), follower)])
+            .chain([(item.identity.to_owned(), id)])
         {
             sqlx::query("UPDATE items SET identity = ? WHERE id = ?")
                 .bind(identity)
@@ -2227,7 +2229,13 @@ impl ScanBatch {
                 .execute(&mut *self.tx)
                 .await?;
         }
-        Ok(())
+        Ok(Some((id, former)))
+    }
+
+    /// Drops what was fetched for an item that turned out to be another title, so that the
+    /// scan's title counts and the next refresh looks it up afresh.
+    pub async fn forget_metadata(&mut self, id: i64) -> Result<()> {
+        forget_metadata_on(&mut self.tx, id).await
     }
 
     /// [`set_external_id`] in the batch.
