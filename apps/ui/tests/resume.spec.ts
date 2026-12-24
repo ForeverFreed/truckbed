@@ -155,7 +155,7 @@ test("a page that closes sends its last position without waiting for the report 
     const reports = ((window as unknown as Held).__reports = { hold: false, held: 0 });
     const real = window.fetch;
     window.fetch = (input, init) => {
-      if (!reports.hold || !(input instanceof Request) || !input.url.endsWith("/progress")) return real(input, init);
+      if (!reports.hold || typeof input === "string" || !("signal" in input) || !input.url.endsWith("/progress")) return real(input, init);
       reports.hold = false;
       reports.held++;
       return new Promise<Response>((_, reject) => input.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
