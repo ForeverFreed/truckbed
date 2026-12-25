@@ -535,7 +535,7 @@ async fn images_are_resized_and_cached() {
             .unwrap()[0]
             .id;
     // NoMetadata is used here, so register the local poster directly.
-    truckbed_db::items::set_image(
+    truckbed_db::images::set_image(
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,
@@ -553,7 +553,7 @@ async fn images_are_resized_and_cached() {
         summary["images"][0].get("color").is_none(),
         "no color until computed"
     );
-    truckbed_db::items::set_image_color(
+    truckbed_db::images::set_image_color(
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,
@@ -566,7 +566,7 @@ async fn images_are_resized_and_cached() {
         .await
         .json_ok();
     assert_eq!(summary["images"][0]["color"], "#6d28d9");
-    truckbed_db::items::set_image_color(
+    truckbed_db::images::set_image_color(
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,

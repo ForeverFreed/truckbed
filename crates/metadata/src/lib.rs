@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind};
+use truckbed_db::images;
 use truckbed_db::items::{self, Item, ItemMetadata};
 use truckbed_db::{Db, DbError};
 use truckbed_events::EventBus;
@@ -678,7 +679,7 @@ impl MetadataService {
             if !self.options.download_images {
                 continue;
             }
-            let have: Vec<ImageKind> = items::images(&self.db, item.id)
+            let have: Vec<ImageKind> = images::images(&self.db, item.id)
                 .await?
                 .into_iter()
                 .map(|i| i.kind)
@@ -723,7 +724,7 @@ impl MetadataService {
     ) -> Result<(), MetadataError> {
         let mut have = Vec::new();
         for (kind, path) in local {
-            items::set_image(&self.db, item_id, kind, &path.to_string_lossy(), "local").await?;
+            images::set_image(&self.db, item_id, kind, &path.to_string_lossy(), "local").await?;
             have.push(kind);
         }
         if !self.options.download_images {
@@ -772,7 +773,7 @@ impl MetadataService {
         let tmp = dir.join(format!(".{}.tmp", kind.as_str()));
         tokio::fs::write(&tmp, bytes).await?;
         tokio::fs::rename(&tmp, &path).await?;
-        items::set_image(&self.db, item_id, kind, &path.to_string_lossy(), source).await?;
+        images::set_image(&self.db, item_id, kind, &path.to_string_lossy(), source).await?;
         Ok(())
     }
 }
@@ -782,7 +783,7 @@ impl MetadataService {
 pub async fn fill_image_colors(db: &Db) -> Result<u64, MetadataError> {
     let mut done = 0;
     loop {
-        let batch = items::images_without_color(db, 64).await?;
+        let batch = images::images_without_color(db, 64).await?;
         if batch.is_empty() {
             return Ok(done);
         }
@@ -793,7 +794,7 @@ pub async fn fill_image_colors(db: &Db) -> Result<u64, MetadataError> {
                     .ok()
                     .flatten();
             // "" marks an unreadable image so it isn't retried every pass.
-            items::set_image_color(db, item_id, kind, color.as_deref().unwrap_or("")).await?;
+            images::set_image_color(db, item_id, kind, color.as_deref().unwrap_or("")).await?;
             done += 1;
         }
     }

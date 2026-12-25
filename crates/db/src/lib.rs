@@ -22,6 +22,7 @@ pub mod accounts;
 pub mod audit;
 mod file;
 pub mod history;
+pub mod images;
 pub mod items;
 pub mod libraries;
 pub mod meta;
@@ -299,7 +300,8 @@ fn to_json_list(values: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use truckbed_core::model::{BuiltinRole, LibraryAccess, LibraryKind};
+    use crate::items::ScannedItem;
+    use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind};
 
     pub async fn db() -> Db {
         Db::in_memory().await.unwrap()
@@ -336,6 +338,25 @@ pub(crate) mod test_support {
         libraries::create(db, "Lib", kind, &["/media".into()])
             .await
             .unwrap()
+    }
+
+    pub fn scanned<'a>(
+        lib: i64,
+        kind: ItemKind,
+        identity: &'a str,
+        title: &'a str,
+    ) -> ScannedItem<'a> {
+        ScannedItem {
+            library_id: lib,
+            parent_id: None,
+            kind,
+            identity,
+            title,
+            year: None,
+            index_number: None,
+            index_number_end: None,
+            path: None,
+        }
     }
 }
 

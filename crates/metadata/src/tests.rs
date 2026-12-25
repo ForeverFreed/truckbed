@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use truckbed_core::model::{ImageKind, ItemKind, LibraryKind};
-use truckbed_db::{Db, items, libraries};
+use truckbed_db::{Db, images, items, libraries};
 use truckbed_events::EventBus;
 use truckbed_library::{LibraryManager, ScanOptions};
 use wiremock::matchers::{method, path, query_param};
@@ -185,14 +185,14 @@ async fn movies_from_tmdb_and_local_nfo() {
     let ids = items::external_ids(&f.db, heat.id).await.unwrap();
     assert!(ids.contains(&("tmdb".into(), "949".into())));
     assert!(ids.contains(&("imdb".into(), "tt0113277".into())));
-    let poster = items::image(&f.db, heat.id, ImageKind::Poster)
+    let poster = images::image(&f.db, heat.id, ImageKind::Poster)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(poster.source, "tmdb");
     assert_eq!(std::fs::read(&poster.path).unwrap(), b"poster-bytes");
     assert!(
-        items::image(&f.db, heat.id, ImageKind::Backdrop)
+        images::image(&f.db, heat.id, ImageKind::Backdrop)
             .await
             .unwrap()
             .is_none(),
@@ -219,7 +219,7 @@ async fn movies_from_tmdb_and_local_nfo() {
     let alien = items::get(&f.db, alien.id).await.unwrap().unwrap();
     assert_eq!(alien.overview.as_deref(), Some("Local plot."));
     assert_eq!(alien.genres, vec!["Horror"]);
-    let poster = items::image(&f.db, alien.id, ImageKind::Poster)
+    let poster = images::image(&f.db, alien.id, ImageKind::Poster)
         .await
         .unwrap()
         .unwrap();
@@ -466,7 +466,7 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
     image::RgbImage::from_pixel(8, 8, image::Rgb([16, 32, 48]))
         .save(&png)
         .unwrap();
-    items::set_image(
+    images::set_image(
         &db,
         good,
         ImageKind::Poster,
@@ -475,7 +475,7 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
     )
     .await
     .unwrap();
-    items::set_image(
+    images::set_image(
         &db,
         good,
         ImageKind::Backdrop,
@@ -487,7 +487,7 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
 
     assert_eq!(fill_image_colors(&db).await.unwrap(), 2);
     assert_eq!(
-        items::image(&db, good, ImageKind::Poster)
+        images::image(&db, good, ImageKind::Poster)
             .await
             .unwrap()
             .unwrap()
@@ -496,7 +496,7 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
         Some("#102030")
     );
     assert_eq!(
-        items::image(&db, good, ImageKind::Backdrop)
+        images::image(&db, good, ImageKind::Backdrop)
             .await
             .unwrap()
             .unwrap()
@@ -599,7 +599,7 @@ async fn plugins_fill_the_gaps() {
     assert_eq!(item.genres, vec!["Probe"]);
     let ids = items::external_ids(&db, id).await.unwrap();
     assert_eq!(ids, vec![("probe".to_owned(), "known".to_owned())]);
-    let poster = items::image(&db, id, ImageKind::Poster)
+    let poster = images::image(&db, id, ImageKind::Poster)
         .await
         .unwrap()
         .unwrap();

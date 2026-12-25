@@ -4,7 +4,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use truckbed_core::model::{ImageKind, LibraryKind, PlayMode};
-use truckbed_db::{history, items, libraries, sqlx, user_data};
+use truckbed_db::{history, images, items, libraries, sqlx, user_data};
 
 use crate::common::{Harness, direct, movie, series};
 
@@ -95,7 +95,7 @@ async fn a_missing_title_is_on_no_route() {
         items::set_external_id(db, id, "tmdb", &id.to_string())
             .await
             .unwrap();
-        items::set_image(db, id, ImageKind::Poster, poster.to_str().unwrap(), "local")
+        images::set_image(db, id, ImageKind::Poster, poster.to_str().unwrap(), "local")
             .await
             .unwrap();
     }

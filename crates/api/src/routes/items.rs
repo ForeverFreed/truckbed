@@ -10,6 +10,7 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind, PlayMode};
+use truckbed_db::images;
 use truckbed_db::items::{self, GenreSection, ListQuery, SortBy};
 use truckbed_db::user_data;
 
@@ -566,7 +567,7 @@ pub async fn image(
     request: Request<Body>,
 ) -> ApiResult<Response> {
     visible_item(&state, &current, id).await?;
-    let image = items::image(&state.db, id, kind)
+    let image = images::image(&state.db, id, kind)
         .await?
         .ok_or_else(|| ApiError::not_found("image"))?;
     let source = PathBuf::from(&image.path);
