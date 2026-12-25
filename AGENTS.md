@@ -12,7 +12,8 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
 - **`dev/truckbed check quick` must pass before every commit that changes code, scripts, tests or build files.** It runs on the host, without Docker: spelling, fmt, clippy (Linux, and the Windows target where its tools are installed), licenses, plugins, tests, codegen drift, UI typecheck/lint (with knip)/build. A commit that only touches prose docs (`*.md`) doesn't need it.
 - **A UI change also runs the specs it touches** before the commit: `dev/truckbed ui-e2e tests/<spec>.ts`.
-- **`dev/truckbed check` (the full check) must pass before every push.** It is the quick check on the host, then `check image` in the dev image (the Windows-target clippy, real-tool tests, license notices, browser tests): what CI runs on Linux x86_64 ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
+- **`dev/truckbed check push` must pass before every push,** and is run only then. It is the full check with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs): what CI runs on Linux x86_64 ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
+- **`dev/truckbed check` (the full check) is for work between pushes,** such as a merged branch: the quick check on the host, then `check image` in the dev image (the Windows-target clippy, real-tool tests, license notices, browser tests), on every CPU. It is faster than the push check and doesn't replace it.
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
@@ -88,7 +89,7 @@ Comments are documentation, and the repo is public.
 - **One API test binary.** The API's integration tests are modules of `crates/api/tests/api/main.rs`: a new file goes in that folder and gets a `mod` line there. A file directly under `tests/` becomes a test binary of its own and links the whole server again.
 - **Shared e2e server.** Every spec runs against one server, in parallel, except `*.firstrun.spec.ts`, which get a server of their own that isn't set up. A test that changes what other tests' pages show (a server setting, an installed plugin, a paused worker, a theme offered to everyone) goes in a `*.alone.spec.ts` file and restores the server in a `finally`; otherwise fake the answer with `page.route`.
 - **Spec routing.** A spec for one tier, or pure logic with no page, is listed in `apps/ui/playwright.config.ts` (`ONLY`, `LOGIC`), not skipped at runtime.
-- **Iterate narrow, finish wide.** While fixing a failing spec, rerun that spec (`dev/truckbed ui-e2e tests/<spec>.ts`), not the whole check. Run the full check once, on the final tree.
+- **Iterate narrow, finish wide.** While fixing a failing spec, rerun that spec (`dev/truckbed ui-e2e tests/<spec>.ts`), not the whole check. Run the full check once, on the final tree, and the push check (`dev/truckbed check push`) once before the push.
 - **Pixel baselines** are updated with a narrowed run (`dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots`), for every tier, and the PNGs are looked at before they are committed.
 - **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest. Dependabot (`.github/dependabot.yml`) updates them.
 - **Toolchain pins move together.** The Rust version in `rust-toolchain.toml` and the Node major in `.node-version` match the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile`; the quick check fails when they differ.

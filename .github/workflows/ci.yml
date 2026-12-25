@@ -13,9 +13,9 @@ name: CI
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
 #   for version tags (v*) and on demand, and only when every job above has passed.
-# `dev/truckbed check` runs the same Linux checks locally before every push (the quick check on
-# the host, then the dev image part), and lints the Windows build, which the Windows job here
-# builds and tests. The Rust and Node versions come from rust-toolchain.toml and .node-version.
+# `dev/truckbed check push` runs the same Linux checks locally before every push (the quick check
+# on the host, then the dev image part, with the browser tests in a runner's shape), and lints the
+# Windows build, which the Windows job here builds and tests. The Rust and Node versions come from rust-toolchain.toml and .node-version.
 # Actions are pinned by commit, with the version in a comment.
 on:
   # No path filters: they skip the whole workflow. The `changes` job picks the jobs instead.

@@ -19,17 +19,21 @@
 # After a failure the servers' logs are in /state/e2e-server-failed.log and
 # /state/e2e-server-<firstrun project>-failed.log.
 #
-# With no arguments this is a full run, shaped like a hosted CI runner (4 cores) wherever it
-# runs, so ordering and load match CI: Playwright uses 4 workers and a 15 s expect timeout
-# (E2E_FULL_RUN=1, read by apps/ui/playwright.config.ts), and on a machine with more than 4 CPUs
-# the servers (with their ffmpeg children) and Playwright run on CPUs 0-3 only.
+# With no arguments this is a full run (E2E_FULL_RUN=1, read by apps/ui/playwright.config.ts):
+# every test, with a 15 s expect timeout. It has one of two shapes:
+#   - the development machine's: 8 Playwright workers, every CPU. The default.
+#   - a hosted CI runner's (4 cores), so ordering and load match CI: 4 workers, and on a machine
+#     with more than 4 CPUs the servers (with their ffmpeg children) and Playwright run on CPUs
+#     0-3 only. Taken in CI (`CI` is set) and when E2E_RUNNER_SHAPE=1, which
+#     `dev/truckbed check push` sets: the check before a push.
 #
 # Arguments go to Playwright and narrow the run to what a change touches:
 #   dev/truckbed ui-e2e tests/player.spec.ts
 #   dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots    (then review the PNGs)
 # E2E_PW_ARGS does the same, for callers inside the container. A narrowed run skips the
-# Chromium 85 smoke and keeps the development machine's shape: 8 workers, a 5 s expect timeout,
-# every CPU. The arguments narrow every phase; a phase may match nothing, but a run that
+# Chromium 85 smoke and has a 5 s expect timeout. It takes the runner's shape too when asked
+# (to see one spec as CI runs it: dev/truckbed sh -c 'E2E_RUNNER_SHAPE=1 dev/scripts/ui-e2e.sh
+# tests/<spec>.ts'). The arguments narrow every phase; a phase may match nothing, but a run that
 # matches no test at all fails (a mistyped path doesn't pass). With --project, the run is one
 # Playwright invocation with the projects given.
 set -euo pipefail
@@ -43,11 +47,15 @@ export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urand
 
 if [ "$#" -eq 0 ] && [ -z "${E2E_PW_ARGS:-}" ]; then
     export E2E_FULL_RUN=1
-    CONFINE=()
-    if [ "$(nproc)" -gt 4 ]; then CONFINE=(taskset -c 0-3); fi
 else
     export E2E_FULL_RUN=0
-    CONFINE=()
+fi
+CONFINE=()
+if [ -n "${CI:-}" ] || [ "${E2E_RUNNER_SHAPE:-}" = 1 ]; then
+    export E2E_RUNNER_SHAPE=1
+    if [ "$(nproc)" -gt 4 ]; then CONFINE=(taskset -c 0-3); fi
+else
+    export E2E_RUNNER_SHAPE=0
 fi
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
@@ -151,10 +159,12 @@ else
     echo "skipped: no Chromium 85 build for $(uname -m)"
 fi
 if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
-    if [ "$E2E_FULL_RUN" = 1 ]; then
-        echo "==> Playwright (axe + screenshots), runner-shaped: 4 workers${CONFINE[*]:+, on CPUs 0-3}"
+    run=narrowed
+    [ "$E2E_FULL_RUN" != 1 ] || run="full run"
+    if [ "$E2E_RUNNER_SHAPE" = 1 ]; then
+        echo "==> Playwright (axe + screenshots), $run, runner-shaped: 4 workers${CONFINE[*]:+, on CPUs 0-3}"
     else
-        echo "==> Playwright (axe + screenshots), narrowed"
+        echo "==> Playwright (axe + screenshots), $run, on every CPU: 8 workers"
     fi
     # Playwright's own Chromium, cached in the container's HOME (/state/home).
     pnpm --filter @truckbed/ui exec playwright install chromium >/dev/null

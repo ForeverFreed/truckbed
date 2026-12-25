@@ -11,7 +11,10 @@
 #                                       itself
 #   dev/truckbed check docs          -> on the host: the two checks that read the docs (spelling, the
 #                                       settings' help links), as CI runs them for a docs-only change
-#   dev/truckbed check               -> everything CI runs: the quick check on the host, then the image part
+#   dev/truckbed check               -> the full check: the quick check on the host, then the image part,
+#                                       on every CPU. For work between pushes
+#   dev/truckbed check push          -> the full check as CI runs it: the browser tests take a hosted
+#                                       runner's shape (4 workers, on 4 CPUs). Before a push
 #   dev/truckbed ui-e2e [args]       -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built);
 #                                       Playwright arguments narrow it, e.g. tests/player.spec.ts
 #   dev/truckbed codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
@@ -107,12 +110,19 @@ case "${1:-}" in
         shift
         case "${1:-}" in
             image) run "$IMAGE" dev/scripts/check.sh image ;;
-            "")
+            "" | push)
+                # Before a push the browser tests take a hosted CI runner's shape (dev/scripts/ui-e2e.sh).
+                shape=()
+                passed="all checks passed, on every CPU (before a push: dev/truckbed check push)"
+                if [[ "${1:-}" == push ]]; then
+                    shape=(-e E2E_RUNNER_SHAPE=1)
+                    passed="all checks passed, with the browser tests in a CI runner's shape"
+                fi
                 "$DEV_DIR/scripts/check.sh" quick
-                docker run "${common[@]}" "$IMAGE" dev/scripts/check.sh image
-                printf '\n\033[1;35m==> %s\033[0m\n' "all checks passed"
+                docker run "${common[@]}" "${shape[@]}" "$IMAGE" dev/scripts/check.sh image
+                printf '\n\033[1;35m==> %s\033[0m\n' "$passed"
                 ;;
-            *) echo "usage: dev/truckbed check [quick|image|docs]" >&2; exit 2 ;;
+            *) echo "usage: dev/truckbed check [quick|image|docs|push]" >&2; exit 2 ;;
         esac
         ;;
     codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
@@ -137,6 +147,6 @@ case "${1:-}" in
             -e TRUCKBED_API_PROXY="${TRUCKBED_API_PROXY:-http://host.docker.internal:8420}" \
             "$IMAGE" pnpm --filter @truckbed/ui dev --host 0.0.0.0 "$@"
         ;;
-    "") echo "usage: dev/truckbed <image|check [quick|image|docs]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
+    "") echo "usage: dev/truckbed <image|check [quick|image|docs|push]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
     *) run "$IMAGE" "$@" ;;
 esac

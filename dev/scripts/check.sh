@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything CI checks, in one place, so `dev/truckbed check` locally == CI. Two parts:
+# Everything CI checks, in one place, so `dev/truckbed check push` locally == CI. Two parts:
 #   check.sh quick    the host part: what needs only the pinned toolchain (rust-toolchain.toml,
 #                     .node-version, packageManager). For each commit. Runs on the host
 #                     (dev/truckbed check quick) and in the dev container alike. It lints the
@@ -13,8 +13,9 @@
 #                     and the settings' help links naming headings that exist. CI runs it for a
 #                     change that touches only docs (dev/truckbed check docs).
 #   check.sh          both parts, one after the other, in the dev container.
-# The full check, what must pass before a push, is `dev/truckbed check`: the quick check on the
-# host, then the image part in the dev container.
+# The full check is `dev/truckbed check`: the quick check on the host, then the image part in the
+# dev container, on every CPU. What must pass before a push is `dev/truckbed check push`: the same,
+# with the browser tests in a hosted CI runner's shape (dev/scripts/ui-e2e.sh).
 # A part that passes ends by deleting build output no build has used for a week
 # (dev/scripts/prune-target.sh), so the build folder doesn't keep every old version of every crate.
 set -euo pipefail
@@ -199,7 +200,7 @@ case "$mode" in
         prune
         [ -z "$windows_skip" ] || skipped "the Windows lint (clippy for x86_64-pc-windows-gnu): $windows_skip"
         skipped "tests that need real tools, third-party license notices, UI end-to-end (the dev image part: dev/truckbed check image, or the specs your change touches: dev/truckbed ui-e2e tests/<spec>.ts)"
-        step "quick check passed (the full check runs before a push and in CI)"
+        step "quick check passed (dev/truckbed check push runs before a push, and CI runs the same)"
         ;;
     image)
         image_part

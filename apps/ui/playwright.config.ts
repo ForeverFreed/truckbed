@@ -5,11 +5,11 @@ import { defineConfig } from "@playwright/test";
 // specs routed below to one tier or to the `logic` project.
 // Chromium 85 has its own smoke test (tests/chromium85.cjs): Playwright can't drive it.
 //
-// The run's shape comes from the script, not from where it runs. A full run (ui-e2e.sh with
-// no arguments, locally or in CI) sets E2E_FULL_RUN=1 and is shaped like a hosted CI runner:
-// 4 workers, a 15 s expect timeout, and the script confines the server and Playwright to 4 CPUs.
-// A narrowed run (arguments or E2E_PW_ARGS) uses 8 workers and the 5 s default, for quick
-// iteration on a development machine.
+// The run's size and shape come from the script. A full run (ui-e2e.sh with no arguments) sets
+// E2E_FULL_RUN=1 and gets a 15 s expect timeout; a narrowed one (arguments or E2E_PW_ARGS) the
+// 5 s default, for quick iteration. The shape is the development machine's, 8 workers on every
+// CPU, unless the script sets E2E_RUNNER_SHAPE=1 (in CI, and for `dev/truckbed check push`):
+// then it is a hosted CI runner's, 4 workers, with the server and Playwright confined to 4 CPUs.
 //
 // Three phases (E2E_PHASE, set by the script). Two share one server: `tiers` runs the tier
 // projects and `logic` in parallel, then `alone` runs the `*.alone.spec.ts` files one test at a
@@ -22,6 +22,7 @@ import { defineConfig } from "@playwright/test";
 const TV_USER_AGENT =
   "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager";
 const FULL_RUN = process.env.E2E_FULL_RUN === "1";
+const RUNNER_SHAPE = process.env.E2E_RUNNER_SHAPE === "1";
 /** Each phase keeps its own results and report: a later one would otherwise clear an earlier one's. */
 const PHASE = process.env.E2E_PHASE ?? "all";
 const LG = { viewport: { width: 1440, height: 900 } };
@@ -56,9 +57,10 @@ export default defineConfig({
   // test, so it can't go unnoticed: commit the PNG. Update on purpose with --update-snapshots
   // and review the PNGs.
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}-{projectName}{ext}",
-  // A runner-shaped run waits longer: a busy 4-CPU machine is slower to first paint or segment.
+  // A full run and a runner-shaped one wait longer: a machine that runs every test at once, or
+  // has 4 CPUs for them, is slower to first paint or segment.
   expect: {
-    timeout: FULL_RUN ? 15_000 : 5_000,
+    timeout: FULL_RUN || RUNNER_SHAPE ? 15_000 : 5_000,
     // `threshold`: how far a pixel's color may be off before it counts as different. Playwright's
     // 0.2 takes #404040 for this dark theme's background; at 0.01 three steps of 255 count. The
     // dev image repeats these screens pixel for pixel, so nothing needs more room (tests/pixels.spec.ts
@@ -68,8 +70,8 @@ export default defineConfig({
   fullyParallel: true,
   // A stray `test.only` would quietly narrow a full run to one test.
   forbidOnly: FULL_RUN,
-  // Hosted CI runners have four cores; a full run matches them, a narrowed one uses more.
-  workers: FULL_RUN ? 4 : 8,
+  // Hosted CI runners have four cores; a runner-shaped run matches them.
+  workers: RUNNER_SHAPE ? 4 : 8,
   // The JSON report records every test's outcome per project (ran, skipped, failed), so two
   // runs can be compared, and the script counts the tests a narrowed run matched.
   reporter: [["list"], ["json", { outputFile: `/state/playwright-report-${PHASE}.json` }]],

@@ -656,11 +656,12 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 ### Quick check per commit, full check per push
 
-- **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the license notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full `dev/truckbed check` (the quick check, then `check image` in the dev image) runs before a push, and CI runs the same two parts.
+- **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the license notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full check (the quick check, then `check image` in the dev image) runs before a push as `dev/truckbed check push`, and CI runs the same two parts.
 - **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
 - **Consequences:** a regression only the browser tests or the real-tool tests see can sit in local commits until the push. Find it then and fix it in a new commit.
 - **The Windows lint needs no setup from contributors:** the quick check runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
-- **Contributors run the quick check;** CI runs the dev image part on the pull request. The full check before a push stays the maintainer's rule.
+- **The full check has two shapes.** `dev/truckbed check` uses every CPU for the browser tests (8 workers), for checking merged work between pushes. `dev/truckbed check push` gives them a hosted CI runner's shape (4 workers, held to 4 CPUs), so load and order match CI; it takes about twice as long and runs once, right before a push. A pass on every CPU doesn't stand in for it: tests that only fail under a runner's load have reached CI that way.
+- **Contributors run the quick check;** CI runs the dev image part on the pull request. The push check stays the maintainer's rule.
 - **Docs-only changes get a small CI job:** spelling, and the test that every setting's help link names a heading that exists.
 - **The pixel comparison has an explicit per-pixel threshold** (0.01), low enough that a background, accent or text color a few steps off fails, shown by tests that change one.
 

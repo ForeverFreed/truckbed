@@ -149,7 +149,8 @@ dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy 
 dev/truckbed check docs  # on the host: the two checks that read the docs, which CI runs for a docs-only change
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
 dev/truckbed check image # in the image: Windows clippy, real ffmpeg tests, license notices, browser tests
-dev/truckbed check       # the full check: the quick check, then the image part
+dev/truckbed check       # the full check: the quick check, then the image part, on every CPU
+dev/truckbed check push  # the full check as CI runs it (browser tests on 4 CPUs). Before a push
 dev/truckbed ui-e2e      # the browser tests alone; Playwright arguments narrow them (tests/player.spec.ts)
 dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client
 dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party license notices; run it before the server has a UI to serve
