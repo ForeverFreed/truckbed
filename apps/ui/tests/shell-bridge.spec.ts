@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openPlayer, signInAs } from "./fixtures";
+import { openPlayer, showControls, signInAs } from "./fixtures";
 
 /**
  * The optional members of shell bridge v1 (docs/decisions.md, "Player and Platform interfaces";
@@ -446,6 +446,7 @@ test("an engine that draws PGS and ASS gets the originals; nothing is burned in"
   expect(subs.some((s) => s.format === "ass" && /\.ass$/.test(s.url))).toBe(true);
 
   // Picking the image track shows it through the engine: no restart, no burn-in.
+  await showControls(page);
   await page.getByRole("button", { name: "Subtitles" }).click();
   await page.getByRole("menuitemradio", { name: pgs!.label, exact: true }).click();
   await expect.poll(async () => last((await shellLog(page)).subtitles)).toBe(pgs!.key);
@@ -462,6 +463,7 @@ test("an engine without subtitle timing: no timing controls for its subtitles, b
   const bodies = recordPlayback(page);
   await page.addInitScript(installShell, { noOffset: true } satisfies Options);
   await openShellPlayer(page, id);
+  await showControls(page);
   await page.getByRole("button", { name: "Subtitles" }).click();
   const text = page.getByRole("menuitemradio").filter({ hasNotText: /^Off$|image|original styling/ }).first();
   await text.click();

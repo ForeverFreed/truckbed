@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
-import { openPlayer, signIn, signInAs } from "./fixtures";
+import { openPlayer, showControls, signIn, signInAs } from "./fixtures";
 import { drawn, expectContrast, MARK, paint, themed, token, type Rgb } from "./look";
 import { opened, settled } from "./wait";
 
@@ -134,6 +134,7 @@ test("forced colors: the player's sliders and the marks of what is on", async ({
   await installDirectShell(page);
   await openPlayer(page, movie, { orResume: true });
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await page.keyboard.press("5");
   await expect(page.getByText("0:30 / 1:00")).toBeVisible();

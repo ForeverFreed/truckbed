@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
-import { openPlayer, signIn, signInAs } from "./fixtures";
+import { openPlayer, showControls, signIn, signInAs } from "./fixtures";
 import { contrast, drawn, type Rgb } from "./look";
 
 /**
@@ -99,6 +99,7 @@ test("text and marks over a white picture can be read", async ({ page }, info) =
   // An episode with one after it: the controls have the time and Next episode.
   await openPlayer(page, episode, { orResume: true });
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(page.getByRole("button", { name: "Next episode" })).toBeVisible();
   const details = page.getByRole("button", { name: "Playback information" });

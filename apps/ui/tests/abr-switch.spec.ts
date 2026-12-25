@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { setUp } from "./fixtures";
+import { setUp, showControls } from "./fixtures";
 
 /**
  * ABR on top of a remux (docs/architecture.md, "Streaming and adaptive bitrate"): the sample MKV is
@@ -36,6 +36,7 @@ test("picking a re-encoded quality under a remux shows it at once, mid-GOP", asy
   // Down to the lowest rendition, early in the first segment (one source GOP, 0–10.4 s).
   const at = (await video()).time;
   expect(at).toBeLessThan(5);
+  await showControls(page);
   await page.getByRole("button", { name: "Quality" }).click();
   await page.getByRole("menuitemradio").last().click();
   await page.keyboard.press("Escape");

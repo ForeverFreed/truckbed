@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
-import { openPlayer, signIn, signInAs } from "./fixtures";
+import { openPlayer, showControls, signIn, signInAs } from "./fixtures";
 import { idle, opened, settled } from "./wait";
 
 /**
@@ -113,6 +113,7 @@ export function touchTargetTests() {
     await openPlayer(page, movie, { orResume: true });
     await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
     // Paused, the controls stay.
+    await showControls(page);
     await page.getByRole("button", { name: "Pause", exact: true }).tap();
     await expect(page.getByRole("slider", { name: "Seek" })).toBeVisible();
     await nothingSmall(page, "the controls");
