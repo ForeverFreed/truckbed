@@ -210,12 +210,6 @@ pub fn new_setup_token() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// Constant-time string comparison.
-pub fn constant_time_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 /// Throttles password guessing: at most `max_failures` attempts for a username or from an IP
 /// can fail within `window`; further ones are refused until the window passes. An attempt is
 /// counted when it starts ([`attempt`](Self::attempt)), so attempts made at the same moment
@@ -514,9 +508,6 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(a.len(), 43);
         assert_eq!(hash_token(&a), hash_token(&a));
-        assert!(constant_time_eq("abc", "abc"));
-        assert!(!constant_time_eq("abc", "abd"));
-        assert!(!constant_time_eq("abc", "ab"));
     }
 
     /// Work beyond the permits waits for its turn.

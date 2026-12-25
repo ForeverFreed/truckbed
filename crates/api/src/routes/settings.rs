@@ -197,8 +197,8 @@ async fn view(
     })
 }
 
-/// 400 `secret_required`: the address a saved secret is sent to changed, and the request
-/// doesn't bring the secret again.
+/// 400 `secret_required`: the address a secret is sent to changed, and the request doesn't
+/// bring the secret again (a saved one), or as it is set (one from an environment variable).
 pub(crate) fn secret_required(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "secret_required", message)
 }
@@ -208,7 +208,9 @@ fn invalid(e: truckbed_settings::SettingsError) -> ApiError {
     match e {
         E::UnknownSection(_) => ApiError::not_found("settings section"),
         E::Io(e) => ApiError::internal(e),
-        e @ E::SecretRequired { .. } => secret_required(e.to_string()),
+        e @ (E::SecretRequired { .. } | E::SecretFromEnvironment { .. }) => {
+            secret_required(e.to_string())
+        }
         e => ApiError::new(StatusCode::BAD_REQUEST, "invalid_settings", e.to_string()),
     }
 }
@@ -361,7 +363,7 @@ pub async fn get_settings(
     request_body(content = std::collections::HashMap<String, serde_json::Value>, description = "Fields to set"),
     responses(
         (status = 200, body = SettingsView),
-        (status = 400, description = "Invalid value, or `secret_required`: the save changes where a saved secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring the secret again or clear it", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "Invalid value, or `secret_required`: the save changes where a secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring a saved secret again or clear it, or doesn't bring one an environment variable sets as it is set", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have the section's settings area", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),

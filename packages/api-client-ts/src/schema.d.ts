@@ -12338,7 +12338,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsView"];
                 };
             };
-            /** @description Invalid value, or `secret_required`: the save changes where a saved secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring the secret again or clear it */
+            /** @description Invalid value, or `secret_required`: the save changes where a secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring a saved secret again or clear it, or doesn't bring one an environment variable sets as it is set */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -25,7 +25,8 @@
 //! * `x-secret`: never echo the value back (API keys, passwords);
 //! * `x-secret-for`: on a secret, the settings of its section that say where it is sent. A save
 //!   that changes one of them has to bring the secret again, or clear it
-//!   ([`SettingsError::SecretRequired`]);
+//!   ([`SettingsError::SecretRequired`]). A secret an environment variable sets has to be
+//!   brought as it is set, and isn't written ([`SettingsError::SecretFromEnvironment`]);
 //! * `x-advanced`: shown under the collapsed "Advanced" section of its page;
 //! * `x-category`: the dashboard page the setting appears on (`general`, `libraries`, `users`,
 //!   `transcoding`, `playback`, `networking`, `logs`). Defaults to the section's [`SettingsSection::CATEGORY`];
@@ -54,6 +55,7 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use truckbed_core::constant_time_eq;
 use truckbed_core::model::SettingsArea;
 
 /// Prefix of environment variables that override settings: `TRUCKBED__SERVER__BIND`.
@@ -140,6 +142,18 @@ pub enum SettingsError {
          enter {secret} again, or remove it"
     )]
     SecretRequired {
+        section: String,
+        changed: String,
+        secret: String,
+    },
+    /// The save changes a setting that says where a secret set by an environment variable
+    /// goes (`x-secret-for`), without bringing that secret.
+    #[error(
+        "[{section}] {changed} changed, and {secret} is set by an environment variable for the \
+         old value: enter {secret} as it is set there to confirm, or change {changed} where \
+         {secret} is set"
+    )]
+    SecretFromEnvironment {
         section: String,
         changed: String,
         secret: String,
@@ -465,6 +479,13 @@ impl SettingsRegistry {
     ) -> Result<Loaded, SettingsError> {
         let old_text = read_or_empty(config_file)?;
         let mut new_text = old_text.clone();
+        let env = self.env_overrides();
+        let in_effect = file_values(
+            &self
+                .defaults()
+                .merge(Toml::string(&old_text))
+                .merge(Environment(&self.sections)),
+        )?;
         for (key, values) in sections {
             if self.reserved.contains(key.as_str()) {
                 for (name, table) in values {
@@ -483,6 +504,7 @@ impl SettingsRegistry {
                 .get(key.as_str())
                 .ok_or_else(|| SettingsError::UnknownSection(key.clone()))?;
             let mut values = values.clone();
+            confirm_secrets_from_env(key, entry, &env, &in_effect[key], &mut values)?;
             let mut saved: Map<String, Value> = Figment::from(Toml::string(&new_text))
                 .extract::<BTreeMap<String, Value>>()
                 .map_err(not_toml)?
@@ -1211,7 +1233,8 @@ fn file_values(figment: &Figment) -> Result<Value, SettingsError> {
 /// settings its `x-secret-for` lists changes, and the save doesn't bring the secret too (left
 /// out, or sent as [`MASK`]). Bringing it, the same or another, or clearing it is fine.
 /// `before` and `after` are the section as the config file gives it, defaults included: what
-/// an environment variable sets is no save.
+/// an environment variable sets is no save ([`confirm_secrets_from_env`] covers a secret set
+/// there).
 fn keep_secret_in_place(
     section: &str,
     schema: &Value,
@@ -1232,6 +1255,58 @@ fn keep_secret_in_place(
             && let Some(changed) = places.find(|place| before[*place] != after[*place])
         {
             return Err(SettingsError::SecretRequired {
+                section: section.to_owned(),
+                changed: changed.to_owned(),
+                secret: secret.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a save that would send a secret an environment variable sets somewhere it wasn't
+/// set for: the save changes one of the settings its `x-secret-for` lists, as they are in
+/// effect, and doesn't bring the secret as the variable sets it. A secret brought for that
+/// only confirms: it is taken out of `fields`, so the file never gets it. A place the
+/// environment sets too doesn't change with a save. `in_effect` is the section with the
+/// environment on top.
+fn confirm_secrets_from_env(
+    section: &str,
+    entry: &Entry,
+    env: &[String],
+    in_effect: &Value,
+    fields: &mut Map<String, Value>,
+) -> Result<(), SettingsError> {
+    let from_env = |field: &str| env.iter().any(|set| *set == format!("{section}.{field}"));
+    let properties = entry.schema["properties"].as_object().into_iter().flatten();
+    for (secret, property) in properties {
+        let Some(places) = property["x-secret-for"].as_array() else {
+            continue;
+        };
+        let Some(set) = in_effect[secret].as_str().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if !from_env(secret) {
+            continue;
+        }
+        let changed = places.iter().filter_map(Value::as_str).find(|place| {
+            // `null` puts the default back.
+            let new = fields.get(*place).map(|new| match new {
+                Value::Null => &entry.default[*place],
+                new => new,
+            });
+            !from_env(place) && new.is_some_and(|new| *new != in_effect[*place])
+        });
+        let Some(changed) = changed else {
+            continue;
+        };
+        let confirmed = fields.remove(secret).is_some_and(|typed| {
+            typed
+                .as_str()
+                .is_some_and(|typed| constant_time_eq(typed, set))
+        });
+        if !confirmed {
+            return Err(SettingsError::SecretFromEnvironment {
                 section: section.to_owned(),
                 changed: changed.to_owned(),
                 secret: secret.clone(),
@@ -2182,8 +2257,8 @@ mod tests {
         const AREA: SettingsArea = SettingsArea::Email;
     }
 
-    /// A saved secret stays with the place it was entered for. What the environment sets
-    /// isn't a save, so it neither asks for the secret nor counts as a saved one.
+    /// A saved secret stays with the place it was entered for. A place the environment sets
+    /// doesn't change with a save, so a save of it asks for nothing.
     #[test]
     fn a_saved_secret_is_asked_for_again_when_its_place_changes() {
         Jail::expect_with(|jail| {
@@ -2211,12 +2286,61 @@ mod tests {
                     .contains("host = \"a\"")
             );
 
-            // Only the environment has a password: nothing is saved that could go along.
-            jail.set_env("TRUCKBED__MAIL__PASSWORD", "env");
-            let other = jail.directory().join("other.toml");
-            let fields = json!({"host": "b"});
-            reg.save_section(&other, "mail", fields.as_object().unwrap())
-                .unwrap();
+            Ok(())
+        });
+    }
+
+    /// A secret the environment sets stays with its place too: a save that moves the place
+    /// has to bring the same secret, which is compared and never written.
+    #[test]
+    fn a_secret_from_the_environment_is_confirmed_when_its_place_changes() {
+        Jail::expect_with(|jail| {
+            let mut reg = SettingsRegistry::new();
+            reg.register::<Mail>();
+            let path = jail.directory().join("truckbed.toml");
+            let save = |values: Value| reg.save_section(&path, "mail", values.as_object().unwrap());
+            let file = || std::fs::read_to_string(&path).unwrap_or_default();
+            save(json!({"host": "a"})).unwrap();
+            jail.set_env("TRUCKBED__MAIL__PASSWORD", "from-env");
+
+            // Not brought, masked, cleared or wrong: refused, and nothing is written.
+            for fields in [
+                json!({"host": "b"}),
+                json!({"host": "b", "password": MASK}),
+                json!({"host": "b", "password": null}),
+                json!({"host": "b", "password": "guess"}),
+                json!({"host": null}),
+            ] {
+                let err = save(fields.clone()).unwrap_err();
+                let message = err.to_string();
+                assert!(
+                    matches!(err, SettingsError::SecretFromEnvironment { .. }),
+                    "{fields}: {message}"
+                );
+                assert!(message.contains("host changed"), "{message}");
+                assert!(!message.contains("from-env"), "{message}");
+                assert!(file().contains("host = \"a\""), "{fields}: {}", file());
+            }
+            let sections = reg.read_import("[mail]\nhost = \"b\"\n").unwrap();
+            let err = reg
+                .import(&path, &sections, &|_, _| false, &|_, _| Ok(()))
+                .unwrap_err();
+            assert!(matches!(err, SettingsError::SecretFromEnvironment { .. }));
+
+            // Other settings, and the host as it is, save without it.
+            save(json!({"note": "x"})).unwrap();
+            save(json!({"host": "a", "note": "y"})).unwrap();
+
+            // Brought and the same: the place moves, and the file doesn't get the secret.
+            let loaded = save(json!({"host": "b", "password": "from-env"})).unwrap();
+            assert_eq!(loaded.settings.get::<Mail>().host.as_deref(), Some("b"));
+            assert!(file().contains("host = \"b\""), "{}", file());
+            assert!(!file().contains("from-env"), "{}", file());
+            assert!(!file().contains("password"), "{}", file());
+
+            // A place the environment sets too doesn't move with a save: nothing to confirm.
+            jail.set_env("TRUCKBED__MAIL__HOST", "env-host");
+            save(json!({"host": "c"})).unwrap();
             Ok(())
         });
     }

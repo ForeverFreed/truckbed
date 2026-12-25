@@ -12,6 +12,12 @@ pub mod logs;
 pub mod model;
 pub mod theme;
 
+/// Whether two secrets are the same, in a time that depends only on their length.
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 /// Version of the TruckBed server crate set (workspace version).
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -84,5 +90,13 @@ mod tests {
     #[test]
     fn the_prefix_names_the_version() {
         assert_eq!(API_PREFIX, format!("/api/v{API_VERSION}"));
+    }
+
+    #[test]
+    fn secrets_compare_whole() {
+        assert!(constant_time_eq("abc", "abc"));
+        assert!(!constant_time_eq("abc", "abd"));
+        assert!(!constant_time_eq("abc", "ab"));
+        assert!(!constant_time_eq("", "a"));
     }
 }

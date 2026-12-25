@@ -13,6 +13,11 @@ import { settled } from "./wait";
 
 const MASK = "********";
 const REQUIRED = "Enter this again, or remove it: the saved one only goes where it was entered for.";
+const FROM_ENV = {
+  moved: "You changed where this is sent (Mail server). An environment variable sets it: enter it as it is set there to confirm.",
+  required: "Enter this as the environment variable sets it: it only goes where it was set for.",
+  wrong: "That isn't what the environment variable sets.",
+};
 const EMAIL = { smtp_host: "mail.example.com", smtp_port: 587, smtp_security: "starttls", smtp_username: "truckbed", smtp_password: MASK, from_address: "tv@example.com" };
 
 type Values = Record<string, Record<string, unknown>>;
@@ -134,6 +139,74 @@ test("a password the page didn't know of: the server's refusal lands on the fiel
   await save(page);
   await expect(saveBar(page)).toHaveCount(0);
   expect(saves.map((s) => s.body)).toEqual([{ smtp_host: "mail.example.org" }, { smtp_host: "mail.example.org", smtp_password: null }]);
+});
+
+/** Server → Users, with a mail server saved and its password set by an environment variable. */
+async function openEmailFromEnv(page: Page, answer?: (n: number) => Answer) {
+  await signIn(page);
+  const saves = await fakeSettings(
+    page,
+    (view, values) => {
+      values.email = { ...values.email, ...EMAIL };
+      view.envOverrides = ["email.smtp_password"];
+    },
+    answer,
+  );
+  await page.goto("/admin/users");
+  await expect(host(page)).toHaveValue("mail.example.com");
+  return saves;
+}
+
+test("a password an environment variable sets is typed to confirm a changed mail server, and can't be removed", async ({ page }) => {
+  const refusal = { status: 400, json: { code: "secret_required", message: "[email] smtp_host changed, and smtp_password is set by an environment variable for the old value" } };
+  const saves = await openEmailFromEnv(page, (n) => (n === 1 ? refusal : "save"));
+  await expect(password(page)).toBeDisabled();
+
+  await host(page).fill("mail.example.org");
+  await expect(password(page)).toBeEnabled();
+  await expect(password(page)).toHaveAccessibleDescription(FROM_ENV.moved);
+  await expect(remove(page)).toHaveCount(0);
+  await save(page);
+  await expect(password(page)).toBeFocused();
+  await expect(password(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(password(page)).toHaveAccessibleDescription(FROM_ENV.required);
+  await settled(page);
+  expect(saves, "nothing was sent").toEqual([]);
+
+  // Not what the variable sets: the server's refusal lands on the field.
+  await password(page).fill("guess");
+  await save(page);
+  await expect(password(page)).toHaveAccessibleDescription(FROM_ENV.wrong);
+  await expect(password(page)).toBeFocused();
+  await expect(saveBar(page)).not.toContainText("smtp_password");
+  await expect(remove(page)).toHaveCount(0);
+
+  await password(page).fill("from-env");
+  await save(page);
+  await expect(saveBar(page)).toHaveCount(0);
+  expect(saves.map((s) => s.body)).toEqual([
+    { smtp_host: "mail.example.org", smtp_password: "guess" },
+    { smtp_host: "mail.example.org", smtp_password: "from-env" },
+  ]);
+  await expect(password(page)).toBeDisabled();
+  await expect(password(page)).toHaveValue("");
+});
+
+test("a change taken back takes the typed confirmation with it", async ({ page }) => {
+  const saves = await openEmailFromEnv(page);
+  await host(page).fill("mail.example.org");
+  await password(page).fill("from-env");
+  await expect(saveBar(page)).toBeVisible();
+  await host(page).fill("mail.example.com");
+  await expect(password(page)).toBeDisabled();
+  await expect(password(page)).toHaveValue("");
+  await expect(saveBar(page)).toHaveCount(0);
+  // The other settings save without it.
+  await page.getByLabel("Sender", { exact: true }).fill("films@example.com");
+  await expect(password(page)).toBeDisabled();
+  await save(page);
+  await expect(saveBar(page)).toHaveCount(0);
+  expect(saves.map((s) => s.body)).toEqual([{ from_address: "films@example.com" }]);
 });
 
 test("the schema says which settings ask for a secret, also inside a closed Advanced section", async ({ page }) => {

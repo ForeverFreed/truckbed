@@ -192,7 +192,7 @@ pub async fn setup(
     let Some(expected) = expected else {
         return Err(ApiError::conflict("server is already set up"));
     };
-    if !truckbed_auth::constant_time_eq(req.setup_token.trim(), &expected) {
+    if !truckbed_core::constant_time_eq(req.setup_token.trim(), &expected) {
         return Err(ApiError::forbidden("wrong setup token"));
     }
     valid_username(&req.username)?;

@@ -128,7 +128,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** notifications are part of the server, with their own page (Server → Notifications, the `notifications` settings area). They need no plugin.
 - **Rejected:** shipping them as bundled plugins on the event hooks, and a core system that plugins add destinations to.
-- **A saved secret goes only where it was entered for:** changing an ntfy destination's server asks for its access token again. The same for the email settings' password when the mail server's address, port or connection security changes.
+- **A saved secret goes only where it was entered for:** changing an ntfy destination's server asks for its access token again. The same for the email settings' password when the mail server's address, port or connection security changes. A password an environment variable sets has to be typed as it is set there; it is compared and never saved.
 - **Destinations:** up to 50 named destinations, each with its own list of events and an on/off switch. Kinds: Discord (webhook), ntfy, Telegram (bot), email (the server's SMTP setup) and a generic webhook (JSON `POST`). Each has a Send test button.
 - **Rejected:** one destination per kind with one shared list of events. Playback to one place and problems to another needs a list per destination.
 - **Events that can notify:** playback started, playback stopped, titles added to a library (one notification per scan, not one per file), a sign-up, an invite used, a sign-in lockout, a failed scan, a failed transcode, and a plugin stopped after crashing.

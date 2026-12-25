@@ -194,9 +194,10 @@ export function SchemaForm({
     return f.secret ? null : saved;
   };
 
-  /** The titles of the edited settings a saved secret is sent by, while it hasn't been entered again (`x-secret-for`). */
-  const movedBy = (f: SettingField): string[] =>
-    f.secret && !f.fromEnv && savedOf(f) === MASK && !(f.id in draft) ? placesOf(f).flatMap((id) => (id in draft ? [byId.get(id)?.title ?? id] : [])) : [];
+  /** The titles of the edited settings a secret is sent by (`x-secret-for`). */
+  const movers = (f: SettingField): string[] => (f.secret && savedOf(f) === MASK ? placesOf(f).flatMap((id) => (id in draft ? [byId.get(id)?.title ?? id] : [])) : []);
+  /** The same, while the secret hasn't been entered again. */
+  const movedBy = (f: SettingField): string[] => (f.id in draft ? [] : movers(f));
 
   const set = (f: SettingField, v: unknown) => {
     setFailure(null);
@@ -217,9 +218,14 @@ export function SchemaForm({
       }
       if (unchanged) delete next[f.id];
       else next[f.id] = v;
+      // A secret the environment sets is only typed to confirm a move: taken back, it goes too.
+      for (const x of fields) if (x.fromEnv && placesOf(x).includes(f.id) && !placesOf(x).some((id) => id in next)) delete next[x.id];
       return next;
     });
   };
+  /** What a secret that has to be entered says: one the environment sets can only be confirmed. */
+  const secretError = (f: SettingField, sent = false) =>
+    t(f.fromEnv ? (sent ? "admin.settings.secretFromEnvWrong" : "admin.settings.secretFromEnvRequired") : "admin.settings.secretRequired");
 
   const validate = (f: SettingField, v: unknown): string | null => {
     if (!isNumeric(f.schema)) return null;
@@ -266,7 +272,7 @@ export function SchemaForm({
       const err = f && validate(f, draft[id]);
       if (err) found[id] = err;
     }
-    for (const f of fields) if (movedBy(f).length) found[f.id] = t("admin.settings.secretRequired");
+    for (const f of fields) if (movedBy(f).length) found[f.id] = secretError(f);
     setErrors(found);
     if (Object.keys(found).length) return leadTo(Object.keys(found));
     const sections = new Map<string, Record<string, unknown>>();
@@ -279,7 +285,7 @@ export function SchemaForm({
     setSaving(true);
     setFailure(null);
     const conflicts: string[] = [];
-    const wanted: string[] = [];
+    const wanted: Record<string, string> = {};
     let latest: Awaited<ReturnType<SaveSection>> | null = null;
     let versions = initialVersions;
     try {
@@ -290,13 +296,14 @@ export function SchemaForm({
           // Saved: these fields aren't unsaved any more (input elsewhere stays).
           setDraft((d) => Object.fromEntries(Object.entries(d).filter(([id]) => byId.get(id)?.section !== section)));
         } catch (e) {
-          // The server has a secret saved that this page didn't know of, and wants it again.
+          // The server has a secret saved that this page didn't know of and wants it again, or
+          // what was typed isn't what the environment sets.
           const secret =
             isApiError(e, 400) && e.code === "secret_required"
-              ? fields.find((f) => f.section === section && f.secret && !f.fromEnv && placesOf(f).length > 0 && !(f.key in body))
+              ? fields.find((f) => f.section === section && f.secret && placesOf(f).length > 0 && (f.fromEnv || !(f.key in body)))
               : undefined;
           if (isApiError(e, 412)) conflicts.push(section);
-          else if (secret) wanted.push(secret.id);
+          else if (secret) wanted[secret.id] = secretError(secret, secret.key in body);
           else throw e;
         }
       }
@@ -305,12 +312,13 @@ export function SchemaForm({
     } finally {
       setSaving(false);
     }
-    if (wanted.length) {
-      setErrors(Object.fromEntries(wanted.map((id) => [id, t("admin.settings.secretRequired")])));
-      leadTo(wanted);
+    const asked = Object.keys(wanted);
+    if (asked.length) {
+      setErrors(wanted);
+      leadTo(asked);
     }
     if (conflicts.length) setConflict(conflicts);
-    else if (latest && !wanted.length) toast({ title: latest.restartRequired ? t("settings.savedRestart") : (savedText ?? t("settings.saved")) });
+    else if (latest && !asked.length) toast({ title: latest.restartRequired ? t("settings.savedRestart") : (savedText ?? t("settings.saved")) });
   };
 
   // With H.264 encoding on the card turned off, the processor decodes everything too.
@@ -329,6 +337,7 @@ export function SchemaForm({
       saved={savedOf(f)}
       error={errors[f.id]}
       movedBy={movedBy(f)}
+      confirming={f.fromEnv && movers(f).length > 0}
       renderNodes={renderNodes}
       hardware={hardware}
       cardEncodes={cardEncodes}
@@ -464,6 +473,7 @@ function SettingRow({
   saved,
   error,
   movedBy,
+  confirming,
   renderNodes,
   hardware,
   cardEncodes,
@@ -478,6 +488,8 @@ function SettingRow({
   error?: string;
   /** For a saved secret: the edited settings that now send it somewhere else. */
   movedBy: string[];
+  /** A secret the environment sets, to type as it is set there: its place was edited. */
+  confirming: boolean;
   renderNodes: string[];
   hardware?: Hardware;
   /** H.264 encoding on the graphics card is on, as edited. */
@@ -489,7 +501,8 @@ function SettingRow({
   const schema = f.schema;
   const types = typesOf(schema);
   const choices = choicesOf(schema);
-  const disabled = f.fromEnv;
+  // What the environment sets is read-only, but for confirming a secret it sets.
+  const disabled = f.fromEnv && !confirming;
   const def = schema.default ?? null;
   const secretSaved = f.secret && (inDraft ? draftValue !== null && draftValue !== "" : saved === MASK);
   // A secret to enter again, or to remove (a secret's only error).
@@ -526,7 +539,7 @@ function SettingRow({
         label={f.title}
         helper={
           movedBy.length > 0 ? (
-            t("admin.settings.secretMoved", { places: movedBy.join(", ") })
+            t(f.fromEnv ? "admin.settings.secretFromEnvMoved" : "admin.settings.secretMoved", { places: movedBy.join(", ") })
           ) : f.secret && saved === MASK && !inDraft ? (
             <>
               {description} {t("settings.secretSaved")}
@@ -643,7 +656,7 @@ function SettingRow({
             <SpokenLabel spoken={t("settings.learnMoreAbout", { title: f.title })}>{t("settings.learnMore")}</SpokenLabel>
           </a>
         )}
-        {!disabled && (asked || !atDefault) && (
+        {!f.fromEnv && (asked || !atDefault) && (
           <button type="button" className={s.metaButton} onClick={() => onChange(null)}>
             {asked ? (
               <SpokenLabel spoken={t("admin.settings.removeSecretField", { title: f.title })}>{t("admin.settings.removeSecret")}</SpokenLabel>
