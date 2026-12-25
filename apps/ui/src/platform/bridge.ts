@@ -117,7 +117,11 @@ export type ShellTabBar = {
   onSelect(fn: (id: string) => void): () => void;
 };
 
-/** CSS pixels from each edge of the viewport. */
+/**
+ * CSS pixels from each edge of the viewport.
+ *
+ * @public What a native shell's `safeArea()` returns: part of the contract it types against.
+ */
 export type SafeAreaInsets = { top: number; right: number; bottom: number; left: number };
 
 export type PlatformFullscreen = {
