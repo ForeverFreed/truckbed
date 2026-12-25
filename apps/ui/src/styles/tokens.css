@@ -188,12 +188,25 @@
   --popover-w: 360px;
   --toast-w: 400px;
   --palette-w: 640px;
+  --tooltip-w: 280px;
+  /* A line of text in a menu, at its widest. */
+  --menu-note-w: 320px;
+  /* Over the picture (DESIGN.md §8): Playback info and a message to the player, the message when
+     playback stops, and the room for the volume slider. The next-episode prompt is a --popover-w. */
+  --player-panel-w: 420px;
+  --player-failure-w: 560px;
+  --volume-w: 128px;
   /* The details page's artwork (DESIGN.md §7.4): a poster, a landscape still, an episode's still. */
   --detail-poster-w: 240px;
   --detail-thumb-w: 360px;
   --episode-thumb-w: 220px;
   /* The narrowest column of a layout that wraps into columns (the shortcut sheet's groups). */
   --column-min: 260px;
+  /* What a part of a wrapping row gets before the next one wraps under it: a field beside a
+     field, text beside its icon and buttons, a code field beside its button. */
+  --field-min: 220px;
+  --text-beside-min: 200px;
+  --code-field-min: 140px;
   /* Form controls of a set width: a select in a row of them, a narrower one, a value field's
      widest, a key combination's column, a one-time code field. */
   --select-w: 168px;
@@ -287,10 +300,18 @@ html[data-tv] {
   --popover-w: 540px;
   --toast-w: 600px;
   --palette-w: 960px;
+  --tooltip-w: 420px;
+  --menu-note-w: 480px;
+  --player-panel-w: 630px;
+  --player-failure-w: 840px;
+  --volume-w: 192px;
   --detail-poster-w: 360px;
   --detail-thumb-w: 540px;
   --episode-thumb-w: 330px;
   --column-min: 390px;
+  --field-min: 330px;
+  --text-beside-min: 300px;
+  --code-field-min: 210px;
   --select-w: 252px;
   --select-w-sm: 240px;
   --value-max-w: 480px;

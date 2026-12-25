@@ -14,7 +14,7 @@
 
 .text {
   display: flex;
-  flex: 1 1 260px;
+  flex: 1 1 var(--column-min);
   align-items: flex-start;
   gap: var(--space-2);
 }

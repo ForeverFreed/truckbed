@@ -8,7 +8,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  inline-size: min(360px, calc(100% - 2 * var(--page-gutter) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
+  inline-size: min(var(--popover-w), calc(100% - 2 * var(--page-gutter) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
   padding: var(--space-4) var(--space-5);
   background: var(--surface-3);
   border-radius: var(--radius-lg);

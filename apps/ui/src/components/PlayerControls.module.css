@@ -74,7 +74,7 @@ html[data-tv] .controls {
    takes no clicks, so a tap on the empty space reveals it instead of changing the volume. */
 .volumeSlider {
   box-sizing: border-box;
-  inline-size: 128px;
+  inline-size: var(--volume-w);
   padding-inline-start: var(--space-4);
   padding-inline-end: var(--space-3);
   opacity: 0;
