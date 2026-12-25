@@ -146,8 +146,23 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A playback is local or remote for its whole life**, by the address it started from. A playback whose address isn't known is remote. A change of quality, audio or subtitles keeps what the playback was.
 - **Remote stream count:** a role says how many remote playbacks one of its accounts may run at once (0 for no limit; the Admin role has none). One more is refused with 429 `remote_stream_limit`. A stream that replaces the caller's own (`replacesSession`) doesn't count twice.
 - **Remote bitrate limit:** `playback.remote_max_bitrate_mbps`, 0 for none. It caps what a remote client may be sent, like the client's own limit: a file above it is converted, and an adaptive stream offers no rendition above it.
+- **Total rate:** `playback.remote_total_bitrate_mbps` holds what all remote playbacks are sent together *(planned, [decision](#a-total-rate-for-remote-streams))*.
 - **Rejected:** fixed private ranges (a VPN or a routed network couldn't be counted as local), limits on every stream alike, and a bitrate limit per role.
 - **Consequences:** the client's address comes from the same trusted-proxy handling as the sign-in throttle. The count is checked and taken in one step, like the transcode slots.
+
+### A total rate for remote streams
+
+*2026-12-25*
+
+- **Decision** *(planned)*: `playback.remote_total_bitrate_mbps` is the most video the server sends to all [remote](#local-and-remote-networks) playbacks together, a rate the owner sets. 0 is no limit. It applies when saved.
+- **A meter holds it** *(planned)*: the bytes of video segments, and of files played as they are, pass one meter at that rate on their way to remote playbacks. Playlists, subtitles, artwork, the API and local playbacks don't.
+- **Each playback has a meter of its own** *(planned)* at twice its bitrate, with ten seconds' worth let through at once. A start or a seek isn't slowed, and one client can't take the whole total by fetching a file as fast as the line allows.
+- **Viewers meet a slower connection, not a message** *(planned)*: every remote stream slows alike. Auto steps down, a fixed quality buffers, and a file played as it is moves to a stream with lower qualities, [as on any slow link](#quality-switching-works-like-youtubes).
+- **A start is refused when one more stream wouldn't get a watchable share** *(planned)*: the total gives one place per 2.5 Mbit/s (enough for 480p). With none left the answer is 503 `remote_rate_limit` with `Retry-After`, and the player says so and offers Try again.
+- **Counted and taken in one step** *(planned)*, together with the account's own remote place. A stream that replaces the caller's own doesn't count twice, and a paused playback keeps its place.
+- **Why:** the limit per stream and the count per account don't bound what a server sends in all. An owner with a small uplink, or a line shared with other services, needs the sum held.
+- **Rejected:** adding up declared bitrates without a meter (a client that fetches files directly isn't held); a lower ceiling for each later stream (latecomers keep it after the server empties); a queue; shaping outside the server (the API slows too, and nobody is told).
+- **Consequences** *(planned)*: the 2.5 Mbit/s per place is a constant, not a setting. With the setting at 0 nothing is metered and no place is counted.
 
 ### Branding
 
@@ -235,6 +250,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Replacing a session:** a playback request can name the caller's session it replaces (`replacesSession`). That one ends first, so changing quality, audio or burned-in subtitles needs no second slot.
 - **A video counts by the encoder it starts with.** The per-user cap counts both kinds. A video whose encoder falls back to software keeps the slot it holds.
 - **A full kind is refused:** with every graphics-card slot taken the next such transcode gets 503, even when a software slot is free. Rejected: running it on the software encoder, and a setting to choose.
+- **A cap of 0 turns that kind off** *(planned)*: a ladder leaves its qualities out, and a playback whose own video needs it gets 422 `conversion_off` before the stream it replaces ends, so the player keeps what it was playing. Repackaging a copied video isn't conversion and goes on.
 - **A finished title gives its slot back** *(planned)*: when a title has played to its end and nothing follows it, the player ends the playback instead of reporting it as paused, so a page left open on the end of a film holds no conversion. Playing it again starts a new playback. A playback paused at its very start reports like any other paused one, so it is held and ended by the same rules, without a resume point being stored for it.
 
 ### Every playback is a session
@@ -318,6 +334,23 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Consequences:** the folder needs space per playback, not per hour watched. Players keep their own buffer behind the position (the web player 30 seconds), so a short skip back needs no request. Where the encoder can't be paused (Windows) it runs to the end of the video, and a playback there keeps everything ahead of the player.
 - **Rejected:** a disk folder or a larger RAM disk as the compose default. Either only moves the limit.
 
+### Qualities made ahead of time
+
+*2026-12-25*
+
+- **Decision** *(planned)*: a server can be given a folder of finished qualities, `transcoding.prepared_dir`. A playback serves a quality it finds there from the folder: no encoder runs for it, it takes no conversion slot, and nothing in it is deleted.
+- **Off by default** *(planned)*: without the folder the server converts while it plays, as [requirement R3](architecture.md#requirements) asks. The folder is for a machine that can't convert in time.
+- **A folder is named for how it is made** *(planned)*: the rendition's id plus a fingerprint of the ffmpeg arguments and of where the segments are cut. A server that would make it differently looks for another name, so an out-of-date folder is never served.
+- **`truckbed-server prepare <library folder>…`** *(planned)* makes the folders with the server's own session and ffmpeg code, for the requests the web player can send: each quality pick and screen size, each audio track, each embedded image subtitle.
+- **It reads the files, not the database** *(planned)*, with the analysis the library index uses. It runs beside a running server or on another machine, and its output can be copied over.
+- **Three ways to ask** *(planned)*: `--check` says what is missing, `--dry-run` what would be made and how big, `--prune` deletes folders no request leads to. A folder gets its name only when it is complete.
+- **A file's facts travel with it** *(planned)*: its folder holds the duration and the time of the last video frame, so starting a prepared playback runs neither ffmpeg nor ffprobe.
+- **What can't be prepared** *(planned)*: a timing change on a burned-in subtitle, a text subtitle burned in for its styling, and a request no listed shape covers. They are converted live, or refused where [conversion is off](#transcode-slots).
+- **Activity** *(planned)* names such a quality's encoder "prepared", beside the processor and the graphics card.
+- **Why:** playlists, the ladder, seeking and quality switching are one code path whether a segment was made a second or a month ago. A machine with no graphics card then streams like one that has one.
+- **Rejected:** pre-encoded files as versions of a title (a version change is another playback, not adaptive); static HLS beside the server (Activity can't see it); a version number per folder (someone has to bump it); keeping what live playback encoded (the first viewer pays).
+- **Consequences** *(planned)*: an hour of 1080p video takes up to about 16 GB with every quality. A change to the ladder, the encoder's arguments or the segment length means running `prepare` again; until then that server converts live or refuses.
+
 ### NVENC through ffmpeg's CUDA support
 
 *2026-12-04*
@@ -363,7 +396,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **File details off is enforced by the server.** Such a caller gets no file name, path, size, container, bitrate or probe error, no codec, HDR or channel details, and no technical facts on cards. Filter menus list no such values.
 - **Sorting or filtering by a file detail** (size, resolution, codec, HDR) answers 403 for them: the order and the matches would tell what the fields don't.
 - **What the player needs stays:** file ids, durations, chapters, each stream's index, language, title and flags, a video stream's picture size (it labels versions and bounds the quality menu) and a subtitle's format. The playback answer is the same for everyone and names no file.
-- **Required two-step sign-in** set to `admins` covers every role that holds a permission or a settings area.
+- **Required two-step sign-in** set to `admins` covers every role that holds a permission or a settings area. [Demo visitors](#demo-visitors) are never asked *(planned)*.
 - **Open sign-up** gives the default role. `auth.signup_all_libraries` still decides whether such an account starts with the role's libraries or with none (mode `own`, empty list), so turning sign-up on never opens libraries by itself.
 - **Upgrade:** old admins join the Admin role and everyone else the default role, which starts with every library, file details and no permission. An account that saw every library follows the role; a restricted one keeps its list as mode `own`. Invites are mapped the same way.
 - **Live streams** end when what their account may see changes, also when that comes from an edit to its role. Roles publish `role_created`, `role_updated` and `role_deleted` events.
@@ -658,7 +691,7 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 - **Every push to `main` and every PR** (except docs-only changes) runs the check on Linux x86_64 (`dev/truckbed check push`, in the dev image), clippy and the Rust tests on Linux aarch64, the Windows job (clippy, build, tests, with the toolchain from `rust-toolchain.toml`) and a test build of the release image for amd64, which is started once and must report healthy.
 - **Weekly:** the Windows job and the advisory lookup, which also runs on version tags and on demand.
-- **Publishing:** the release image (amd64 + arm64) is pushed only for `v*` tags and on demand, so nothing is published from `main`.
+- **Publishing:** the release image (amd64 + arm64) is pushed for `v*` tags and on demand. A push to `main` publishes no release; an `:edge` image for amd64 follows each one that passes *(planned, [the demo follows `main`](#the-demo-follows-main))*.
 - **Every push to `main` gets a result:** up to 100 pushes wait their turn behind the run in progress. Only a pull request's newer push cancels its older run.
 - **Docs-only changes** run one small job with the two checks that read docs. **Publishing** waits for every other job.
 - **Why:** Windows is a supported platform and the check on Linux only lints its `cfg(windows)` code, and only locally (clippy for `x86_64-pc-windows-gnu`), without building or running it; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
@@ -709,6 +742,80 @@ Several controls were told apart only by a faint fill or by color, under the con
 - **Decision:** settings, `setup-token`, `truckbed.db` (with the copies an upgrade makes of it, `truckbed.db.schema-<n>`), `truckbed.lock`, `metadata/` and `plugins/` all live in one volume, `/config` (the image sets `TRUCKBED_CONFIG_DIR` and `TRUCKBED_DATA_DIR` to it). `/cache` (transcodes) stays separate and isn't a declared volume; mount a tmpfs there.
 - **Why:** one folder to mount and back up, and no anonymous cache volumes piling up.
 - **Consequences:** native installs keep the platform's separate config and data folders; the server code doesn't care.
+
+## Demo server and screenshots
+
+### Demo visitors
+
+*2026-12-25*
+
+- **Decision** *(planned)*: `server.demo` lets anyone in without an account. "Try the demo" on the sign-in page makes a visitor: a throwaway account with one cookie and no password. It is off by default and applies when saved.
+- **A visitor is an account** *(planned)*: watch state, resume points, playlists, history, devices and preferences are its own, by the rules every account follows. Two visitors share nothing.
+- **Visitors have a role of their own** *(planned)*, "Demo visitor", made with the first visitor and edited like any role. It starts with file details, the library and plugin permissions, every settings area except Logs, and two remote streams.
+- **A visitor lasts 24 hours after their last request** *(planned)*; then the account goes with everything it owns. Nothing else on the server resets. The 24 hours are fixed.
+- **At most 500 visitors** *(planned)*: one more replaces the visitor idle longest, if that is over 15 minutes; else entering answers 503 `demo_full`. Entering is counted per address like sign-up, and the count and the insert are one transaction.
+- **The server says it is a demo** *(planned)*: `GET /auth/options` and the account carry it. The UI shows a "Demo" badge and a notice that says what is kept: the address and the browser's name, until the visitor goes.
+- **Switching it off** *(planned)* refuses every visitor's cookie at once. Their accounts go when their 24 hours are up.
+- **Not for visitors** *(planned)*: required two-step sign-in doesn't ask them, and a visitor entering is no sign-up: no event and no notification.
+- **Why:** a demo is for looking around without signing up, and accounts already keep each person's playback, history and settings apart.
+- **Rejected:** one shared account with Activity filtered by cookie (everyone shares resume points); open sign-up (a form, a password hash per visitor, passwords to keep); entering on the first page load (crawlers would make accounts); a build feature (a second binary to test).
+
+### What a demo visitor may read and change
+
+*2026-12-25*
+
+- **Decision** *(planned)*: a visitor reads every dashboard page except Logs and changes only their own data. The server enforces both; the UI follows it.
+- **One gate for changes** *(planned)*: where a request's account is resolved, a visitor's request that isn't a read must be on a list of own-data routes (progress, playlists, views, preferences, devices, history, playbacks, signing out), or it gets 403 `demo_read_only`.
+- **The list is closed** *(planned)*: a route added later is refused for visitors until it is put on the list. A test walks the whole API contract as a visitor.
+- **Reads follow the role** *(planned)*: the visitor role holds the library and plugin permissions and the settings areas, so the routes every account uses serve the pages' data, with secrets masked as for anyone.
+- **Three reads are refused whatever the role holds** *(planned)*, with 403 `demo_hidden`: the server log, the folder picker (it lists the machine's folders) and plugins' own routes (they run plugin code).
+- **User pages are narrowed, not opened** *(planned)*: the role doesn't hold `manage_users`. Users, Statistics, Roles, Invites and Activity's playbacks answer a visitor with themselves and the accounts that aren't visitors, and with no email address.
+- **A visitor's own profile is fixed** *(planned)*: name, picture, password, two-step sign-in and passkeys can't be set.
+- **The controls stay** *(planned)*: a visitor sees the buttons an admin sees, and using one says the demo doesn't save changes. `DESIGN.md` §2.4 leaves out what a role doesn't manage; this role manages them and is stopped one step later.
+- **Why:** showing the dashboard is the point of a demo. One closed list is easier to keep right than a rule in every handler.
+- **Rejected:** hiding pages in the UI only; a role with no permissions plus view grants on every route; giving the role `manage_users` and narrowing every check; a read-only switch for roles in general (it wouldn't narrow user pages to oneself).
+- **Consequences** *(planned)*: visitors can read setting values, folder paths as the server sees them and the machine's load graphs. An owner who minds takes that area out of the visitor role.
+
+### The demo library
+
+*2026-12-25*
+
+- **Decision** *(planned)*: the demo and the README show freely licensed films only: Blender Studio's open movies (Caminandes as a series) and Netflix Open Content's Meridian and HDR Cosmos Laundromat. All are CC BY.
+- **Only text is committed** *(planned)*: a list gives each file's address, checksum, license, the page that states it and its credit line, and the NFO files sit beside it. A script fetches films and artwork into a folder git ignores.
+- **Stand-ins by default** *(planned)*: without `--films` the script makes a black clip of each film's real length, so screenshots and tests need the artwork only.
+- **Credit where the film is shown** *(planned)*: each title's description ends with who made it and its license. A credits file made from the list is linked from the README.
+- **Titles and artwork come from the NFO files and the studios** *(planned)*. The demo and the screenshot server run with TMDB off.
+- **Left out:** Agent 327 (CC BY-ND: re-encoding it may count as a changed copy), share-alike works (a screenshot may count as an adaptation) and public domain features (free in the United States, not everywhere a server can be reached from).
+- **Netflix's two files are taken from the folders that hold the CC BY text** *(planned)*. An older copy of Meridian in the same store carries a non-commercial, no-derivatives license; the list never points there.
+- **Why:** CC BY asks for credit, a link to the license and a note of changes, which the credits give. Text the project wrote and files fetched by checksum keep media out of the repository and make every run the same.
+- **Rejected:** TMDB for the demo's metadata (a network dependency, and terms that limit how long its data may be kept); committing the artwork.
+
+### README screenshots are made by a script
+
+*2026-12-25*
+
+- **Decision** *(planned)*: `dev/truckbed screenshots` makes the README's images. It builds the [demo library](#the-demo-library) with stand-ins, starts a throwaway server, fills it through the API in a fixed order and captures each page in the dev image.
+- **They are committed** *(planned)* in `docs/screenshots/`, so the README shows them without a build.
+- **A weekly CI job remakes them** *(planned)*, and on demand. When an image differs from the committed one by more than half a percent of its pixels, the job opens a pull request with the files; the maintainer looks and merges.
+- **Not part of the check** *(planned)*: a UI change doesn't fail for a stale README image, and the check needs no artwork from the network.
+- **Why:** screenshots taken by hand on someone's own library go stale with every change to the look, and nobody else can remake them.
+- **Rejected:** the README's images as pixel baselines (every UI change would fail until they are remade); a branch CI overwrites on every push (nobody looks before they are public); remaking on every UI commit (about 1.5 MB of images each time).
+
+### The demo follows `main`
+
+*2026-12-25*
+
+- **Decision** *(planned)*: a demo server updates itself every night to the latest `main` that passed CI, with no command. One command does it at once.
+- **CI publishes `:edge`** *(planned)*: every push to `main` that isn't docs-only and passes every job pushes `ghcr.io/foreverfreed/truckbed:edge` for amd64, labeled with its commit. Version tags publish the release image for both architectures.
+- **The machine pulls, every night** *(planned)*: a systemd timer runs the update script from a clone of the repository. Nothing outside the machine holds a key to it.
+- **The scripts match the image** *(planned)*: the update checks out the image's commit, so the compose file, the demo's settings and the library list are that commit's.
+- **Qualities are made before the swap** *(planned)*: the update runs `prepare` from the incoming image at low priority while the running server keeps serving. Both images' folders sit side by side; the ones nothing leads to are deleted after the swap.
+- **Proved by a visit** *(planned)*: after the swap the script enters as a visitor, starts a playback and fetches a segment. If that fails, the image before goes back with the database copy made before its migration, and updates stop until the owner clears a `hold` file.
+- **The database is kept** *(planned)*: an update migrates it as any upgrade does. Visitors keep their cookie, watch state and playlists; a stream in progress ends with the container and the player starts it again where it was.
+- **The demo's settings are in the repository** *(planned)*, beside its compose file. What belongs to one machine (its name, public address, proxies, the rate it may send) is in a file beside them that isn't tracked.
+- **Why:** a demo behind `main` shows bugs that are fixed. Pulling keeps credentials off CI, and preparing with the incoming image means a visitor never meets a quality that isn't there.
+- **Rejected:** CI signing in to the machine to deploy; a third-party updater with access to the Docker socket; preparing in CI (hours of runner time and tens of gigabytes of storage per change); resetting the database on every update.
+- **Consequences** *(planned)*: a change to the encoder's arguments costs the demo machine hours of processor time before that commit is served. Running `prepare` on a faster machine and copying the folder over gives the same names.
 
 ## Superseded
 

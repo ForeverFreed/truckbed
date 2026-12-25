@@ -23,6 +23,38 @@ What is left of a plan. An audit in December 2026 left medium findings open, of 
 
 **After each wave:** the check on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
 
+## Demo server and scripted screenshots *(planned)*
+
+A plan. A public demo is the ordinary server with [visitors](decisions.md#demo-visitors), [qualities made ahead of time](decisions.md#qualities-made-ahead-of-time), [a total rate for remote streams](decisions.md#a-total-rate-for-remote-streams) and [conversion turned off](decisions.md#transcode-slots). It [follows `main`](decisions.md#the-demo-follows-main), and the README's images are [made from its library](decisions.md#readme-screenshots-are-made-by-a-script). Those decisions are the spec. Each wave runs in parallel worktrees that share no hand-written file, is merged and checked on `main`, and deletes its lines here. Work that changes the API contract merges before the UI work that reads it.
+
+**Wave 1**
+- **Never convert** (`crates/transcode`, `start_playback` in `crates/api/src/routes/playback.rs`, the two caps in `crates/server/src/config.rs`): a cap of 0 turns that kind of conversion off, and a playback that needs it gets 422 `conversion_off` before the stream it replaces ends.
+- **The demo library** (new folders under `dev/` and `docker/`): the list of sources with checksums and licenses, the NFO files, the script that fetches them, the credits made from the list, and the demo's compose file and settings.
+
+**Wave 2**
+- **Demo visitors** (`crates/db`, `crates/api`, `server.demo`): the migration, `POST /auth/demo`, the visitor role, the gate and its closed list, the narrowed user pages and the hourly cleanup. A test walks the API contract as a visitor.
+- **Prepared qualities in a session** (`crates/transcode`): the folder layout, the fingerprint, the lookup when a session is created, and making one rendition to its end. A prepared session serves every segment with an ffmpeg that can't start.
+- **The screenshot command** (`dev/truckbed`, `docs/screenshots/`, `README.md`): `dev/truckbed screenshots` builds the library with stand-ins, fills a throwaway server and captures the README's images. Two runs in a row stay inside the threshold.
+
+**Wave 3**
+- **A total rate for remote streams** (a meter module in `crates/api`, `crates/api/src/playbacks.rs`, the two places video leaves, `playback.remote_total_bitrate_mbps`): the meter, the places and 503 `remote_rate_limit`. Its tests run on a paused clock.
+
+**Wave 4**
+- **The demo in the web UI** (`apps/ui`, `DESIGN.md`): "Try the demo", the badge and the notice, one toast for a refused change, and the player's notices for `conversion_off` and `remote_rate_limit`. A spec of its own switches demo mode on and restores it.
+- **`truckbed-server prepare`** (`crates/server`, `start_playback`, `transcoding.prepared_dir`): the command, the list of request shapes, and the wiring. After `prepare`, every listed request plays with both caps at 0.
+
+**Wave 5**
+- **Activity names a prepared quality** (`apps/ui`): the label, and a logic spec that holds the player's quality table equal to the list of request shapes.
+- **The update script** (beside the demo's compose file): the script and its nightly systemd timer, proven against stand-ins for `docker`, `git` and `curl`: nothing to do, updated, and failed and put back.
+
+**CI, by the maintainer** (a workflow is proven only by a push)
+- **The `:edge` image** (`.github/workflows/ci.yml`): any time after wave 1.
+- **The weekly screenshots job** (a workflow of its own): after the screenshot command.
+
+**A demo can go live without `prepare`,** once never convert, the library, visitors, the total rate, the UI and `:edge` are merged. It plays files as they are. A quality pick is refused and says so, and the two HDR titles wait for `prepare`.
+
+**After each wave:** `dev/truckbed codegen` and the check on the merged tree, the *(planned)* marks removed from the decisions the wave built, and its lines deleted here.
+
 ## Status
 
 | Area | Status |
@@ -192,8 +224,6 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 - Bare-metal packaging: systemd unit, tarball, Arch PKGBUILD, then Deb and RPM.
 - A pinned ffmpeg build with every hardware backend.
 - An optional Jellyfin compatibility layer.
-- A demo server anyone can try: it plays video converted ahead of time, so it needs no graphics card, its settings can't be changed, and each visitor sees only their own session.
-- README screenshots made by a script from the demo library, so they are remade when a page changes.
 
 ## Open items by feature
 
@@ -346,6 +376,7 @@ Decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their titl
 ## Maintainer tasks
 
 - [ ] The logo as the repository's social preview image (a GitHub setting), and better screenshots and media for the README: the ones there were taken before fields had an edge and before the marks for a button that is on and the current phone tab.
+- [ ] **The demo's first start** *(planned)*: the machine, the reverse proxy, the address and the first sign-in are the maintainer's, once the [demo plan](#demo-server-and-scripted-screenshots-planned) has a demo that can go live.
 
 ## Known issues
 
