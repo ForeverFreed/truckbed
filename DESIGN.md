@@ -300,116 +300,108 @@ Header (title + primary action + view controls) → optional toolbar (filters, s
 
 ## 6. Components
 
-**Single source:** all shared components live in `apps/ui/src/components/` and are imported via the `@/components` alias. Each has a short doc comment linking to its section here. Before building UI, check this list.
+**Single source:** all shared components live in `apps/ui/src/components/` and are imported through the `@/components` alias, one file each. Each has a short doc comment linking to its section here.
 
-**Headless base:** Interactive primitives (menu, context menu, dialog, popover, tooltip, select, tabs, toggle, slider) wrap **Radix Primitives**. Radix supplies keyboard handling, focus management and ARIA; our wrapper supplies all visuals from tokens via CSS Modules.
-- **MUST:** Never import `@radix-ui/*` directly in a route or feature component. Always go through our wrapper in `@/components` so styling stays in one place.
-- **MUST NOT:** Add a second component or UI-kit library (no shadcn/ui styles, MUI, Chakra, Mantine, Ant Design, DaisyUI, Tailwind UI kits).
+**Headless base:** interactive primitives (menu, dialog, popover, tooltip, select, tabs, toggle, slider) wrap **Radix Primitives**. Radix supplies keyboard handling, focus management and ARIA; our wrapper supplies all visuals from tokens.
+- **MUST:** Never import Radix directly in a route or feature component. Go through our wrapper, so styling stays in one place.
+- **MUST NOT:** Add a second component or UI-kit library (shadcn/ui styles, MUI, Chakra, Mantine, Ant Design, DaisyUI, Tailwind UI kits).
 - **MUST NOT:** Re-implement focus trapping, roving focus or menu keyboard logic by hand when Radix provides it.
-- **MUST:** In-page `Tabs` wrap the selected tab's content in a `TabPanel`, so each tab's `aria-controls` names a real panel. The panel is not a focus stop of its own.
+- **MUST:** In-page `Tabs` wrap the selected tab's content in a `TabPanel`, so each tab's `aria-controls` names a real panel. The panel is not a focus stop.
 
-**Shared patterns:** a pattern that more than one page needs is a component or a shared class, never a rule copied into each route's CSS module.
-- `Facts`: label and value pairs in two aligned columns (`mono` for technical values, `stack` to put labels above values on phones).
+**Shared patterns:** a pattern that more than one page needs is a component or a shared class, (`styles/shared.module.css`), never a rule copied into each route's CSS module.
+- `Facts`: label and value pairs in two aligned columns.
 - `Notice`: a neutral note on a raised panel; with an icon it tells a state of the server and can carry the action that settles it.
 - `SpokenLabel`: a control's short visible label with a longer name for screen readers ("Remove" seen, "Remove Laptop key" read).
-- `Graph`: one measurement over time, the UI's own SVG (no chart library: size budget, Chromium 85). Rules:
-  - a `--surface-1` block: title and the current figure ("Now 12%") on one line, one quiet line on what the scale is, the drawing (`--graph-h` tall), "1 hour ago" and "Now" under it, then "Average · Peak" as text;
-  - one line in `--accent` with a faint fill of it underneath, hairline scale lines in `--border`, the scale's top as a figure in the corner; no legend, no second color: two measurements are two graphs;
-  - the line breaks where nothing was measured (points further apart than two and a half steps), never drawn down to zero;
-  - it is a horizontal slider in ARIA terms (one tab stop): its name is the title, its value text is "Now 50%. Average 20% and peak 99% over the last hour.", and Left/Right/Home/End move through the points (each read as "14:05: 23%"), Escape goes back; hovering does the same with a marker line. It is no live region, so new figures every few seconds are never announced.
-- `apps/ui/src/styles/shared.module.css`: classes for patterns that are a declaration or two on another component's element: `muted` and `mutedSmall` (secondary text), `highlight` (a row a link points at, marked through `data-highlight`), `spin` (a spinner's turn), `edge` (the edge of a control one types in or picks from, §6.5), `fingertip` (a control that is at least `--hit-min` both ways on touch, §12.2). A component adds the class next to its own.
+- `Graph`: one measurement over time, the UI's own SVG (no chart library). One line in `--accent`, no legend and no second color: two measurements are two graphs. Its current figure, average and peak are text.
+- A graph's line breaks where nothing was measured, never drawn down to zero; a measurement that isn't available is left out with a line saying why. It is a horizontal slider in ARIA terms, so the arrow keys read out its points, and no live region.
 
 ### 6.1 Buttons
 | Variant | Look | Use |
 |---|---|---|
-| Primary | `--accent` fill, `--on-accent` text | The single most important action (Play, Save). Max one per view. |
+| Primary | `--accent` fill, `--on-accent` text | The single most important action (Play, Save). Max one per view |
 | Secondary | `--surface-2` fill, `--text-1` | Other actions |
 | Ghost | No fill, `--text-2`, fills `--surface-2` on hover | Toolbars, low-emphasis actions |
 | Danger | `--danger-text` on `--surface-2`; `--danger` fill with `--on-danger` text only inside confirm dialogs | Destructive (Delete, Stop, signing out *other* devices) |
+| Overlay | No fill, `--text-1`, `--overlay-hover` under the pointer | Over video or artwork |
 
-- **Overlay** is the variant over video or artwork: no fill, `--text-1`, `--overlay-hover` under the pointer.
-- **An icon button that is on** (`aria-pressed="true"`) shows it with a mark:
-  - over video or artwork (Overlay: Subtitles, Playback info) a short bar under the icon in `--accent-text`;
-  - on a page (Secondary and Ghost: Watched, a library's grid and list) a fill in `--text-1` with the icon in `--bg`; under the pointer the fill is `--text-2`.
-  - The focus ring shows on top of either, and neither changes the button's size. A filter chip that is on keeps its inset ring.
-- Your own **Sign out** is not Danger: it is a plain button or menu item, and looks the same on the Profile page, in the profile menu and in the palette.
-
+- **An icon button that is on** (`aria-pressed="true"`) shows it with a mark: over video or artwork a short bar under the icon in `--accent-text`; on a page a fill in `--text-1` with the icon in `--bg`. Neither changes its size. A filter chip that is on has an inset ring.
+- Your own **Sign out** is not Danger.
 - Heights: 32 (compact), 40 (default), 48 (TV / large touch).
 - **MUST:** Hit area ≥ 44×44 on touch, even if the visual is smaller.
 - **MUST:** Labels are verbs: "Play", "Add library", "Delete user". Never "OK", "Submit", "Yes".
-- **MUST:** Show a loading state *inside* the button for async actions; disable double-submit; keep button width stable. The label stays the button's name for assistive tech, and the page's announcer (§13) says "Working…" when it starts.
+- **MUST:** Async actions show a loading state *inside* the button, block double-submit and keep the width stable. The label stays the button's name for assistive tech, and the announcer (§13) says that it's working.
+- **An action the user manages but can't run at the moment** (the server is away, no graphics card, a role still in use) stays in place, disabled, with the reason in words beside it.
 
 ### 6.2 Media cards
 | Type | Aspect | Use |
 |---|---|---|
-| Poster | 2:3 | Movies, shows, collections |
-| Landscape | 16:9 | Episodes, continue watching, chapters |
-| Square | 1:1 | Music albums, artists, podcasts |
+| Poster | 2:3 | Movies, shows |
+| Landscape | 16:9 | Episodes, continue watching |
 
-- Title below artwork (1 line, truncated with ellipsis, full title in tooltip and `title` attr). Secondary line: year or "S2 · E5". Nothing else by default.
-- **Overlays on artwork** (only these): watched check (top-right), progress bar (bottom edge, 3px, `--accent`), unplayed-count badge for series (top-right, replaces check). Optional technical badges (4K/HDR) only when the user enables them.
-- **Hover/focus:** slight scale (1.03) + play button appears center + ⋯ menu appears top-right (it takes the watched check's place while shown). On touch, no hover affordances, also not from the focus a tap leaves on the card (the last input being a finger is marked on `<html>` as `data-touch`): a tap anywhere on the artwork opens details, never the Play button. Tap opens details; long-press (500 ms) opens the menu.
-- **Keys on a focused card:** `W` toggles watched (toast with Undo); `.`, the context-menu key or `Shift+F10` open the ⋯ menu; in 10-foot mode holding OK (Enter) for 600 ms opens it too (a press opens the card, on release). A card is one tab stop; arrow keys move between cards. When the menu closes, focus goes back to the card.
-- **Menu:** Play/Resume, From the beginning (when resumable), Mark watched/unwatched, Add to playlist… (a role with playlists, §6.6), Go to details, Go to season (episodes); users who manage libraries also get Refresh metadata.
-- **MUST:** All cards in a row share one aspect ratio. Never mix poster and landscape in one row.
+- Title below artwork (1 line, ellipsis, full title in the tooltip), then a secondary line: year or "S2 · E5". Nothing else by default.
+- **Overlays on artwork** (only these): watched check or a series' unplayed count (top right), progress bar (bottom edge), and technical badges when the user enables them.
+- **Hover/focus:** slight scale (`--card-scale`), Play in the center, ⋯ at the top right in place of the check.
+- **Touch:** no hover affordances, also not from the focus a tap leaves (`data-touch` on `<html>`): a tap anywhere on the artwork opens details, never Play. Long-press opens the menu.
+- **Keys on a focused card:** `W` toggles watched; `.`, the context-menu key or `Shift+F10` open the menu, and so does holding OK on a remote. A card is one tab stop; arrow keys move between cards. When the menu closes, focus goes back to the card.
+- **MUST:** All cards in a row share one aspect ratio.
 - **MUST:** Reserve the artwork box before the image loads (no layout shift).
 
 ### 6.3 Rows (horizontal shelves)
-- Header: title (`--text-h2`) + "See all →" link. Arrows on hover (desktop), swipe (touch), D-pad (TV).
+- Header: title (`--text-h2`) and a "See all" link. Arrow buttons on hover, only where the row can scroll; swipe on touch; D-pad on TV.
 - **MUST:** Hide a row entirely if it's empty. Never render an empty shelf.
 - **MUST NOT:** Auto-scroll or auto-rotate.
 
 ### 6.4 Lists & tables (power-user views)
-- Used for: admin pages, file/metadata views, and an optional **List view** for any library.
-- Sticky header, sortable columns (click header; arrow shows direction), resizable and toggleable columns (remembered), row hover `--surface-2`.
-- Numbers right-aligned, tabular. Paths and codecs in mono, middle-truncated (`/media/mov…/file.mkv`) with full value on hover and click-to-copy.
-- Virtualize anything that can exceed ~200 rows.
-- The first column (the name) takes the spare width; the others have fixed, draggable widths (also arrow keys on the focused edge handle). **Column widths…** in the columns menu does the same by clicks alone: a dialog with a narrower and a wider button per shown column, 40px a press. It is the way for touch and a remote too. Widths are remembered per device (screens differ); the visible-column set is remembered per user, with the view.
-- Wide tables scroll sideways inside the page, never the page itself. The header stays outside that scroller so it can stick under the top bar.
-- Rows can be grouped (a library grouped by genre, §10): a group's heading is a row across the table, never focused; Up/Down step over it.
-- A header's sort button is at least 24px tall, and a column's resize handle straddles its edge (half in each column's padding; the last column's stays inside it, clear of the columns menu), so neither covers the other and both stay 24px targets (§13).
-- Rows are one tab stop each: `↑`/`↓` move, `Enter` opens. A row that opens a page holds a real link to it in its first cell, for assistive tech and for opening it in a new tab; the link is no tab stop of its own. A row that opens nothing and can't be selected is no tab stop and has no hover or pointer.
-- **Selecting rows** (a library's list view, §10) never needs a letter key or a precise tap:
-  - The leading cell is a checkbox named after the title ("Select Alien"). The whole cell is its target, at least `--hit-min` wide on touch; the box drawn in it only shows the state.
-  - `←` from a row goes to its checkbox and `→` back (mirrored in right-to-left layouts), `↑`/`↓` go on to the next row's checkbox. `Enter` or `Space` checks it, so a remote's arrows and OK are enough.
-  - `Space` on the row itself selects it too, with anything selected or not.
-- **Reordering** (playlists; collections *(planned)* the same way), one shared component (`VirtualList`): every row has a drag handle at its start, for mouse, pen and touch alike (pointer events, so Chromium 85 works and the browser's drag-and-drop isn't used). The other rows slide out of the dragged one's way; it rides above them on `--surface-3` with `--shadow-float`; dragging near the window's top or bottom scrolls it. The handle takes no focus: keyboards and remotes move a row with **Move up** and **Move down** in the row's ⋯ menu, or `Alt+↑`/`Alt+↓` on any of the row's controls, and focus stays on that control. A polite live region (always mounted) says where it went: "Alien moved to place 2 of 4". A move shows at once and goes back if the server refuses it.
+`DataTable` is the one table: admin lists, history, and any library's List view.
+- Sticky header, sortable columns with an arrow for the direction, resizable and toggleable columns, row hover `--surface-2`. A view's columns are remembered per user, widths per device.
+- Numbers right-aligned, tabular. Paths and codecs in mono; a long path is middle-truncated, with the full value on hover and click-to-copy (`CopyValue`).
+- A table starts with the columns that fit, fewest on a phone; the rest are a choice in the columns menu, where widths can also be set by clicks alone, for touch and a remote.
+- A row's actions are on screen at every size, without scrolling sideways: beside the name (a column's `actions`), or in a column phones start with.
+- Wide tables scroll sideways inside the page, never the page itself. The header stays outside that scroller so it can stick.
+- Rows are one tab stop each: `↑`/`↓` move, `Enter` opens. A row that opens a page holds a real link to it, which is no tab stop of its own. A row that does nothing is no tab stop and has no hover or pointer.
+- **Selecting rows** never needs a letter key or a precise tap: the whole leading cell is a checkbox named after the title, reached with `←`, and `Space` on the row selects it too.
+- **Virtualize** anything that can exceed ~200 rows (`DataTable`, and `VirtualList` for rows that aren't a table).
+- **Reordering** (`VirtualList`): every row has a drag handle at its start, for mouse, pen and touch (pointer events; the browser's drag-and-drop has no touch). It takes no focus: keyboards and remotes use **Move up** and **Move down** in the row's menu, or `Alt+↑`/`Alt+↓`.
+- A move shows at once and goes back if the server refuses it. Focus stays where it was, and a live region says the new place.
 
 ### 6.5 Inputs & forms
-- Label above field, always visible. No placeholder-as-label.
-- Helper text below in `--text-2`; error text replaces it in `--danger-text` with an icon.
-- **A field at rest has a hairline edge** in `--text-2`, on the page and in a dialog; under the pointer it is `--text-1`. That is every control one types in or picks from: text, number and search fields, text areas, selects, color wells. All of them take it from one class (`shared.edge`). The command palette's field spans the palette, so its edge is the line under it.
-- A focused field shows the focus ring (§12.3) and no border of its own, the same with or without the pointer on it. An invalid field keeps its `--danger` border in every state. A disabled field, one set by an environment variable included, keeps the edge at its disabled opacity.
-- **A switch** that is off is a ring in `--text-2` with a thumb of that color; on, it is filled in `--accent`. **A radio** that is picked has its ring and dot in `--accent-text`. A checkbox's box is `--text-2`.
-- A search field has one clear button while there is something to clear: the app's ✕ over the field's end ("Clear search"), which the keyboard and a remote reach and which puts focus back in the field. The browser's own is hidden.
+- Label above field, always visible. No placeholder-as-label. Helper text below in `--text-2`; error text replaces it in `--danger-text` with an icon.
+- **A field at rest has a hairline edge** in `--text-2`, `--text-1` under the pointer. That is every control one types in or picks from, from one class (`shared.edge`).
+- A focused field shows the focus ring (§12.3) and no border of its own. An invalid field keeps its `--danger` border in every state. A disabled field keeps the edge at its disabled opacity.
+- **A switch** that is off is a ring with a thumb in `--text-2`; on, it is filled in `--accent`. A picked **radio** has its ring and dot in `--accent-text`. A **checkbox**'s box is `--text-2`.
+- A search field has one clear button, the app's own: the keyboard and a remote reach it, and it puts focus back in the field.
 - Validate on blur and on submit, not on every keystroke (except for format hints).
-- **MUST:** A submit that finds a field wrong, in the form or on the server, moves focus to the first such field, where its error is read with it. When focus is there already, the error is announced instead (§13). Someone who has moved on to another control meanwhile stays there. The shared `Form` does all of it.
-- **MUST:** When the server refuses what was entered, say its reason ("The server didn't accept this: …"), at the field it is about, else as the form's error; "That didn't work" is only for failures nobody explains. A rule the form can check (a username's characters) is its helper text and is checked before sending.
+- **MUST:** A submit that finds a field wrong, in the form or on the server, moves focus to the first such field. When focus is there already, the error is announced (§13). `Form` does all of it.
+- **MUST:** When the server refuses what was entered, say its reason, at the field it is about, else as the form's error. A generic "didn't work" is only for failures nobody explains. A rule the form can check is its helper text and is checked before sending.
 - **MUST:** Preserve user input on any error. Never clear a form on failure.
-- **MUST:** Settings save explicitly ("Save changes" sticky bar appears when dirty) **or** auto-save with a visible "Saved" confirmation. Choose one per page type and be consistent: *user preferences auto-save; server settings use explicit save.*
-- Unsaved changes + navigation away → confirm dialog ("Leave without saving?" · "Keep editing" / "Leave page"). It covers in-app links, browser Back (a same-URL guard entry, like overlays in §5.2) and closing or reloading the tab (`beforeunload`).
-- **Sticky save bar** (server settings): appears only while the page has unsaved changes, pinned to the bottom of the viewport (above the phone tab bar). Contents: "N unsaved changes", "Some of these apply after a restart." when any changed field needs one, "N values need fixing before you can save." while a value isn't valid, any save error, then **Discard** (ghost) and **Save changes** (the page's one primary action). Saving keeps the input on any error. Saving with a value that isn't valid moves focus to the first such field on the page, and opens the Advanced section when it is in there.
-- **Someone else saved meanwhile** (§17, last-write warning): a dialog "Someone else changed these settings" naming the sections, with **Load their changes** (drops your edits on the page and shows theirs) and **Save mine anyway** (overwrites).
+- **MUST:** *User preferences auto-save* with a visible "Saved"; *server settings use explicit save*. Text a user types about themselves (a name, an address) has its own save button.
+- **Sticky save bar** (`SchemaForm`): there only while the page has unsaved changes, on `--edge-bottom`, with what is unsaved, Discard and Save changes (the page's one primary action). Saving a value that isn't valid leads to its field, inside a closed Advanced section too.
+- **Leaving with unsaved changes** asks first: in-app links, browser Back, and closing or reloading the tab.
+- **Someone else saved meanwhile:** a dialog names what changed and offers their version or saving over it.
+- **Secrets** (passwords, tokens, webhook URLs) are password inputs that never show the saved value, only that there is one.
+- **A saved secret goes only where it was entered for** ([decision](docs/decisions.md#notifications-are-built-in)): when the place it is sent to is edited, nothing is saved until it is typed again or removed.
+- **A value shown only once** (recovery codes, an invite link) says so and can be copied with one press.
+- **Uploads** use our own button; the browser's file input stays hidden. A file over the limit is refused or shrunk before it's sent, and one the server can't use says why in place, not only in a toast.
 
 ### 6.6 Menus, popovers, tooltips
-- Context menus: max ~8 items, grouped with dividers, destructive items last and in `--danger-text`. Each item shows its keyboard shortcut right-aligned in mono `--text-2`, as the command palette does.
-- Tooltips: appear after 500ms hover or immediately on focus; plain text; never contain interactive content.
-- A select opened inside a dialog lists its options above the dialog (at `--z-dialog`, added to the page after it), not at the dropdown level under the scrim.
-- An option that can't be picked here (a role the user may not give, a choice the picked role rules out) stays in its select or radio group, disabled, with a description saying why.
-- **Add to…** (playlists; collections *(planned)* the same way): one shared picker (`AddToDialog`), opened by "Add to playlist…" in a card's or the details page's menu and by **Add to playlist** in the selection bar. A dialog, not a submenu, so remotes, phones (a sheet) and keyboards reach every list: it says what is being added ("Add "Alien" to a playlist, or make a new one." or "Add 12 titles…"), lists your playlists as buttons (name, then "12 titles · 8h 20m"), and ends with a **New playlist** field and **Create and add** (its one primary action). Picking one adds and closes; a toast says what happened: "Added 3 titles to "Saturday"", "Added 2 of 3 titles to "Saturday". The others were in it already." or "Those titles are in "Saturday" already". A full playlist or the playlist limit is said in the dialog, which keeps what was typed.
+- Menus: max ~8 items, grouped with dividers, destructive items last and in `--danger-text`. Each item shows its keyboard shortcut right-aligned in mono `--text-2`.
+- Tooltips: after 500ms hover or immediately on keyboard focus; plain text; never interactive content.
+- A select opened inside a dialog lists its options above the dialog, at `--z-dialog`.
+- An option that can't be picked here stays in its select or radio group, disabled, with a description saying why.
+- **Add to…** (`AddToDialog`): the one picker that puts titles in a list. A dialog, not a submenu, so remotes, phones and keyboards reach every list. It offers the lists and a new one, adds and closes on a pick, and a toast says what was added.
 
 ### 6.7 Dialogs & sheets
-- Use dialogs only for: confirming destructive actions, short focused forms, and blocking decisions. Everything else is a page or a side panel.
+- Use dialogs only for confirming destructive actions, short focused forms, and blocking decisions. Everything else is a page or a side panel.
 - Phone: dialogs become bottom sheets, and so do menus (§12.2): one sheet component, the Dialog's.
 - **MUST:** Trap focus, close on `Esc`, return focus on close, title + description announced to screen readers.
-- **Focus on close** goes to what opened the dialog, however it was closed (`Esc`, a button, Back, a click outside) and whichever field took focus as it opened. For one opened from a menu item that is the menu's trigger (a card's menu: the card); when the opener is gone, its nearest neighbor; when nothing on the page had focus, the page (`lib/returnFocus.ts`).
+- **Focus on close** goes to what opened the dialog, however it was closed and whichever field took focus as it opened. For one opened from a menu that is the menu's trigger; when the opener is gone, its nearest neighbor; when nothing had focus, the page (`lib/returnFocus.ts`).
 - **Destructive confirmations** name the thing and the consequence: "Delete library "Movies"? Files on disk won't be touched; watch history for this library will be lost." Typed confirmation only for irreversible server-wide actions.
 - Prefer **undo** over confirm for per-item, reversible actions (remove from list, mark watched).
 
 ### 6.8 Toasts / notifications
-- Bottom-left (desktop), bottom-center above tab bar (phone). Max 3 stacked.
+- Bottom-left (desktop), bottom-center above the tab bar (phone). Max 3 stacked; one with an Undo is never pushed out.
 - Only for results of a user's own action, or events they explicitly subscribed to.
-- Auto-dismiss after 5s unless it has an action (Undo) or is an error, then 8s or manual. Pause timer on hover/focus.
+- Auto-dismiss after 5s; 8s with an action (Undo) or for an error. Pause the timer on hover/focus.
 - **MUST NOT:** Toast for things already visible on screen.
 
 ### 6.9 Badges, chips, tags
@@ -418,49 +410,42 @@ Header (title + primary action + view controls) → optional toolbar (filters, s
 - Filter chips: toggleable, show count when relevant, "Clear all" when ≥ 2 active.
 
 ### 6.10 Progress & loading
-- Determinate progress whenever the total is known (scans, downloads, transcodes).
-- Skeletons match the real layout's shapes exactly.
-- Show nothing for the first 300ms of a load; then the skeleton. Avoids flicker on fast responses.
+- Determinate progress whenever the total is known.
+- Show nothing for the first 300ms of a load, so fast responses don't flicker; then a skeleton in the real layout's shapes.
 
 ### 6.11 Plugin results in search
-A plugin can add a section of results to Search (`search_results`, [docs/plugins.md](docs/plugins.md#slots)). The app draws it with its own components from the JSON the plugin answers (`PluginSlotSection`).
-- **Place:** under the library's own results, one section per plugin slot in the order `GET /ui/extensions` lists them, each headed by the slot's title (`--text-h2`, an `<h2>` after the page's `<h1>`).
-- **Independent:** each section loads, fails and retries on its own; the library's results never wait for it or make way for it. It asks with the page's own debounced query, only from 2 characters.
-- **States:** loading is the section's heading over three skeleton rows (after 300 ms, §6.10); a failure is one quiet `--text-2` line under the heading (the plugin's message, else “Couldn't load these results.”) with **Try again**; a section with no results isn't shown, not even its heading (§6.3).
-- **Titles already in the library are left out:** a result that says which title it is (`match`) and that the viewer's libraries have isn't shown, so a title isn't listed twice. The section stays in its loading state until the server has said which they are, so rows never appear and then vanish; a section whose results are all left out isn't shown. If the server can't say, every result shows, with no error line or toast.
-- **No results:** the page's “No results for …” shows only when the libraries have none and no section has results (after leaving out library titles) or is still loading. While a plugin has some, the library part says “Nothing in your libraries matches …” instead.
-- **Layout: rows, not cards.** A result isn't a library title: no link to a details page, no card menu, no watched state, no Play. Each is a `--surface-1` row (`--radius-md`): a small poster (2:3, half of `--poster-min` wide, the `Artwork` box and its placeholder icon), then the title (`--text-h3`, two lines at most, the whole of it in the tooltip), the subtitle (`--text-small`, `--text-2`, two lines), the status as a neutral badge, and the actions as buttons. Rows fill fluid columns (at least two and a half `--poster-min` wide), one column on phones. Chosen over poster cards because actions with the plugin's labels don't fit under a 140 px poster, and a poster card promises a title that opens.
-- **Actions** are Secondary `sm` buttons (the view's one Primary stays the page's own, §6.1). Their labels may wrap inside the row, never past it. A button's spoken name adds the result's title (“Request: Dune”). While an action runs, its button shows the spinner and the item's other actions are disabled; a success toasts the plugin's message and shows the item it sends back in place; a failure toasts the plugin's message, or “Couldn't do that. Try again in a moment.” When the pressed button goes away with the change, focus moves to the item's next action, else the section's next one, else the item; never to `<body>`.
-- **Plugin text is data:** titles, subtitles, statuses, labels and messages are shown as plain text (never markup, never a URL or class name), cut to fixed lengths and not translated. Pictures come only from the plugin's own routes or its approved hosts, without a referrer; anything else shows the placeholder.
-- **Keys and remotes:** the rows are a `data-nav-group="grid"` (§12.4), so arrows move between the actions and a remote reaches them from the library's grid; Tab reaches every action.
+A plugin can add a section of results to Search (`search_results`, [docs/plugins.md](docs/plugins.md#slots)). `PluginSlotSection` draws it with the app's own components from the plugin's JSON.
+- **Independent:** one section per slot under the library's own results, headed by the slot's title. Each loads, fails (one quiet line with Try again) and retries on its own, and the library's results never wait for it. One with no results isn't shown, not even its heading.
+- **Titles already in the library are left out** ([decision](docs/decisions.md#slot-results-name-the-title-they-are)). The section keeps loading until the server has said which they are, so rows never appear and then vanish.
+- **Rows, not cards:** a result isn't a library title, and a poster card promises one that opens. No details page, card menu, watched state or Play.
+- **Plugin text is data:** titles, labels and messages are shown as plain text (never markup, a URL or a class name), cut to fixed lengths, wrapped inside their box, and not translated. This holds wherever a plugin's text shows.
+- **Pictures** come only from the plugin's own routes or its approved hosts, without a referrer; anything else shows the placeholder.
 
 ---
 
 ## 7. Media presentation rules
 
 ### 7.1 Artwork
-- Fallback when artwork is missing: `--surface-2` box with the title set in `--text-h3`, `--text-2`, centered, plus a small type icon. **Never** a broken-image icon or blank box.
-- Artwork that fails to load mid-session falls back the same way. No retry loops.
-- Use the server's resized/thumbnailed images sized to the rendered box ×DPR. Never load full-size originals into grids.
-- Lazy-load offscreen images; blur-up from a tiny placeholder or dominant-color fill.
-- Logos (clear-art title logos) replace the text title on details pages only if present and legible; otherwise text.
+- Fallback when artwork is missing or fails to load: a `--surface-2` box with the title in `--text-2` and a small type icon. **Never** a broken-image icon or blank box. No retry loops.
+- Use the server's resized images sized to the rendered box ×DPR. Never load full-size originals into grids.
+- Lazy-load offscreen images; the image's average color fills the box until it loads.
+- A title's clear-art logo replaces the text title on its details page when there is one; the title stays its text alternative.
 
 ### 7.2 Titles & metadata
 - Original title shown under the localized title only when they differ, in `--text-2`.
 - Year, runtime, rating, genres on one metadata line separated by " · ". Omit missing fields; never show "N/A", "Unknown", "0 min" or empty separators.
 - Runtime formats: `1h 52m`, `48m`, `2h`. Time remaining: `32m left`.
 - Long synopses clamp to 3 lines with "More" to expand in place.
-- Episode naming: "S1 · E4 · Title". Specials: "Special · Title". Absolute/anime numbering supported as a per-series option; display follows it.
-- Multi-version items (e.g. 1080p + 4K): one card. Version picker on details page and in "Play ▾" split button. Default to the best playable version for the current client.
+- Episode naming: "S1 · E4 · Title".
+- Multi-version items (e.g. 1080p + 4K): one card. The version is picked in the "Play ▾" split button. Default to the best playable version for the current client.
 
 ### 7.3 Watch state
-- Unwatched: no overlay. In progress: progress bar. Watched: check icon.
-- Series: unplayed count badge; check when all watched.
-- "Mark watched/unwatched" always available from ⋯ menu and with the `W` key.
-- Progress ≥ 90% (or into credits marker if known) counts as watched. < 2 min counts as not started.
+- Unwatched: no overlay. In progress: progress bar. Watched: check icon. Series: unplayed count badge; check when all watched.
+- "Mark watched/unwatched" is always available from the title's page or menu and with the `W` key. It shows at once and offers Undo.
+- Progress ≥ 90% counts as watched. < 2 min counts as not started.
 
 ### 7.4 Details page
-Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resume** (primary) + secondary actions (Trailer, Watched, ⋯) → synopsis → (series: season selector + episodes) → cast row → similar row → **ⓘ Technical details** (collapsed: file, size, container, video/audio/subtitle streams, bitrate, path; users who manage libraries also see "Refresh metadata", "Identify", "Open file location"). The panel is absent for a role without file details (§2.4).
+Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resume** (primary) + secondary actions → synopsis → (series: seasons + episodes) → "More like this" → **Technical details** (collapsed: file, container, streams, bitrate, path, and Refresh metadata for who manages libraries). A part with nothing to show is left out; Technical details also for a role without file details (§2.4).
 
 ---
 
