@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.65.
+> **Status:** Living document. Version 0.66.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -453,6 +453,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 ## 8. Player
 
 - **Controls** fade in on mouse move, tap or any key, and out after 3s of inactivity while playing; always visible when paused. Faded out, they take no taps or clicks; focus inside shows them.
+- **The 3s** count from the last mouse move, press or key, and start again when playing starts or goes on and when a menu closes. Over an error the top bar stays.
 - **On the picture:** a finger's tap only shows or hides the controls: it never plays, pauses or seeks. A mouse or pen click plays and pauses, a double click switches full screen.
 - **MUST:** No control ever sits outside the screen: below 600px the buttons take two rows. Text is `--text-1` on a scrim behind every row (§4.1).
 - **Simple by default:** menus list human names ("English (SDH)"). Quality offers "Auto" and resolutions by height alone, the same whether or not the stream has renditions. Technical values are in Playback info (`I`).
@@ -466,6 +467,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - **MUST:** Start from the position the server has as the player opens, never from one the app remembers. When it can't be asked for, show the error with Retry instead of starting.
 - **Before it plays** the screen has Back and a state of §9.
 - **Reports:** every playback is a session the server knows ([decision](docs/decisions.md#every-playback-is-a-session)). One that someone stopped, or that was paused too long, stops and says so. One that ended by itself carries on in a new session without a message, at the next play while paused.
+- **A finished title** ends its playback once the server has its last report. Playing it again, or going back from the end, starts a new one.
 - **Messages and server notices** show at the top start, inside the insets, while playback carries on. They take no focus, stay when the controls fade, and are read out once. Back or `Esc` dismisses a message before doing anything else.
 - **Native engines** (`Player`, [decision](docs/decisions.md#player-and-platform-interfaces)) get the same controls. One that draws below the page (`surface: "under-page"`) gets a transparent player screen. What an engine can't do isn't offered, and subtitles it draws itself aren't burned in.
 - **Full screen in a shell** is the shell's (`ShellBridge.fullscreen`). The picture fills the whole screen and the controls keep clear of `ShellBridge.safeArea`. A phone held sideways is always in full screen, and its button turns the screen.
@@ -768,3 +770,4 @@ A change to a UI rule bumps the version at the top and adds a row: date, what ch
 | 2026-12-24 | v0.59–0.60: §6.4 selecting, widths and row actions without a drag or a letter key; §6.5 focus on the first wrong field; §6.7 focus on close | Focus was lost after dialogs, a field's error was never read out, and Stop was off the right edge of most screens |
 | 2026-12-25 | v0.64: the document holds principles, tokens, component contracts and rules that span screens | It had grown into a second implementation: a copy change touched four files, and a stale sentence outranked the code |
 | 2026-12-25 | v0.65: §6.5 nothing moves under a press; §13 a sticky bar never covers the control that has the focus | An error shown on blur moved the button that was being pressed, and the click was lost; the save bar hid the field being edited |
+| 2026-12-25 | v0.66: §8 the controls' 3s count from the last input; a finished title ends its playback | The controls hid 3s after they appeared, however recently the mouse had moved; a film left open on its last frame held a conversion |
