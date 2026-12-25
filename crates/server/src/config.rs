@@ -998,15 +998,6 @@ pub struct TranscodingSettings {
         "x-docs" = "settings.md#codecs-on-the-graphics-card"
     ))]
     pub hardware_decode_off: Vec<String>,
-    /// Encode on the graphics card
-    ///
-    /// Codecs the graphics card encodes. With one turned off, video converted to it is
-    /// converted by the processor alone.
-    #[schemars(extend(
-        "x-restart" = true,
-        "x-docs" = "settings.md#codecs-on-the-graphics-card"
-    ))]
-    pub hardware_encode_off: Vec<String>,
     /// Processor encoding speed
     ///
     /// Faster presets use less processor time; slower ones give smaller, sharper video.
@@ -1153,7 +1144,6 @@ impl Default for TranscodingSettings {
             hardware_acceleration: HardwareAcceleration::Auto,
             vaapi_device: None,
             hardware_decode_off: Vec::new(),
-            hardware_encode_off: Vec::new(),
             software_preset: SoftwarePreset::Veryfast,
             max_height: None,
             max_cpu_transcodes: 4,
@@ -1212,13 +1202,7 @@ impl SettingsSection for TranscodingSettings {
         if !(1..=5).contains(&self.abr_renditions) {
             return Err("abr_renditions must be between 1 and 5".into());
         }
-        for (key, list) in [
-            ("hardware_decode_off", &self.hardware_decode_off),
-            ("hardware_encode_off", &self.hardware_encode_off),
-        ] {
-            known_codecs(key, list)?;
-        }
-        Ok(())
+        known_codecs("hardware_decode_off", &self.hardware_decode_off)
     }
 
     fn check_save(&self, fields: &Map<String, Value>) -> Result<(), String> {
@@ -1341,14 +1325,9 @@ mod tests {
         let save = |values: serde_json::Value| {
             registry().save_section(&file, "transcoding", values.as_object().unwrap())
         };
-        let loaded = save(serde_json::json!({
-            "hardware_decode_off": ["hevc", "vc1"],
-            "hardware_encode_off": ["h264"],
-        }))
-        .unwrap();
+        let loaded = save(serde_json::json!({ "hardware_decode_off": ["hevc", "vc1"] })).unwrap();
         let t: TranscodingSettings = loaded.settings.get();
         assert_eq!(t.hardware_decode_off, ["hevc", "vc1"]);
-        assert_eq!(t.hardware_encode_off, ["h264"]);
         let e = save(serde_json::json!({ "hardware_decode_off": ["h265"] }))
             .unwrap_err()
             .to_string();
@@ -1371,11 +1350,6 @@ mod tests {
             "{e}"
         );
         assert!(e.contains("h264, hevc, av1"), "{e}");
-        let bad = TranscodingSettings {
-            hardware_encode_off: vec!["x264".into()],
-            ..Default::default()
-        };
-        assert!(bad.validate().unwrap_err().contains("hardware_encode_off"));
     }
 
     #[test]

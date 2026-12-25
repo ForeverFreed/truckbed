@@ -76,21 +76,19 @@ is always used. Changes apply after a restart.
 
 ## Codecs on the graphics card
 
-`transcoding.hardware_decode_off` and `transcoding.hardware_encode_off`: lists of codecs, by
-their ffprobe names (`h264`, `hevc`, `av1`, `vp9`, `vp8`, `mpeg2video`, `mpeg4`, `vc1`).
-Both are empty by default: the card does everything it can.
+`transcoding.hardware_decode_off`: a list of codecs, by their ffprobe names (`h264`, `hevc`,
+`av1`, `vp9`, `vp8`, `mpeg2video`, `mpeg4`, `vc1`). Empty by default: the card decodes
+everything it can.
 
-Server → Transcoding shows them as two groups of switches, one switch per codec. A codec the
-card can't handle is listed off, with the reason; so is every codec while no card is in use.
+Server → Transcoding shows it as a group of switches, one per codec. A codec turned off is
+decoded by the processor, and the card still scales and encodes the video. Turn one off when
+the card's decoder misbehaves with it (corrupt pictures, failed conversions). A codec the card
+can't decode is listed off, with the reason; so is every codec while no card is in use.
 
-- **Decode on the graphics card:** a codec turned off is decoded by the processor, and the
-  card still scales and encodes the video. Turn one off when the card's decoder misbehaves
-  with it (corrupt pictures, failed conversions).
-- **Encode on the graphics card:** TruckBed converts video to H.264 only, so this has one
-  switch. Turned off, the processor converts video from start to end, as if there were no
-  card, and Server → Transcoding still shows what the card can do.
+Encoding has no switch: TruckBed converts video to H.264 only, so to keep it off the card, set
+the [graphics card](#graphics-card) to Processor only (`none`).
 
-The settings store what is turned off, so a new card or a codec a driver update adds starts
+The setting stores what is turned off, so a new card or a codec a driver update adds starts
 on, and a config file moved to another machine keeps its choices for codecs this card can't
 do. A name TruckBed doesn't know is refused. Changes apply after a restart.
 
@@ -118,8 +116,7 @@ When every slot of a kind is taken, the next video of that kind is refused (the 
 so and can try again), even when the other kind has room: TruckBed doesn't move a conversion
 the card would make onto the processor, which could slow every other one down. While a card
 is in use, all new conversions are the card's, so `max_cpu_transcodes` only matters without
-one (or with H.264 encoding on the card turned off). The per-person cap counts both kinds
-together.
+one. The per-person cap counts both kinds together.
 
 A paused playback keeps its conversion, though its encoder stops, so playing on never waits
 for a free one. (A repackaged file played in a lower quality is the exception: it gives its

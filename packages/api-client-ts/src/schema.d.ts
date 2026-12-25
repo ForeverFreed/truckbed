@@ -2811,20 +2811,20 @@ export interface components {
             codec: string;
         };
         /**
-         * @description A codec's hardware switch: what the GPU can do with it and whether the settings turn it
-         *     off.
+         * @description A codec's decoding switch: whether the GPU can decode it and whether the settings turn
+         *     that off.
          */
         CodecSwitch: {
             /**
              * Format: int32
-             * @description The highest bit depth the GPU decodes it at (decoding only).
+             * @description The highest bit depth the GPU decodes it at.
              */
             bitDepth?: number | null;
             /** @description ffprobe codec name (`h264`, `hevc`, ...). */
             codec: string;
             /**
              * @description The running server's settings turn the GPU off for it
-             *     (`transcoding.hardware_decode_off` or `transcoding.hardware_encode_off`).
+             *     (`transcoding.hardware_decode_off`).
              */
             off: boolean;
             unavailable?: components["schemas"]["CodecUnavailable"] | null;
@@ -3355,13 +3355,8 @@ export interface components {
              *     or not.
              */
             decodeCodecs: components["schemas"]["CodecSwitch"][];
-            /**
-             * @description The GPU device: a render node (VAAPI) or the card's model (NVENC). It is in use unless
-             *     `encoder` is `software` (H.264 encoding on it turned off).
-             */
+            /** @description The GPU in use: a render node (VAAPI) or the card's model (NVENC). */
             device?: string | null;
-            /** @description An encoding switch for every codec the server encodes to (H.264). */
-            encodeCodecs: components["schemas"]["CodecSwitch"][];
             /** @description Encoder re-encoding video: `software`, `vaapi` or `nvenc`. */
             encoder: string;
             gpu?: components["schemas"]["GpuCaps"] | null;

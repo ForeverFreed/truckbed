@@ -5,8 +5,8 @@ import { signIn } from "./fixtures";
 
 /**
  * The codec switches on Server → Transcoding (DESIGN.md §11): one switch per codec for
- * decoding and for encoding on the graphics card, editing `transcoding.hardware_decode_off` and
- * `hardware_encode_off` through the page's save flow. The e2e server has no graphics card, so
+ * decoding on the graphics card, editing `transcoding.hardware_decode_off` through the page's
+ * save flow. The e2e server has no graphics card, so
  * the tests with one answer `GET /system/transcoding` themselves. Saving a transcoding setting
  * would mark the shared server "restart required" for every other spec, so the save here is
  * answered in the test too; the API tests cover the real one.
@@ -14,7 +14,6 @@ import { signIn } from "./fixtures";
 
 const saveBar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
 const decodeGroup = (page: Page) => page.getByRole("group", { name: "Decode on the graphics card" });
-const encodeGroup = (page: Page) => page.getByRole("group", { name: "Encode on the graphics card" });
 /** Screenshots for review, with the other screens' (`ui.spec.ts`). */
 const SHOTS = "/state/screens/e2e";
 const LABELS = ["H.264", "HEVC", "AV1", "VP9", "VP8", "MPEG-2", "MPEG-4", "VC-1"];
@@ -38,16 +37,12 @@ test("without a graphics card every codec switch is off and says why", async ({ 
     await expect(sw, name).not.toBeChecked();
     await expect(sw, name).toHaveAccessibleDescription("No graphics card is in use.");
   }
-  const h264 = encodeGroup(page).getByRole("switch", { name: "H.264", exact: true });
-  await expect(encodeGroup(page).getByRole("switch")).toHaveCount(1);
-  await expect(h264).toBeDisabled();
-  await expect(h264).toHaveAccessibleDescription("No graphics card is in use.");
   await expect(page.locator("#setting-transcoding\\.hardware_decode_off")).toContainText("Default: every codec on");
   await axe(page);
 });
 
 /** A card that decodes H.264 and 10-bit HEVC and nothing else, and encodes H.264. */
-function withCard(off: { decode?: string[]; encode?: string[] } = {}) {
+function withCard(off: string[] = []) {
   const decodes: Record<string, number> = { h264: 8, hevc: 10 };
   return {
     encoder: "vaapi",
@@ -58,10 +53,9 @@ function withCard(off: { decode?: string[]; encode?: string[] } = {}) {
     decodeCodecs: CODECS.map((codec) => ({
       codec,
       bitDepth: decodes[codec] ?? null,
-      off: off.decode?.includes(codec) ?? false,
+      off: off.includes(codec),
       unavailable: codec in decodes ? null : "unsupported",
     })),
-    encodeCodecs: [{ codec: "h264", bitDepth: null, off: off.encode?.includes("h264") ?? false, unavailable: null }],
   };
 }
 
@@ -93,7 +87,7 @@ async function fakeTranscodingSettings(page: Page, saved: string[]) {
 
 test("with a graphics card the switches edit the settings through the save bar", async ({ page }, info) => {
   await signIn(page);
-  await page.route("**/api/v1/system/transcoding", (route) => route.fulfill({ json: withCard({ decode: ["vc1"] }) }));
+  await page.route("**/api/v1/system/transcoding", (route) => route.fulfill({ json: withCard(["vc1"]) }));
   // `vc1` is off on another machine's card: this one can't decode it, and saving keeps it.
   const puts = await fakeTranscodingSettings(page, ["vc1"]);
   await page.goto("/admin/transcoding");
@@ -114,15 +108,6 @@ test("with a graphics card the switches edit the settings through the save bar",
   await expect(saveBar(page)).toContainText("1 unsaved change");
   await expect(saveBar(page)).toContainText("Some of these apply after a restart.");
   await hevc.click();
-  await expect(saveBar(page)).toHaveCount(0);
-
-  // Encoding off: the processor decodes everything, and the decode group says so.
-  const encodeH264 = encodeGroup(page).getByRole("switch", { name: "H.264", exact: true });
-  await encodeH264.click();
-  await expect(encodeH264).not.toBeChecked();
-  await expect(decode).toContainText("While encoding on the graphics card is off, the processor decodes every codec.");
-  await encodeH264.click();
-  await expect(decode).not.toContainText("While encoding on the graphics card is off");
   await expect(saveBar(page)).toHaveCount(0);
 
   // Saved: the codec this card doesn't list stays off.

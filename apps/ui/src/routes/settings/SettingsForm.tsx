@@ -34,7 +34,7 @@ import {
 } from "@/lib/settingsSchema";
 import shared from "@/styles/shared.module.css";
 import "@/i18n/admin";
-import { CodecDefault, codecList, CodecSwitches, isCodecSetting } from "./CodecSwitches";
+import { CodecDefault, CodecSwitches, isCodecSetting } from "./CodecSwitches";
 import s from "./Settings.module.css";
 
 /** A list of strings (e.g. trusted proxies), edited one per line. */
@@ -321,10 +321,6 @@ export function SchemaForm({
     else if (latest && !asked.length) toast({ title: latest.restartRequired ? t("settings.savedRestart") : (savedText ?? t("settings.saved")) });
   };
 
-  // With H.264 encoding on the card turned off, the processor decodes everything too.
-  const encodeOff = byId.get("transcoding.hardware_encode_off");
-  const cardEncodes = !encodeOff || !codecList(valueOf(encodeOff)).includes("h264");
-
   const common = fields.filter((f) => !f.advanced);
   const advanced = fields.filter((f) => f.advanced);
   const row = (f: SettingField) => (
@@ -340,7 +336,6 @@ export function SchemaForm({
       confirming={f.fromEnv && movers(f).length > 0}
       renderNodes={renderNodes}
       hardware={hardware}
-      cardEncodes={cardEncodes}
       onChange={(v) => set(f, v)}
       onBlur={() => blur(f)}
     />
@@ -476,7 +471,6 @@ function SettingRow({
   confirming,
   renderNodes,
   hardware,
-  cardEncodes,
   onChange,
   onBlur,
 }: {
@@ -492,8 +486,6 @@ function SettingRow({
   confirming: boolean;
   renderNodes: string[];
   hardware?: Hardware;
-  /** H.264 encoding on the graphics card is on, as edited. */
-  cardEncodes: boolean;
   onChange: (v: unknown) => void;
   onBlur: () => void;
 }) {
@@ -511,23 +503,19 @@ function SettingRow({
   const description = schema.description;
 
   // A codec list as switches, when the hardware report says which (a plain list without it).
-  const codecSetting = isCodecSetting(f.key) ? f.key : null;
-  const card = codecSetting ? hardware : undefined;
+  const card = isCodecSetting(f.key) ? hardware : undefined;
   let control: ReactNode;
   if (card === "loading") {
     control = <SkeletonText lines={3} />;
-  } else if (codecSetting && card) {
-    const decode = codecSetting === "hardware_decode_off";
+  } else if (card) {
     control = (
       <CodecSwitches
-        setting={codecSetting}
         title={f.title}
         description={description}
-        codecs={decode ? card.decodeCodecs : card.encodeCodecs}
+        codecs={card.decodeCodecs}
         value={value}
         saved={saved}
         disabled={disabled}
-        allOnCpu={decode && !cardEncodes && Boolean(card.gpu)}
         onChange={onChange}
       />
     );

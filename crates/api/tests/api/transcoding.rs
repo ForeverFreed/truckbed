@@ -28,5 +28,4 @@ async fn hardware_report_without_a_gpu() {
     .map(switch)
     .collect();
     assert_eq!(report["decodeCodecs"], json!(decode));
-    assert_eq!(report["encodeCodecs"], json!([switch("h264")]));
 }

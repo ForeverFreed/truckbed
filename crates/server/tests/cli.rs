@@ -640,6 +640,39 @@ fn a_variable_that_names_no_setting_is_left_out() {
     unknown_keys_are_refused(&server, dir.path());
 }
 
+/// Settings that earlier versions had, as `section.key` with a value they took.
+const REMOVED: [(&str, &str); 1] = [("transcoding.hardware_encode_off", "[\"h264\"]")];
+
+/// A server whose file, or environment, still sets removed settings starts without them.
+#[test]
+fn removed_settings_are_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("truckbed.toml");
+    let lines: String = REMOVED
+        .iter()
+        .map(|(key, value)| format!("{key} = {value}\n"))
+        .collect();
+    let server = Running::start(dir.path(), &lines, &[]);
+    server.left_out(&REMOVED.map(|(key, _)| (key, file.to_str().unwrap())));
+    drop(server);
+
+    let variables =
+        REMOVED.map(|(key, _)| format!("TRUCKBED__{}", key.to_uppercase().replace('.', "__")));
+    let env: Vec<(&str, &str)> = variables
+        .iter()
+        .zip(REMOVED)
+        .map(|(variable, (_, value))| (variable.as_str(), value))
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let server = Running::start(dir.path(), "", &env);
+    let left_out: Vec<(&str, &str)> = REMOVED
+        .iter()
+        .zip(&variables)
+        .map(|((key, _), variable)| (*key, variable.as_str()))
+        .collect();
+    server.left_out(&left_out);
+}
+
 /// Checks that a save and an import that bring a key no setting has are refused, name it, and
 /// leave the config file as it was.
 #[track_caller]
