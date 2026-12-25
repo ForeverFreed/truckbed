@@ -117,6 +117,8 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
       "search-clear.spec.ts",
     ],
   },
+  // Keyboard features: the palette, the shortcuts, a selection. The spec skips itself elsewhere.
+  { tiers: ["lg", "tv"], specs: ["power.spec.ts"] },
 ];
 /** Pure logic, no page and no server: the `logic` project runs these once, in the tier phase. */
 export const LOGIC = [
