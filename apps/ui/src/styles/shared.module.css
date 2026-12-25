@@ -40,6 +40,15 @@
   border-color: var(--danger);
 }
 
+/* Touch: a control at least a fingertip tall and wide (DESIGN.md §12.2), for one whose own module
+   gives it another size. Nothing for a mouse or a remote. */
+@media (pointer: coarse) {
+  html .fingertip {
+    min-inline-size: var(--hit-min);
+    min-block-size: var(--hit-min);
+  }
+}
+
 /* A row a link can point at (a setting from search, a plugin just installed): it scrolls clear
    of the top bar, and `data-highlight` marks it for a few seconds. The mark is a layer behind
    the row's content that fades in and out (only opacity animates, DESIGN.md §4.7). */

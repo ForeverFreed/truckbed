@@ -294,7 +294,13 @@
    so the handles stay out of a finger's way. */
 @media (pointer: coarse) {
   .sortButton {
+    min-inline-size: var(--hit-min);
     min-block-size: var(--hit-min);
+  }
+
+  /* A short label stays at the end of its column. */
+  .end .sortButton {
+    justify-content: flex-end;
   }
 
   /* Into the next cell's padding, where the column is narrower than a fingertip. */

@@ -3,6 +3,7 @@ import { Toast as T } from "radix-ui";
 import { useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import { IconButton } from "./Button";
 import s from "./Toast.module.css";
 
@@ -77,7 +78,7 @@ export function Toaster() {
           </div>
           {item.action && (
             <T.Action asChild altText={item.action.label}>
-              <button type="button" className={s.action} onClick={item.action.onClick}>
+              <button type="button" className={cx(s.action, shared.fingertip)} onClick={item.action.onClick}>
                 {item.action.label}
               </button>
             </T.Action>

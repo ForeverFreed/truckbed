@@ -16,6 +16,7 @@ import { isTv } from "@/lib/tv";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { Artwork, type ArtShape } from "./Artwork";
 import { Icon } from "./Icon";
+import shared from "@/styles/shared.module.css";
 import s from "./MediaCard.module.css";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { PlayLink, usePlayOff } from "./PlayLink";
@@ -351,7 +352,7 @@ function CardMenu({
       label={label}
       focusOnClose={focusOnClose}
       trigger={
-        <button type="button" className={s.more} tabIndex={-1} aria-label={label}>
+        <button type="button" className={cx(s.more, shared.fingertip)} tabIndex={-1} aria-label={label}>
           <Icon icon={Ellipsis} size="sm" />
         </button>
       }

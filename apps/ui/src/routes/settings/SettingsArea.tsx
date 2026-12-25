@@ -14,6 +14,7 @@ import { usePageBack, usePageTitle, type Crumb } from "@/lib/pageTitle";
 import { useDraft } from "@/lib/useDraft";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ClearSearch } from "@/routes/ClearSearch";
+import shared from "@/styles/shared.module.css";
 import s from "./Settings.module.css";
 
 /** `subpages`: the page also answers `base/id/:sub` (a plugin's page). */
@@ -183,7 +184,7 @@ function PageList({ pages, base, compact, label }: { pages: AreaPage[]; base: st
       <ul className={compact ? s.navList : s.phoneList}>
         {pages.map((p) => (
           <li key={p.id}>
-            <NavLink to={`${base}/${p.id}`} className={compact ? s.navLink : s.phoneLink}>
+            <NavLink to={`${base}/${p.id}`} className={cx(compact ? s.navLink : s.phoneLink, shared.fingertip)}>
               <Icon icon={p.icon} size="md" />
               <span className={s.navLabel}>{p.label}</span>
               {!compact && <Icon icon={ChevronRight} size="sm" className={s.chevron} />}

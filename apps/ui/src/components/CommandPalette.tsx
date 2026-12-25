@@ -323,7 +323,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                           role="option"
                           tabIndex={-1}
                           aria-selected={i === current}
-                          className={cx(s.option, i === current && s.active)}
+                          className={cx(s.option, shared.fingertip, i === current && s.active)}
                           onMouseMove={() => i !== current && setActive(i)}
                           onClick={() => run(c)}
                         >

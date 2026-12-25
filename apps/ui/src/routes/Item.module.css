@@ -217,6 +217,20 @@
   text-decoration: underline;
 }
 
+/* Touch: the link reaches a fingertip's height into the space around the line, which stays where it is. */
+@media (pointer: coarse) {
+  .episodeTitle a {
+    --reach: calc((var(--hit-min) - 1.5rem) / 2);
+
+    display: inline-block;
+    min-inline-size: var(--hit-min);
+    margin-block-start: calc(var(--reach) * -1);
+    margin-block-end: calc(var(--reach) * -1);
+    padding-block-start: var(--reach);
+    padding-block-end: var(--reach);
+  }
+}
+
 .episodeOverview {
   display: -webkit-box;
   overflow: hidden;
