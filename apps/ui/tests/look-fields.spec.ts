@@ -171,3 +171,19 @@ test("a group in the filter builder has a line around it and no fill, so its fie
     await expectEdges(nested, `the group in ${theme}`, 4);
   });
 });
+
+test("the configurator says when a mark of a theme can't be seen in a dialog", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/appearance/new");
+  await expect(page.locator("[data-contrast-issues]")).toHaveAttribute("data-contrast-issues", "0");
+  // On a dialog's surface: a picked radio, and the dot of a status badge. #727272 is 3:1 on the
+  // surfaces under it and 2.9:1 there.
+  for (const mark of ["accentText", "success", "warning", "danger", "info"]) {
+    const color = page.locator(`[data-color="${mark}"]`);
+    const own = await color.inputValue();
+    await color.fill("#727272");
+    await expect(page.locator("[data-contrast-issues] li").filter({ hasText: "below the 3:1" }), mark).toHaveCount(1);
+    await color.fill(own);
+    await expect(page.locator("[data-contrast-issues]"), mark).toHaveAttribute("data-contrast-issues", "0");
+  }
+});
