@@ -20,6 +20,7 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 ## Conventions
 
 - **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart, `x-rescan` if existing titles only pick it up from a metadata refresh), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files; the env vars that do exist are listed under *Environment variables* below, and a new one gets added there. A technical setting's `x-docs` link points at a heading in `docs/settings.md`; renaming a heading breaks that link.
+- **Settings startup reads:** a value that could stop the server from starting is checked when it is saved ([decision](docs/decisions.md#a-saved-setting-cant-stop-the-server-from-starting)).
 - **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Handlers extract with `crate::extract`, not axum's own types. Every handler carries a `#[utoipa::path]`, so it appears in the contract. A route's request and answer types live beside it (as in `routes/history.rs`): new ones go there, and one in `dto.rs` moves when it is changed.
 - **UI:** `DESIGN.md` is the source of truth for all UI work, and a living document: change it when the owner changes the design.
   - **Reading order.** Read `DESIGN.md` §0–3 first and finish with the §19 checklist.
@@ -81,12 +82,17 @@ Comments are documentation, and the repo is public.
 - **ffmpeg runs.** Every ffmpeg/ffprobe run goes through a shared concurrency limit, and identical runs already in flight are merged. Temp files get unique names, never a fixed `<name>.tmp`.
 - **Blocking I/O.** No `std::fs` or blocking `Path::exists`/`is_dir` calls inside async functions. Use `tokio::fs` or `spawn_blocking`.
 - **Secret files.** A file that can hold secrets (`truckbed.toml`, tokens) is written with mode 0600 on Unix, and a rewrite keeps the existing file's mode.
+- **Timeouts.** Every await on something the server doesn't control (a provider, a mail server, a plugin call, a child process) has a wall-clock limit.
+- **Addresses in errors.** An HTTP client error loses its URL (`without_url()`) before it is logged or shown: addresses carry keys and tokens.
+- **Second routes.** Another way to the same data (an import, a bulk form, a stream) runs the same checks as the first.
 
 ## Tests and CI
 
 - **Fail, don't silently pass.** A test or script that can't do its job fails or shows as skipped; it never returns early as a pass. Gate real-tool tests with `#[ignore = "needs …"]` and run them with `--include-ignored` where the tool exists. Every wait loop ends with an explicit failure.
 - **No fixed sleeps.** Wait for something observable (`expect.poll`, `waitForFunction`, a status endpoint). To assert that something did *not* happen, first wait for a later event that does.
 - **Status before body.** Check the HTTP status before asserting on body fields, and never turn a failed JSON parse into `Null`.
+- **Refusal tests.** A test of a refusal fails when the guard is removed: it aims at something the caller could otherwise reach, with a real object.
+- **Limits under load.** Every cap and single-use counter has one test with overlapping requests, as in `crates/api/tests/api/limits.rs`.
 - **One API test binary.** The API's integration tests are modules of `crates/api/tests/api/main.rs`: a new file goes in that folder and gets a `mod` line there. A file directly under `tests/` becomes a test binary of its own and links the whole server again.
 - **Shared e2e server.** Every spec runs against one server, in parallel, except `*.firstrun.spec.ts`, which get a server of their own that isn't set up. A test that changes what other tests' pages show (a server setting, an installed plugin, a paused worker, a theme offered to everyone) goes in a `*.alone.spec.ts` file and restores the server in a `finally`; otherwise fake the answer with `page.route`.
 - **Spec routing.** A spec runs at every tier unless `ROUTED` in `apps/ui/playwright.config.ts` names the tiers it depends on: one for behavior that is the same at every size. Pure logic with no page goes in `LOGIC`. A whole spec is never skipped at runtime. `tests/routing.spec.ts` checks the names.
@@ -106,6 +112,9 @@ These add to the **UI** convention above.
 - **Live regions.** A live region stays mounted (only its text changes), and never sits on a value that changes more than about once a second.
 - **Mutations.** Toasts, Undo and cache writes go in `useMutation`'s own callbacks (or after `mutateAsync`), not per-call `mutate` callbacks that die on unmount. Mutations that write the same resource share a `scope`, so they run in order.
 - **Offline state.** Only a real network failure marks the server unreachable. A proxy's 502/503/504 is an HTTP error, not "offline".
+- **Code that loads later.** Every `lazy()` and dynamic `import()` has a failure path the viewer can recover from: a boundary for a component (DESIGN.md §9, page stopped), a handled rejection for anything else.
+- **Writes from queries.** Data that decides a write (a resume position, a chosen folder) never comes from a stale or placeholder query: wait for the fresh answer (`isPlaceholderData`).
+- **Form dialogs** are mounted only while open (`{editing && <RoleDialog … />}`), so a reopened one starts clean.
 
 ## Maintainer only
 

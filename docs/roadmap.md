@@ -424,6 +424,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-073** (`apps/ui/src/components/BulkBar.tsx`). Reported while fixing, not re-checked: the selection bar covers the card that has the focus after arrowing down (by 112 px on a phone, 60 on a tablet, 48 on a desktop), against `DESIGN.md` §13. Fix it together with the bar's tab order, which waits for a decision.
 - **UI-074** (`apps/ui/src/styles/base.css`). Reported while fixing, not re-checked: tabbing into the top bar on a scrolled page scrolls the page up (on a desktop from 600 px to 144), probably through the page's top scroll padding. Try a scroll margin on the page's content, as the save bar's form has.
 - **UI-075** (`apps/ui/src/routes/Player.tsx`). Reported while fixing, not re-checked: a finger doesn't extend the controls' 3 seconds, so they can fade during a long drag on the seek bar; and when an error appears while they are hidden, the top bar stays hidden until the next input (the error has a Back of its own).
+- **UI-076** (`apps/ui/src/App.tsx`). Read in the code, not run: when the file that loads plugin scripts can't be fetched (a page open across a server update), the `import()` rejects unhandled, the scripts don't run and nothing says so. Give it a failure path, as the player's engine has.
 
 **Polish**
 - **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter, so mis-indented blocks and uneven wrapping come back. Choose one (and its line width: the code wraps at about 170 columns today), reformat once, and run its check in the UI lint.
