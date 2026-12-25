@@ -9,10 +9,9 @@ use truckbed_core::model::{
     Permission, SettingsArea, StreamKind,
 };
 use truckbed_core::theme::{ThemeChoice, ThemeColors, ThemeId};
-use truckbed_db::items::{
-    Chapter, ChildSummary, ExternalSubtitle, ItemSummary, MediaFile, MediaStream,
-};
+use truckbed_db::items::{ChildSummary, ItemSummary};
 use truckbed_db::libraries::Library;
+use truckbed_db::media::{Chapter, ExternalSubtitle, MediaFile, MediaStream};
 use truckbed_db::users::User;
 use utoipa::{IntoParams, ToSchema};
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use truckbed_core::model::StreamKind;
-use truckbed_db::items::{MediaFile, MediaStream};
+use truckbed_db::media::{MediaFile, MediaStream};
 use truckbed_library::Prober;
 use truckbed_transcode::command::MEDIA_TIME_OFFSET_MS;
 use truckbed_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};

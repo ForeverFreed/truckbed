@@ -12,6 +12,7 @@ use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind};
 use truckbed_db::images;
 use truckbed_db::items::{self, Item, ItemMetadata};
+use truckbed_db::media;
 use truckbed_db::{Db, DbError};
 use truckbed_events::EventBus;
 use truckbed_library::MetadataRefresher;
@@ -356,7 +357,7 @@ impl MetadataService {
     // ---- movies and series ----------------------------------------------------------------
 
     async fn movie(&self, item: &Item) -> Result<(), MetadataError> {
-        let files = items::files_for_item(&self.db, item.id).await?;
+        let files = media::files_for_item(&self.db, item.id).await?;
         let first = files.first().map(|f| PathBuf::from(&f.path));
         let file_count = files.len();
         let dir = item.path.as_deref().map(PathBuf::from);
@@ -540,7 +541,7 @@ impl MetadataService {
     }
 
     async fn episode(&self, item: &Item, seasons: &mut SeasonCache) -> Result<(), MetadataError> {
-        let files = items::files_for_item(&self.db, item.id).await?;
+        let files = media::files_for_item(&self.db, item.id).await?;
         let file = files.first().map(|f| PathBuf::from(&f.path));
         let local = read_local(move || {
             let stem = file.as_deref().and_then(stem_of);

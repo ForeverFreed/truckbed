@@ -18,7 +18,7 @@ use truckbed_api::{AppState, AppStateInner, AuthConfig};
 use truckbed_auth::LoginLimiter;
 use truckbed_auth::mail::{Mailer, OutgoingEmail};
 use truckbed_core::model::StreamKind;
-use truckbed_db::items::{self, MediaStream, ProbeResult};
+use truckbed_db::media::{self, MediaStream, ProbeResult};
 use truckbed_db::{Db, sqlx};
 use truckbed_events::EventBus;
 use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
@@ -536,7 +536,7 @@ pub async fn movie(h: &Harness, title: &str) -> (i64, i64) {
     .fetch_one(db)
     .await
     .unwrap();
-    items::set_probe(
+    media::set_probe(
         &h.state.db,
         file,
         &ProbeResult {

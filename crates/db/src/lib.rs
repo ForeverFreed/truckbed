@@ -25,6 +25,7 @@ pub mod history;
 pub mod images;
 pub mod items;
 pub mod libraries;
+pub mod media;
 pub mod meta;
 pub mod metrics;
 pub mod notifications;
@@ -481,12 +482,12 @@ mod tests {
         let library = libraries::get(&db, 1).await.unwrap().unwrap();
         assert_eq!(library.paths, vec!["/media/films".to_owned()]);
         assert_eq!(items::get(&db, 1).await.unwrap().unwrap().title, "Alien");
-        let file = items::file(&db, 1).await.unwrap().unwrap();
+        let file = media::file(&db, 1).await.unwrap().unwrap();
         assert_eq!(file.size, 100);
-        let streams = items::streams(&db, 1).await.unwrap();
+        let streams = media::streams(&db, 1).await.unwrap();
         assert_eq!(streams.len(), 1);
         assert!(!streams[0].is_commentary);
-        assert_eq!(items::external_subtitles(&db, 1).await.unwrap().len(), 1);
+        assert_eq!(media::external_subtitles(&db, 1).await.unwrap().len(), 1);
         let (position, played): (i64, bool) = sqlx::query_as(
             "SELECT position_ms, played FROM user_item_data WHERE user_id = 1 AND item_id = 1",
         )
@@ -1052,7 +1053,7 @@ mod tests {
                 (3, None, None, None)
             ]
         );
-        let waiting = items::files_needing_probe(&db, 1).await.unwrap();
+        let waiting = media::files_needing_probe(&db, 1).await.unwrap();
         assert_eq!(waiting.iter().map(|f| f.id).collect::<Vec<_>>(), [2, 3]);
         db.close().await;
     }

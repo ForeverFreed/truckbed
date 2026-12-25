@@ -11,7 +11,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use truckbed_core::events::Event;
 use truckbed_core::model::{ItemKind, LibraryKind};
-use truckbed_db::items::{self, FileChange, NewExternalSubtitle, ScannedItem};
+use truckbed_db::items::{self, ScannedItem};
+use truckbed_db::media::{self, FileChange, NewExternalSubtitle};
 use truckbed_db::{Db, DbError};
 use truckbed_events::EventBus;
 
@@ -758,7 +759,7 @@ pub async fn mark_missing(
             .iter()
             .any(|folder| Path::new(path).starts_with(folder))
     };
-    let vanished: Vec<i64> = items::library_file_paths(db, library_id)
+    let vanished: Vec<i64> = media::library_file_paths(db, library_id)
         .await?
         .into_iter()
         .filter(|(_, path)| !found.seen.contains(path) && !unknown(path))
@@ -1315,7 +1316,7 @@ mod tests {
             ["Show", "Season 1", "Episode 2"],
             "only the episode that was gone"
         );
-        let files = items::library_file_paths(&db, library).await.unwrap();
+        let files = media::library_file_paths(&db, library).await.unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(report.removed, 1);
 

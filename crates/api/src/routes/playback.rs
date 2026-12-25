@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use truckbed_core::events::Event;
 use truckbed_core::model::{Permission, StreamKind};
-use truckbed_db::items;
+use truckbed_db::{items, media};
 use truckbed_transcode::decision::{
     self, AudioPlan, BurnSource, ClientCapabilities, PlayMode, Reason, VideoPlan,
 };
@@ -151,7 +151,7 @@ pub async fn start_playback(
             "only movies and episodes can be played",
         ));
     }
-    let files = items::files_for_item(&state.db, id).await?;
+    let files = media::files_for_item(&state.db, id).await?;
     let file = match req.file_id {
         Some(file_id) => files.into_iter().find(|f| f.id == file_id),
         None => files.into_iter().next(),
@@ -160,7 +160,7 @@ pub async fn start_playback(
     // The library index may not have reached this file (or is paused): analyze it now.
     let file = if file.probed_at.is_none() {
         state.library.analyse_now(&file).await?;
-        items::files_for_item(&state.db, id)
+        media::files_for_item(&state.db, id)
             .await?
             .into_iter()
             .find(|f| f.id == file.id)
@@ -183,9 +183,9 @@ pub async fn start_playback(
             "this file couldn't be analyzed, so it can't be played",
         ));
     }
-    let streams = items::streams(&state.db, file.id).await?;
-    let externals = items::external_subtitles(&state.db, file.id).await?;
-    let chapters = items::chapters(&state.db, file.id).await?;
+    let streams = media::streams(&state.db, file.id).await?;
+    let externals = media::external_subtitles(&state.db, file.id).await?;
+    let chapters = media::chapters(&state.db, file.id).await?;
     let burn = match req.burn_subtitle.as_deref() {
         None | Some("") => None,
         Some(key) => Some(match SubtitleKey::parse(key) {
@@ -206,7 +206,7 @@ pub async fn start_playback(
             None => return Err(ApiError::bad_request("invalid subtitle key")),
         }),
     };
-    let keyframes = items::keyframes(&state.db, file.id).await?;
+    let keyframes = media::keyframes(&state.db, file.id).await?;
     let replaces = req.replaces_session.as_deref();
     // Local or remote for the playback's whole life: by the address it started from, so a
     // playback that carries on from the one it replaces keeps that one's.
@@ -809,7 +809,7 @@ pub async fn subtitle(
     request: Request<Body>,
 ) -> ApiResult<Response> {
     visible_item(&state, &current, id).await?;
-    let file = items::file(&state.db, file_id)
+    let file = media::file(&state.db, file_id)
         .await?
         .filter(|f| f.item_id == id)
         .ok_or_else(|| ApiError::not_found("file"))?;
@@ -830,7 +830,7 @@ pub async fn subtitle(
     };
     let (input, stream, mtime_ms) = match key {
         SubtitleKey::Stream(index) => {
-            let streams = items::streams(&state.db, file.id).await?;
+            let streams = media::streams(&state.db, file.id).await?;
             let s = streams
                 .iter()
                 .find(|s| s.index == index && s.kind == Some(StreamKind::Subtitle))
@@ -853,7 +853,7 @@ pub async fn subtitle(
             )
         }
         SubtitleKey::External(ext_id) => {
-            let ext = items::external_subtitles(&state.db, file.id)
+            let ext = media::external_subtitles(&state.db, file.id)
                 .await?
                 .into_iter()
                 .find(|x| x.id == ext_id)

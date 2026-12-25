@@ -18,7 +18,7 @@ use truckbed_core::events::Event;
 use truckbed_core::logs::{LogLevel, LogLine};
 use truckbed_core::model::{Permission, SettingsArea};
 use truckbed_db::users::{self, User};
-use truckbed_db::{items, sessions};
+use truckbed_db::{items, media, sessions};
 use truckbed_library::scan::{MISSING_GRACE_DAYS, folder_available};
 use utoipa::IntoParams;
 
@@ -71,7 +71,7 @@ pub async fn problems(
     let mut folders = Vec::new();
     for lib in &libs {
         for path in &lib.paths {
-            let has_files = items::has_files_under(&state.db, lib.id, path).await?;
+            let has_files = media::has_files_under(&state.db, lib.id, path).await?;
             folders.push(folder_answers(path, FOLDER_TIMEOUT, move |folder| {
                 folder_available(folder, has_files, Duration::from_secs(1))
             }));
@@ -105,7 +105,7 @@ pub async fn problems(
         // What the last scan couldn't read or look up (the next clean scan clears it), and
         // files ffprobe refused (until they change, or a scan refreshes all metadata).
         let failures = lib.last_scan_failures
-            + items::probe_error_count(&state.db, lib.id)
+            + media::probe_error_count(&state.db, lib.id)
                 .await
                 .unwrap_or(0);
         if failures > 0 {

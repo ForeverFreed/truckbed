@@ -79,7 +79,8 @@ mod tests {
     use truckbed_core::model::{BuiltinRole, ItemKind, LibraryKind};
 
     use super::*;
-    use crate::items::{ScannedItem, upsert_file, upsert_scanned};
+    use crate::items::{ScannedItem, upsert_scanned};
+    use crate::media::upsert_file;
     use crate::{playlists, test_support, user_data};
 
     /// A show with two specials and two seasons of two episodes: Play starts with the first
