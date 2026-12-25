@@ -16,16 +16,13 @@ When work changes the status of an area, update this file in the same commit.
 
 ## Audit: medium findings *(planned)*
 
-A plan, not started. An audit in December 2026 left medium findings open, of which this plan still holds 26; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
+A plan, not started. An audit in December 2026 left medium findings open, of which this plan still holds 16; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
 
 **Still to settle**
 - Wave 4's simplifications are each proposed before they are done.
 
 **Wave 2: what is left of it**
 - **The bulk bar after the whole list** (`apps/ui/src/components/BulkBar.tsx`): after selecting a title, a keyboard user tabs through every other card to reach "Mark watched". It waits for a decision on whether a list is one tab stop. UICOMP-021.
-
-**Wave 3: the look** (one worktree, alone; [decision](decisions.md#controls-show-their-edge-and-their-state))
-- Contrast pairs, the phone tab marker, text over video, touch target sizes, widths as tokens, the contrast modes; every tier's baselines are remade and looked at. UICOMP-005, UICOMP-006, UICOMP-013, UICOMP-027, UICOMP-028, UICOMP-029, UICOMP-030, UICOMP-031, UICOMP-035, UICOMP-036.
 
 **Wave 4: cuts, simplifications and docs** (each cut is its own commit)
 - **Four themes** ([decision](decisions.md#themes)): TruckBed Dark, Light, Midnight and Aurora. SCOPE-007.
@@ -343,7 +340,7 @@ Decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their titl
 
 ## Maintainer tasks
 
-- [ ] The logo as the repository's social preview image (a GitHub setting), and better screenshots and media for the README.
+- [ ] The logo as the repository's social preview image (a GitHub setting), and better screenshots and media for the README: the ones there were taken before fields had an edge and before the marks for a button that is on and the current phone tab.
 
 ## Known issues
 
@@ -380,6 +377,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 
 **Smaller**
 - **UI-065** (`apps/ui/src/routes/admin/AdminUsers.tsx`, `crates/api/src/routes/users.rs`). The Add user form finds the email field of a 409 from the message's text, because creating and updating a user answer every conflict with the code `conflict`. Give the two conflicts codes of their own (`username_taken`, `email_taken`) and switch the form to them.
+- **UI-068** (`apps/ui/tests/verify-email.spec.ts`). Reported while fixing, not re-checked: the confirmation page's Try again test fails about one run in eighty (the heading "Email address confirmed" doesn't show), with and without the changes to the look. Read a failing run's trace before changing the test.
 - **UI-066** (`apps/ui/src/components/AddToPlaylist.tsx`, `apps/ui/src/App.tsx`, `apps/ui/src/components/SignInMethods.tsx`). Reported while fixing, not re-checked: when the answer to "create playlist" itself is lost, Create and add tried again still makes a second playlist; it needs one request that creates and fills, or a key the server recognizes a repeat by. The screen stays blank while the player's own code loads. Two calls in the sign-in methods and the test email put their messages in per-call `mutate` callbacks, which are dropped when the page is left.
 - **UI-033** (`apps/ui/src/routes/Player.tsx`). `PlayerView` (about 800 lines) still holds session start, the progress reports, the ended-session handling, keys and subtitle timing; the menus, overlays, engine and reconnect handling are their own modules. A reports hook needs an Effect Event across the hook boundary, which `react-hooks/rules-of-hooks` refuses: find a shape that passes the lint without mirrored refs, then extract the session and report logic.
 
