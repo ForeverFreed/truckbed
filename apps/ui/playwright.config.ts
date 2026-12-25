@@ -38,8 +38,8 @@ type Tier = "xs" | "md" | "lg" | "tv";
 export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
   // Touch input: a phone.
   { tiers: ["xs"], specs: ["touch.spec.ts"] },
-  // The same through a form's dialog or a menu, both a sheet at the bottom of a phone's screen, over
-  // its tab bar: the form most in their way.
+  // What a form or a menu sends, and where a refusal is said: on a phone both are a sheet at the
+  // bottom edge, where the tab bar and the toasts are.
   {
     tiers: ["xs"],
     specs: [
