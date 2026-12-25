@@ -75,7 +75,7 @@ async fn only_the_playbacks_own_file_is_served() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
 
-    let (_, viewer) = user(&h, &admin, "viewer", json!({"allLibraries": true})).await;
+    let (_, viewer) = user(&h, &admin, "viewer", json!({})).await;
     for (what, url, token) in [
         (
             "an unknown session",

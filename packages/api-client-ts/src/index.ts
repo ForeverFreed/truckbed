@@ -10,7 +10,6 @@ export type ApiErrorBody = Schemas["ApiErrorBody"];
 export type User = Schemas["UserDto"];
 export type LanguageDefaults = Schemas["LanguageDefaults"];
 export type SubtitleMode = Schemas["SubtitleMode"];
-export type Role = Schemas["Role"];
 export type Library = Schemas["LibraryDto"];
 export type LibraryKind = Schemas["LibraryKind"];
 export type LibraryActivity = Schemas["LibraryActivity"];

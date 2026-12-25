@@ -6,7 +6,7 @@ use truckbed_core::language::LanguageDefaults;
 use truckbed_core::model::SubtitleMode;
 use truckbed_core::model::{
     BuiltinRole, BuiltinTheme, ColorScheme, ImageKind, ItemKind, LibraryAccess, LibraryKind,
-    Permission, Role, SettingsArea, StreamKind,
+    Permission, SettingsArea, StreamKind,
 };
 use truckbed_core::theme::{ThemeChoice, ThemeColors, ThemeId};
 use truckbed_db::items::{
@@ -26,9 +26,6 @@ pub struct UserDto {
     pub id: i64,
     pub username: String,
     pub display_name: String,
-    /// `admin` for an account in the built-in Admin role, `user` for every other role. From
-    /// before roles were configurable: read `roleId` and `permissions` instead.
-    pub role: Role,
     /// The account's role (`GET /roles`).
     pub role_id: i64,
     pub role_name: String,
@@ -89,7 +86,6 @@ pub struct UserDto {
 impl From<User> for UserDto {
     fn from(u: User) -> Self {
         Self {
-            role: u.legacy_role(),
             id: u.id,
             username: u.username,
             display_name: u.display_name,
@@ -431,15 +427,9 @@ pub struct CreateUserRequest {
     pub display_name: Option<String>,
     /// The account's role. Default: the default role.
     pub role_id: Option<i64>,
-    /// From before roles were configurable, and ignored when `roleId` is sent: `admin` is
-    /// the built-in Admin role, `user` the default role.
-    pub role: Option<Role>,
     /// Where the account's libraries come from. Default: `role`. A role with full library
     /// access (the built-in Admin role, or one with `manage_libraries`) only takes `role`.
     pub library_access: Option<LibraryAccess>,
-    /// From before roles were configurable, and ignored when `libraryAccess` is sent:
-    /// `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
-    pub all_libraries: Option<bool>,
     /// The account's own library list, used by `role_plus` and `own`.
     #[serde(default)]
     pub library_ids: Vec<i64>,
@@ -452,10 +442,6 @@ fn default_true() -> bool {
 }
 
 /// Changes to an account; fields left out stay as they are.
-///
-/// The fields from before roles were configurable (`role`, `allLibraries`) change something
-/// only when they differ from what the account's `role`, `allLibraries` and `libraryIds`
-/// say now, so a client that sends back the account as it read it changes nothing.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateUserRequest {
@@ -465,16 +451,9 @@ pub struct UpdateUserRequest {
     /// Moves the account to this role. Nobody but a member of the built-in Admin role can
     /// change their own role.
     pub role_id: Option<i64>,
-    /// Ignored when `roleId` is sent. `admin` moves an account that isn't in the built-in
-    /// Admin role into it; `user` moves one that is to the default role.
-    pub role: Option<Role>,
     /// Where the account's libraries come from. A role with full library access only takes
     /// `role`; an account moved into such a role goes back to `role` by itself.
     pub library_access: Option<LibraryAccess>,
-    /// Ignored when `libraryAccess` is sent. `true` sets `libraryAccess: "role"` for an
-    /// account that doesn't see every library now. `false` sets `"own"` with `libraryIds`
-    /// (left out: the libraries it sees now), unless that is what it sees already.
-    pub all_libraries: Option<bool>,
     /// Replaces the account's own library list (`ownLibraryIds`).
     pub library_ids: Option<Vec<i64>>,
     pub disabled: Option<bool>,

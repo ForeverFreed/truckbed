@@ -13,7 +13,7 @@ use crate::direct_play::{CONTENT, film_on_disk};
 /// URL that carries the token, checked to serve the file.
 async fn token_url(h: &Harness, admin: &str) -> (i64, String) {
     let (item, _) = film_on_disk(h, "Film").await;
-    let (viewer, session) = user(h, admin, "viewer", json!({"allLibraries": true})).await;
+    let (viewer, session) = user(h, admin, "viewer", json!({})).await;
     let mut body = direct();
     body["streamToken"] = true.into();
     let info = h

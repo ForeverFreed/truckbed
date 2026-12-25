@@ -419,7 +419,7 @@ mod tests {
     use crate::items::{ScannedItem, upsert_scanned};
     use crate::test_support;
     use crate::user_data;
-    use truckbed_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, LibraryKind};
 
     async fn item(
         db: &Db,
@@ -477,7 +477,7 @@ mod tests {
 
     async fn fixture() -> Fixture {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let films = test_support::library(&db, LibraryKind::Movies).await;
         let shows = test_support::library(&db, LibraryKind::Shows).await;
         let alien = item(&db, films, None, ItemKind::Movie, "movie:a", "Alien", None).await;
@@ -612,7 +612,7 @@ mod tests {
             play(&f, f.heat, 2).await,
             play(&f, f.ep1, 3).await,
         ];
-        let other = test_support::user(&f.db, "other", Role::User).await;
+        let other = test_support::user(&f.db, "other", BuiltinRole::Default).await;
         insert(&f.db, other, f.alien, 4, &progress(1, PlayMode::Direct))
             .await
             .unwrap();
@@ -683,7 +683,7 @@ mod tests {
             ),
             (2, 40_000, Some(2_000))
         );
-        let other = test_support::user(&f.db, "other", Role::User).await;
+        let other = test_support::user(&f.db, "other", BuiltinRole::Default).await;
         let totals = user_totals(&f.db, None).await.unwrap();
         let other = totals.iter().find(|t| t.user_id == other).unwrap();
         assert_eq!(
@@ -783,7 +783,7 @@ mod tests {
         user_data::set_progress(&f.db, f.user, f.heat, 600_000, Some(6_000_000))
             .await
             .unwrap();
-        let other = test_support::user(&f.db, "other", Role::User).await;
+        let other = test_support::user(&f.db, "other", BuiltinRole::Default).await;
         user_data::set_played(&f.db, other, f.alien, true)
             .await
             .unwrap();

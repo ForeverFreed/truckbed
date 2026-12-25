@@ -2316,7 +2316,7 @@ pub async fn external_subtitles(db: &Db, file_id: i64) -> Result<Vec<ExternalSub
 mod tests {
     use super::*;
     use crate::test_support;
-    use truckbed_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, LibraryKind};
 
     fn scanned<'a>(lib: i64, kind: ItemKind, identity: &'a str, title: &'a str) -> ScannedItem<'a> {
         ScannedItem {
@@ -2383,7 +2383,7 @@ mod tests {
     #[tokio::test]
     async fn titles_are_found_without_regard_to_case_and_accents() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         for title in [
             "Amélie",
@@ -2722,7 +2722,7 @@ mod tests {
     #[tokio::test]
     async fn watched_follows_the_list_condition() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "ann", truckbed_core::model::Role::Admin).await;
+        let user = test_support::user(&db, "ann", truckbed_core::model::BuiltinRole::Admin).await;
         let lib = test_support::library(&db, truckbed_core::model::LibraryKind::Shows).await;
         let insert = async |parent: Option<i64>, kind: &str, name: &str| -> i64 {
             sqlx::query_scalar(
@@ -2766,7 +2766,7 @@ mod tests {
     #[tokio::test]
     async fn library_filters_and_options() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         let scope = movie_with_video(&db, lib, "Scope", 4_000, (1920, 800, "h264", None)).await;
         let uhd =
@@ -3057,7 +3057,7 @@ mod tests {
     #[tokio::test]
     async fn sort_by_resolution_takes_the_best_file_and_puts_titles_without_one_last() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         for (title, size) in [
             ("Scope", (1920, 800)),
@@ -3148,7 +3148,7 @@ mod tests {
     #[tokio::test]
     async fn sort_by_release_date_counts_a_bare_year_as_its_first_of_january() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         for (title, year, date) in [
             ("Dated", Some(1999), Some("1999-05-01")),
@@ -3192,7 +3192,7 @@ mod tests {
     #[tokio::test]
     async fn genre_sections_group_titles_case_insensitively() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         let mut ids = std::collections::HashMap::new();
         for (title, genres) in [
@@ -3284,7 +3284,7 @@ mod tests {
     #[tokio::test]
     async fn similar_by_shared_genres() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         let mut ids = vec![];
         for (title, genres) in [
@@ -3501,7 +3501,7 @@ mod tests {
     #[tokio::test]
     async fn browse_with_watch_state_and_access_filter() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Shows).await;
 
         let (series, _) =
@@ -3704,7 +3704,7 @@ mod tests {
     #[tokio::test]
     async fn missing_titles_and_files_are_left_out() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         let uhd = (3840, 2160, "hevc", Some("hdr10"));
         let gone = movie_with_video(&db, lib, "Gone", 500, uhd).await;

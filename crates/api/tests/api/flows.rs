@@ -98,7 +98,7 @@ async fn series_next_episode_and_user_track_preferences() {
         .post(
             "/api/v1/users",
             Some(&admin),
-            json!({"username":"other", "password":"other password 1", "allLibraries":true}),
+            json!({"username":"other", "password":"other password 1"}),
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED);
@@ -226,7 +226,7 @@ async fn setup_then_login_and_throttling() {
     );
 
     let me = h.get("/api/v1/auth/me", Some(&token)).await;
-    assert_eq!(me.json_ok()["role"], "admin");
+    assert_eq!(me.json_ok()["roleName"], "Admin");
 
     assert_eq!(
         h.login("ADMIN", "correct horse battery").await.status,
@@ -421,7 +421,7 @@ async fn library_access_decides_what_a_user_sees() {
         .post(
             "/api/v1/users",
             Some(&admin),
-            json!({"username": "kid", "password": "kid password 1", "allLibraries": false, "libraryIds": []}),
+            json!({"username": "kid", "password": "kid password 1", "libraryAccess": "own", "libraryIds": []}),
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED);
@@ -672,7 +672,7 @@ impl Samples {
             .post(
                 "/api/v1/users",
                 Some(&admin),
-                json!({"username": "guest", "password": "guest password", "allLibraries": true}),
+                json!({"username": "guest", "password": "guest password"}),
             )
             .await;
         assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
@@ -1829,7 +1829,7 @@ async fn settings_are_viewed_validated_and_saved() {
     h.post(
         "/api/v1/users",
         Some(&admin),
-        json!({"username": "plain", "password": "plain password", "allLibraries": true}),
+        json!({"username": "plain", "password": "plain password"}),
     )
     .await;
     let user = h.login("plain", "plain password").await.json_ok()["token"]
@@ -1911,7 +1911,7 @@ async fn preferences_round_trip_and_are_per_user() {
         .post(
             "/api/v1/users",
             Some(&admin),
-            json!({"username": "kid", "password": "kid password 1", "role": "user"}),
+            json!({"username": "kid", "password": "kid password 1"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json());
@@ -2233,7 +2233,7 @@ async fn library_filters_similar_and_bad_params() {
     h.post(
         "/api/v1/users",
         Some(&admin),
-        json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
+        json!({"username": "sam", "password": "sam password 1"}),
     )
     .await;
     let sam = h.login("sam", "sam password 1").await.json_ok()["token"]
@@ -2280,7 +2280,7 @@ async fn sam_on_two_devices(h: &Harness, admin: &str) -> (i64, String, String) {
     h.post(
         "/api/v1/users",
         Some(admin),
-        json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
+        json!({"username": "sam", "password": "sam password 1"}),
     )
     .await;
     let login = |device: &'static str| {
@@ -2519,6 +2519,35 @@ async fn problems_name_a_missing_library_folder_and_logged_errors() {
     assert_eq!(problems[1]["params"]["count"], "1");
 }
 
+/// A stored library view the server can't read (its sort is none there is) is the default
+/// view, not an error: for a smart view, and for the remembered views in the preferences.
+#[tokio::test]
+async fn a_stored_view_with_an_unknown_sort_is_the_default_view() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (library, _folder) = films_library(&h).await;
+    let db = &h.state.db;
+    let query = r#"{"sort":"year","order":"desc","search":"x"}"#;
+    truckbed_db::views::create(db, 1, library, "By year", query)
+        .await
+        .unwrap()
+        .unwrap();
+    let preferences = json!({"libraries": {library.to_string(): {"sort": "year", "view": "list"}}});
+    truckbed_db::user_data::set_preferences(db, 1, &preferences.to_string())
+        .await
+        .unwrap();
+
+    let views = h.get("/api/v1/me/views", Some(&admin)).await.json_ok();
+    assert_eq!(views[0]["name"], "By year");
+    let query = &views[0]["query"];
+    assert_eq!(
+        json!([query["sort"], query["order"], query["search"]]),
+        json!(["title", "asc", null])
+    );
+    let preferences = h.get("/api/v1/me/preferences", Some(&admin)).await;
+    assert_eq!(preferences.json_ok()["libraries"], json!({}));
+}
+
 /// A movie library "Films" over an empty folder, created without a scan, so the test's own
 /// rows stay. Returns its id and the folder.
 async fn films_library(h: &Harness) -> (i64, tempfile::TempDir) {
@@ -2689,8 +2718,8 @@ async fn own_profile_name_and_picture() {
         .await;
     assert!(r.status.is_client_error(), "can't change anything else");
     assert_eq!(
-        h.get("/api/v1/auth/me", Some(&sam)).await.json_ok()["role"],
-        "user"
+        h.get("/api/v1/auth/me", Some(&sam)).await.json_ok()["roleName"],
+        "User"
     );
 
     // Picture: any shape in, a small upright square JPEG out.
@@ -2801,7 +2830,7 @@ async fn sign_in_throttling_follows_the_account() {
         .post(
             "/api/v1/users",
             Some(&admin),
-            json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
+            json!({"username": "sam", "password": "sam password 1"}),
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED);

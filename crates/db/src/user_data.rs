@@ -149,12 +149,12 @@ mod tests {
     use super::*;
     use crate::items::{ScannedItem, upsert_scanned};
     use crate::test_support;
-    use truckbed_core::model::{ItemKind, LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, ItemKind, LibraryKind};
 
     #[tokio::test]
     async fn progress_thresholds_and_played_toggle() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "u", Role::User).await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         let (movie, _) = upsert_scanned(
             &db,

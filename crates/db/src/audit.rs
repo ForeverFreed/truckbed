@@ -111,7 +111,7 @@ pub async fn list(db: &Db, limit: i64, before: Option<i64>) -> Result<Vec<AuditE
 mod tests {
     use super::*;
     use crate::test_support;
-    use truckbed_core::model::Role;
+    use truckbed_core::model::BuiltinRole;
 
     #[test]
     fn actions_round_trip_through_their_text() {
@@ -128,7 +128,7 @@ mod tests {
     #[tokio::test]
     async fn records_and_pages_newest_first() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "ann", Role::Admin).await;
+        let user = test_support::user(&db, "ann", BuiltinRole::Admin).await;
         let a = record(&db, user, "ann", AuditAction::Save, "[1]")
             .await
             .unwrap();
@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(older[0].changes, "[1]");
 
         // Deleting the user keeps the entry and its name.
-        test_support::user(&db, "owner", Role::Admin).await;
+        test_support::user(&db, "owner", BuiltinRole::Admin).await;
         crate::users::delete(&db, user).await.unwrap();
         let kept = list(&db, 10, None).await.unwrap();
         assert_eq!(kept[0].user_id, None);

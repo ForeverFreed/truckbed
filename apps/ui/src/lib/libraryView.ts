@@ -29,12 +29,6 @@ export const SORTS: { value: SortField; defaultOrder: SortOrder }[] = [
 ];
 
 /**
- * Sort values from before the current API, as old URLs and bookmarks carry them: sort by year
- * became sort by release date.
- */
-const OLD_SORTS: Record<string, SortField> = { year: "release_date" };
-
-/**
  * What tells a file detail (size, resolution, codec, HDR). A role without file details gets
  * none of them from the server, which also refuses to sort or filter by them: the order and
  * the matches would tell what the fields don't.
@@ -81,9 +75,11 @@ export function defaultOrder(sort: SortField): SortOrder {
 }
 
 export function parseView(params: URLSearchParams): LibraryViewState {
-  const rawSort = params.get("sort") ?? "";
-  const sort: SortField = SORTS.find((x) => x.value === rawSort)?.value ?? OLD_SORTS[rawSort] ?? "title";
-  const rawOrder = params.get("order");
+  const rawSort = params.get("sort");
+  const known = SORTS.find((x) => x.value === rawSort)?.value;
+  const sort: SortField = known ?? "title";
+  // An order was chosen for the sort beside it, so it falls away with a sort there isn't.
+  const rawOrder = rawSort && !known ? null : params.get("order");
   const order: SortOrder = rawOrder === "asc" || rawOrder === "desc" ? rawOrder : defaultOrder(sort);
   const added = Number(params.get("added"));
   return {

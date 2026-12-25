@@ -136,8 +136,7 @@ pub async fn create_user(
     valid_username(&req.username)?;
     valid_password(&req.password)?;
     let email = email_change(req.email)?.flatten();
-    let role = super::roles::role_for_new(&state, req.role_id, req.role).await?;
-    let library_access = super::roles::access_for_new(&role, req.library_access, req.all_libraries);
+    let role = super::roles::role_for_new(&state, req.role_id).await?;
     let hash = truckbed_auth::hash_password(req.password).await?;
     let id = users::create_as(
         &state.db,
@@ -146,7 +145,7 @@ pub async fn create_user(
             username: req.username,
             password_hash: hash,
             role: super::roles::by_id(&role),
-            library_access,
+            library_access: req.library_access.unwrap_or(LibraryAccess::Role),
             library_ids: req.library_ids,
             email_verified: email.is_some(),
             email,
@@ -159,45 +158,6 @@ pub async fn create_user(
         .await?
         .ok_or_else(|| ApiError::internal("user vanished"))?;
     Ok((StatusCode::CREATED, Json(user.into())))
-}
-
-/// The library change an update asks for: the new mode and the new own list, each `None` to
-/// leave it. `full_access` says the account's role (after the update) sees every library.
-fn library_change(
-    existing: &User,
-    full_access: bool,
-    library_access: Option<LibraryAccess>,
-    legacy_all_libraries: Option<bool>,
-    library_ids: Option<Vec<i64>>,
-) -> (Option<LibraryAccess>, Option<Vec<i64>>) {
-    if let Some(mode) = library_access {
-        return (Some(mode), library_ids);
-    }
-    if full_access {
-        // The older fields mean nothing here; a list of the account's own is still stored.
-        return (None, library_ids.filter(|_| legacy_all_libraries.is_none()));
-    }
-    match legacy_all_libraries {
-        None => (None, library_ids),
-        Some(true) if existing.all_libraries => (None, None),
-        Some(true) => (Some(LibraryAccess::Role), None),
-        Some(false) => {
-            let mut ids = library_ids.unwrap_or_else(|| {
-                if existing.all_libraries {
-                    existing.own_library_ids.clone()
-                } else {
-                    existing.library_ids.clone()
-                }
-            });
-            ids.sort_unstable();
-            ids.dedup();
-            if !existing.all_libraries && ids == existing.library_ids {
-                (None, None)
-            } else {
-                (Some(LibraryAccess::Own), Some(ids))
-            }
-        }
-    }
 }
 
 /// Changes an account. Resetting the password or disabling signs the user out everywhere.
@@ -219,12 +179,9 @@ pub async fn update_user(
 ) -> ApiResult<Json<UserDto>> {
     let existing = password_target(&state, &actor.user, id).await?;
     // The role, when the request names another one than the account has.
-    let new_role = match (req.role_id, req.role) {
-        (Some(role_id), _) if role_id != existing.role_id => {
-            Some(super::roles::role_for_new(&state, Some(role_id), None).await?)
-        }
-        (None, Some(legacy)) if legacy != existing.legacy_role() => {
-            Some(super::roles::role_for_new(&state, None, Some(legacy)).await?)
+    let new_role = match req.role_id {
+        Some(role_id) if role_id != existing.role_id => {
+            Some(super::roles::role_for_new(&state, Some(role_id)).await?)
         }
         _ => None,
     };
@@ -234,17 +191,6 @@ pub async fn update_user(
     if id == actor.user.id && req.disabled == Some(true) {
         return Err(ApiError::conflict("you can't disable your own account"));
     }
-    let full_access = match &new_role {
-        Some(role) => role.full_library_access(),
-        None => truckbed_db::roles::full_library_access(existing.builtin, existing.permissions),
-    };
-    let (library_access, library_ids) = library_change(
-        &existing,
-        full_access,
-        req.library_access,
-        req.all_libraries,
-        req.library_ids,
-    );
     let password_hash = match req.password {
         Some(password) => {
             valid_password(&password)?;
@@ -267,8 +213,8 @@ pub async fn update_user(
             display_name: display_name(req.display_name)?,
             password_hash,
             role: new_role.as_ref().map(super::roles::by_id),
-            library_access,
-            library_ids,
+            library_access: req.library_access,
+            library_ids: req.library_ids,
             disabled: req.disabled,
             email,
             email_verified,

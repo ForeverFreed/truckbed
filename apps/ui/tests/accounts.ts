@@ -17,7 +17,7 @@ export async function adminApi(): Promise<APIRequestContext> {
 
 /** A user of this test's own (409: made by an earlier attempt, fine). */
 export async function createUser(api: APIRequestContext, username: string, email?: string) {
-  const res = await api.post("/api/v1/users", { data: { username, password: PASSWORD, allLibraries: true, email: email ?? null } });
+  const res = await api.post("/api/v1/users", { data: { username, password: PASSWORD, email: email ?? null } });
   expect([201, 409]).toContain(res.status());
 }
 

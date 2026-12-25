@@ -95,17 +95,6 @@ impl ItemKind {
 }
 
 string_enum! {
-    /// The two-value role of the API's `role` fields, from before roles were configurable:
-    /// whether an account is in the built-in Admin role.
-    Role {
-        /// In the built-in Admin role.
-        Admin => "admin",
-        /// In any other role.
-        User => "user",
-    }
-}
-
-string_enum! {
     /// The roles every server has. They can't be deleted.
     BuiltinRole {
         /// Full access: every permission, every library, file details. Only its name can

@@ -88,6 +88,55 @@ test("a view put back to the default stays that way when the library is chosen a
   await expect(list(page)).toHaveCount(0);
 });
 
+test("a sort there isn't shows the library in its default order, from an address, a remembered view and a saved view", async ({ page }, info) => {
+  await mine(page, info, "view-unknown-sort");
+  const path = await libraryPath(page, "Catalog");
+  const id = path.split("/").pop()!;
+  const filters = { played: null, resolutions: [], codecs: [], hdr: null, addedWithinDays: null, missingMetadata: null };
+  const unknown = { sort: "year", order: "desc", group: "none", filters };
+  const asked: string[] = [];
+  const refused: string[] = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    if (/\/libraries\/\d+\/items$/.test(url.pathname)) asked.push(`${url.searchParams.get("sort")} ${url.searchParams.get("order")}`);
+  });
+  page.on("response", (r) => r.status() >= 400 && refused.push(`${r.status()} ${r.url()}`));
+  /** The titles from A, however often the page asked for them; the address stays as it is. */
+  const inDefaultOrder = async (what: string) => {
+    await expect(page.getByRole("combobox", { name: "Sort by" }), what).toHaveText("Title");
+    await expect(page.getByRole("button", { name: "Ascending. Switch to descending" }), what).toBeVisible();
+    await expect(page.getByText("260 items", { exact: true }), what).toBeVisible();
+    await settled(page);
+    const [address, requests] = [page.url(), asked.length];
+    await idle(page);
+    expect(page.url(), what).toBe(address);
+    expect(asked, `${what}: no request once the page has settled`).toHaveLength(requests);
+    expect([...new Set(asked)], what).toEqual(["title asc"]);
+    expect(refused, what).toEqual([]);
+    asked.length = 0;
+  };
+
+  await page.goto(`${path}?sort=year`);
+  await inDefaultOrder("an address");
+  await page.goto(`${path}?sort=year&order=desc`);
+  await inDefaultOrder("an address with an order");
+
+  await page.route("**/api/v1/me/preferences", async (route) => {
+    const res = await route.fetch();
+    const saved = (await res.json()) as object;
+    await route.fulfill({ response: res, json: { ...saved, libraries: { [id]: { ...unknown, view: "list", columns: ["title"] } } } });
+  });
+  await page.goto(path);
+  await expect(list(page), "the rest of the remembered view applies").toBeVisible();
+  await inDefaultOrder("a remembered view");
+
+  await page.route("**/api/v1/me/views", (route) => route.fulfill({ json: [{ id: 1, libraryId: Number(id), name: "By year", query: { ...unknown, search: null, filter: null } }] }));
+  await page.goto("/libraries");
+  await page.getByRole("main").getByRole("link", { name: /^By year/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "By year" })).toBeVisible();
+  await inDefaultOrder("a saved view");
+});
+
 // ---- a later page that fails ---------------------------------------------------------------
 
 /** The server refuses the library's second hundred titles until told otherwise. */

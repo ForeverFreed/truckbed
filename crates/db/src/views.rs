@@ -103,7 +103,7 @@ pub async fn delete(db: &Db, user_id: i64, id: i64) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use truckbed_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, LibraryKind};
 
     use super::*;
     use crate::test_support;
@@ -111,8 +111,8 @@ mod tests {
     #[tokio::test]
     async fn views_are_per_user_in_order_and_go_with_their_library() {
         let db = test_support::db().await;
-        let a = test_support::user(&db, "a", Role::User).await;
-        let b = test_support::user(&db, "b", Role::User).await;
+        let a = test_support::user(&db, "a", BuiltinRole::Default).await;
+        let b = test_support::user(&db, "b", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
 
         let first = create(&db, a, lib, "Unwatched 4K", "{}")
