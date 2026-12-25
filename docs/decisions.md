@@ -471,6 +471,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Answers can't run in the app's origin:** every answer carries `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`, so a plugin's HTML opened in a tab has no access to the viewer's session.
 - **Approval:** answering requests is one capability, shown with the list of routes. A plugin that starts to provide `routes` waits for approval again; an approved one that changes its list doesn't.
 - **Compatibility:** plugins built for 1.0 keep loading; a test loads one built against the 1.0 interface.
+- **One interface before the first release** *(planned)*: `routes` is part of `truckbed:plugin@1.0.0`, the only version there is. The frozen copy of an earlier 1.0 and the test plugin built against it go, and the host binds every export. From the first tag on, 1.x versions only add, and how an added export may be missing is decided with the first one.
 
 ### Plugin UI extensions
 
@@ -625,6 +626,9 @@ Several controls were told apart only by a faint fill or by color, under the con
 *2026-12-02. The principle is decided; the numbers are proposed ([open question](roadmap.md#open-questions)).*
 
 - **In force from the first tagged release:** until then a breaking change is free, and nothing has to be kept for clients that never existed. The migrations stay as they are, so a database made by any commit still opens.
+- **What is still kept for clients that never existed goes** *(planned)*: `manage_settings` as a permission on the wire (settings are granted by area), the fields `PUT /me/preferences` keeps when a request leaves them out, and ending someone else's playback with `DELETE /playback/{session}` (stopping it is `POST /playback/{session}/stop`).
+- **A request body names only what its route knows** *(planned)*: a field the route doesn't define is refused with 400, not ignored. A field a client believes in must not silently do nothing: an account meant to be limited was created unlimited that way. A body that belongs to a plugin is passed on as it is.
+- **So a client asks before it sends something newer** *(planned)*: a new optional field is an addition for answers, and for requests only towards a server that knows it. Clients check what the server can do (Discovery, below) instead of sending a field and hoping.
 - **HTTP API:** `/api/v1` changes are additive only (new endpoints, optional fields, enum values clients must tolerate). Removing or changing meaning needs a deprecation of at least two minor releases or six months, whichever is longer, ending in `/api/v2`.
 - **Discovery** *(planned)*: the public `GET /system/info` reports the supported API version range and feature flags, so clients check features instead of versions.
 - **Client identification** *(planned)*: clients send their kind and version in a header; the server can refuse one below a minimum version with a clear error code.
