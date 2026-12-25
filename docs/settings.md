@@ -126,9 +126,7 @@ viewer is told why and can carry on. Nothing else ends a paused playback while i
 open. When the player has gone (a crashed browser, a lost connection), the playback ends by
 itself after about five minutes and its conversion is free again.
 
-An older `truckbed.toml` with `max_transcodes` still works: it sets both caps (each one the
-file doesn't set), the server log says so at startup, and the next save of the transcoding
-settings writes the two new keys and drops the old one. Changes apply after a restart.
+Changes to the caps apply after a restart.
 
 ## Qualities per playback
 

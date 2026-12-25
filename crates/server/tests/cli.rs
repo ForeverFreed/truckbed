@@ -641,10 +641,11 @@ fn a_variable_that_names_no_setting_is_left_out() {
 }
 
 /// Settings that earlier versions had, as `section.key` with a value they took, sorted.
-const REMOVED: [(&str, &str); 5] = [
+const REMOVED: [(&str, &str); 6] = [
     ("metrics.sample_seconds", "30"),
     ("transcoding.hardware_encode_off", "[\"h264\"]"),
     ("transcoding.idle_timeout_seconds", "60"),
+    ("transcoding.max_transcodes", "2"),
     ("transcoding.segment_seconds", "4"),
     ("transcoding.throttle_seconds", "120"),
 ];

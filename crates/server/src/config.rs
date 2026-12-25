@@ -1134,22 +1134,6 @@ impl SettingsSection for TranscodingSettings {
     const TITLE: &'static str = "Transcoding";
     const AREA: SettingsArea = SettingsArea::Transcoding;
     const CATEGORY: &'static str = "transcoding";
-    /// One cap for every encoder, before it split into one per kind.
-    const RETIRED: &'static [&'static str] = &["max_transcodes"];
-
-    fn upgrade(values: &mut Map<String, Value>) -> Vec<String> {
-        let Some(both) = values.get("max_transcodes").cloned() else {
-            return Vec::new();
-        };
-        for key in ["max_cpu_transcodes", "max_gpu_transcodes"] {
-            values.entry(key).or_insert_with(|| both.clone());
-        }
-        vec![format!(
-            "transcoding.max_transcodes is now two settings, max_cpu_transcodes and \
-             max_gpu_transcodes; {both} is used for each one that isn't set. The old key is \
-             removed the next time the transcoding settings are saved."
-        )]
-    }
 
     fn validate(&self) -> Result<(), String> {
         if self.max_cpu_transcodes == 0 {
@@ -1324,53 +1308,18 @@ mod tests {
     }
 
     #[test]
-    fn the_old_transcode_cap_sets_both_and_goes_at_the_next_save() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("truckbed.toml");
-        let defaults = TranscodingSettings::default();
-        assert_eq!(
-            (defaults.max_cpu_transcodes, defaults.max_gpu_transcodes),
-            (4, 4)
-        );
-        std::fs::write(&file, "[transcoding]\nmax_transcodes = 2\n").unwrap();
-        let loaded = registry().load(Some(&file)).unwrap();
-        let t: TranscodingSettings = loaded.settings.get();
-        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (2, 2));
-        assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
-        assert!(loaded.warnings[0].contains("max_transcodes"));
-
-        std::fs::write(
-            &file,
-            "[transcoding]\nmax_transcodes = 2\nmax_gpu_transcodes = 6\n",
-        )
-        .unwrap();
-        let t: TranscodingSettings = registry().load(Some(&file)).unwrap().settings.get();
-        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (2, 6));
-        std::fs::write(&file, "[transcoding]\nmax_transcodes = 0\n").unwrap();
-        let e = registry().load(Some(&file)).unwrap_err().to_string();
-        assert!(e.contains("max_cpu_transcodes must be at least 1"), "{e}");
-
-        // Saved the way the settings API saves a section: the old key's value is kept.
-        std::fs::write(&file, "[transcoding]\nmax_transcodes = 2\n").unwrap();
-        let loaded = registry()
-            .save_section(
-                &file,
-                "transcoding",
-                serde_json::json!({ "max_cpu_transcodes": 3 })
-                    .as_object()
-                    .unwrap(),
-            )
-            .unwrap();
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-        let t: TranscodingSettings = loaded.settings.get();
-        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (3, 2));
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("max_transcodes ="), "{text}");
-        let bad = TranscodingSettings {
-            max_gpu_transcodes: 0,
+    fn each_kind_of_encoder_converts_at_least_one_video() {
+        let with = |max_cpu_transcodes, max_gpu_transcodes| TranscodingSettings {
+            max_cpu_transcodes,
+            max_gpu_transcodes,
             ..Default::default()
         };
-        assert!(bad.validate().unwrap_err().contains("max_gpu_transcodes"));
+        assert_eq!(TranscodingSettings::default(), with(4, 4));
+        assert!(with(1, 1).validate().is_ok());
+        let e = with(0, 1).validate().unwrap_err();
+        assert!(e.contains("max_cpu_transcodes must be at least 1"), "{e}");
+        let e = with(1, 0).validate().unwrap_err();
+        assert!(e.contains("max_gpu_transcodes must be at least 1"), "{e}");
     }
 
     #[test]
