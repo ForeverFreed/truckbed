@@ -406,7 +406,7 @@ pub(crate) async fn stored_preferences(
     // A document from an older version may not parse field-for-field: fall back to
     // defaults rather than locking the user out of their settings.
     Ok(stored
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| UserPreferences::from_stored(&s))
         .unwrap_or_default())
 }
 

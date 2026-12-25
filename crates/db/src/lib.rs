@@ -1036,6 +1036,190 @@ mod tests {
         db.close().await;
     }
 
+    /// The built-in themes the removed themes migration (0030) takes out of every stored row.
+    const REMOVED_THEMES: [&str; 7] = [
+        "graphite",
+        "paper",
+        "fjord",
+        "forest",
+        "amber",
+        "ember",
+        "starfield",
+    ];
+
+    /// The removed themes migration (0030) gives a server whose theme, or either half of its
+    /// pair, was a removed one the default in its place, and leaves every other name.
+    #[tokio::test]
+    async fn a_server_with_a_removed_theme_gets_the_default() {
+        let cases = [
+            // Custom themes and the themes that stay are left as they are.
+            (
+                ["custom-4", "aurora", "custom-5"],
+                ["custom-4", "aurora", "custom-5"],
+            ),
+            // Each slot is looked at on its own.
+            (
+                ["fjord", "midnight", "paper"],
+                ["dark", "midnight", "light"],
+            ),
+            (
+                ["midnight", "ember", "custom-5"],
+                ["midnight", "dark", "custom-5"],
+            ),
+        ];
+        for ([theme, dark, light], expected) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("truckbed.db");
+            let old = create_before(&path, 30).await;
+            sqlx::query(
+                "UPDATE appearance SET match_device = 1, theme = ?, dark_theme = ?, light_theme = ?",
+            )
+            .bind(theme)
+            .bind(dark)
+            .bind(light)
+            .execute(&old)
+            .await
+            .unwrap();
+            old.close().await;
+
+            let db = Db::open(&path).await.unwrap();
+            let stored: (bool, String, String, String) = sqlx::query_as(
+                "SELECT match_device, theme, dark_theme, light_theme FROM appearance",
+            )
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+            let [theme, dark, light] = expected.map(String::from);
+            assert_eq!(stored, (true, theme, dark, light));
+            db.close().await;
+        }
+    }
+
+    /// The removed themes migration (0030) takes removed themes off every role's list. A role
+    /// left with an empty list keeps its rule: its accounts choose, from nothing.
+    #[tokio::test]
+    async fn removed_themes_leave_every_roles_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 30).await;
+        sqlx::query(
+            "INSERT INTO roles (id, name, choose_theme, all_themes, created_at, updated_at) VALUES
+                (100, 'Some', 1, 0, 1, 1), (101, 'None left', 1, 0, 1, 1)",
+        )
+        .execute(&old)
+        .await
+        .unwrap();
+        for (role, themes) in [
+            (
+                100,
+                [&REMOVED_THEMES[..], &["light", "midnight", "custom-3"]].concat(),
+            ),
+            (101, REMOVED_THEMES.to_vec()),
+        ] {
+            for theme in themes {
+                sqlx::query("INSERT INTO role_themes (role_id, theme) VALUES (?, ?)")
+                    .bind(role)
+                    .bind(theme)
+                    .execute(&old)
+                    .await
+                    .unwrap();
+            }
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let stored: Vec<(i64, String)> =
+            sqlx::query_as("SELECT role_id, theme FROM role_themes ORDER BY role_id, theme")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+        let kept = ["custom-3", "light", "midnight"].map(|theme| (100, theme.to_owned()));
+        assert_eq!(stored, kept);
+        let none_left = roles::theme_policy(&db, 101).await.unwrap().unwrap();
+        assert!(none_left.choose && !none_left.all && none_left.ids.is_empty());
+        db.close().await;
+    }
+
+    /// The removed themes migration (0030) clears an account's own choice that shows a removed
+    /// theme, gives an unused half that names one its default, and leaves the rest of the
+    /// document, and every other document, as it was.
+    #[tokio::test]
+    async fn an_accounts_choice_of_a_removed_theme_is_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 30).await;
+        let choice = |pair: bool, theme: &str, dark: &str, light: &str| {
+            serde_json::json!({"density": "compact", "theme": {
+                "matchDevice": pair, "theme": theme, "darkTheme": dark, "lightTheme": light,
+            }})
+            .to_string()
+        };
+        let cleared = r#"{"density":"compact","theme":null}"#.to_owned();
+        let mut cases: Vec<(String, String)> = Vec::new();
+        for gone in REMOVED_THEMES {
+            cases.push((choice(false, gone, "dark", "light"), cleared.clone()));
+            cases.push((choice(true, "dark", gone, "light"), cleared.clone()));
+            cases.push((choice(true, "dark", "dark", gone), cleared.clone()));
+            // Named where the choice doesn't show it.
+            cases.push((
+                choice(false, "aurora", gone, gone),
+                choice(false, "aurora", "dark", "light"),
+            ));
+            cases.push((
+                choice(true, gone, "midnight", "custom-4"),
+                choice(true, "dark", "midnight", "custom-4"),
+            ));
+        }
+        cases.push((
+            r#"{"theme":{"theme":"paper"}}"#.into(),
+            r#"{"theme":null}"#.into(),
+        ));
+        for kept in [
+            &choice(false, "custom-4", "custom-5", "custom-6"),
+            &choice(true, "dark", "aurora", "light"),
+            &cleared,
+            r#"{"density":"compact"}"#,
+            r#"{ "theme": "fjord" }"#,
+            "[]",
+            "not json: fjord",
+        ] {
+            cases.push((kept.to_owned(), kept.to_owned()));
+        }
+        sqlx::query(
+            "INSERT INTO roles (id, name, created_at, updated_at) VALUES (100, 'Viewers', 1, 1)",
+        )
+        .execute(&old)
+        .await
+        .unwrap();
+        for (id, (before, _)) in (1_i64..).zip(&cases) {
+            sqlx::query(
+                "INSERT INTO users (id, username, display_name, password_hash, role_id, created_at, updated_at)
+                 VALUES (?, ?, 'User', 'hash', 100, 1, 1)",
+            )
+            .bind(id)
+            .bind(format!("user{id}"))
+            .execute(&old)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO user_preferences (user_id, data, updated_at) VALUES (?, ?, 1)",
+            )
+            .bind(id)
+            .bind(before)
+            .execute(&old)
+            .await
+            .unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        for (id, (before, after)) in (1_i64..).zip(&cases) {
+            let stored = user_data::preferences(&db, id).await.unwrap().unwrap();
+            assert_eq!(&stored, after, "from {before}");
+        }
+        db.close().await;
+    }
+
     /// The settings areas migration (0029) gives a role that could manage the settings every
     /// area and any other role none, and takes the old switch away. Accounts keep their roles
     /// and passwords, and the built-in roles their rules.
