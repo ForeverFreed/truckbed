@@ -203,11 +203,11 @@ export function PlayerControls(props: {
             <IconButton icon={RotateCw} label={t("player.forward", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current + SKIP_SECONDS)} variant="overlay" size="lg" />
           </div>
           <span className={s.time}>
-            {formatClock(shown * 1000)} <span className={s.total}>/ {formatClock(s0.duration * 1000)}</span>
+            {formatClock(shown * 1000)} / {formatClock(s0.duration * 1000)}
           </span>
           <span className={s.spacer} />
           {props.next && (
-            <Button variant={props.next.highlight ? "primary" : "ghost"} icon={SkipForward} onClick={props.next.onPlay} title={props.next.label} className={s.next}>
+            <Button variant={props.next.highlight ? "primary" : "overlay"} icon={SkipForward} onClick={props.next.onPlay} title={props.next.label} className={s.next}>
               {props.next.queue ? t("player.nextInQueue") : t("player.nextEpisode")}
             </Button>
           )}

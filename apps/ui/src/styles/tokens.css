@@ -42,9 +42,10 @@
 :root {
   /* §4.1 Color: the same in every theme. */
   --scrim: rgb(0 0 0 / 60%);
-  /* Derived: scrims for text over artwork (§4.1), fading to transparent. */
-  --scrim-bottom: linear-gradient(to top, rgb(0 0 0 / 80%), rgb(0 0 0 / 40%) 50%, rgb(0 0 0 / 0%));
-  --scrim-top: linear-gradient(to bottom, rgb(0 0 0 / 70%), rgb(0 0 0 / 0%));
+  /* Derived: scrims for text over video (§4.1). Each holds its strength behind everything it
+     carries and fades out over the last --space-8 of its box, which the box keeps free as padding. */
+  --scrim-bottom: linear-gradient(to top, rgb(0 0 0 / 80%), rgb(0 0 0 / 80%) calc(100% - var(--space-8)), rgb(0 0 0 / 0%));
+  --scrim-top: linear-gradient(to bottom, rgb(0 0 0 / 70%), rgb(0 0 0 / 70%) calc(100% - var(--space-8)), rgb(0 0 0 / 0%));
   --scrim-start: linear-gradient(to right, rgb(var(--bg-rgb) / 95%), rgb(var(--bg-rgb) / 70%) 45%, rgb(var(--bg-rgb) / 0%));
   /* Artwork fading into the page background at its bottom edge. */
   --fade-to-bg: linear-gradient(to top, var(--bg), rgb(var(--bg-rgb) / 0%) 60%);
