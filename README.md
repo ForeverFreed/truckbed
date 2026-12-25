@@ -133,24 +133,20 @@ Unknown keys are errors, so typos don't fail silently. [`docs/settings.md`](docs
 
 ## Development
 
-Day-to-day work uses a host toolchain; what depends on the machine runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): Rust, Node/pnpm, ffmpeg, Chromium). The [decision](docs/decisions.md#host-toolchain) has the reasons.
+Day-to-day work uses a host toolchain. The check, and whatever needs ffmpeg or a browser, runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): Rust, Node/pnpm, ffmpeg, Chromium). The [decision](docs/decisions.md#host-toolchain) has the reasons.
 
 **On the host** you need:
 - rustup, which installs the Rust version, components and targets that [`rust-toolchain.toml`](rust-toolchain.toml) names on first use;
 - Node 24 ([`.node-version`](.node-version)) and pnpm through corepack (`corepack enable`; the version is `packageManager` in `package.json`);
-- optionally the MinGW-w64 C compiler (`x86_64-w64-mingw32-gcc`), for the Windows-target clippy: without it the host part says it skipped that lint;
-- `cargo-deny` at the version `ARG CARGO_DENY` pins in `dev/Dockerfile` (`cargo install --locked cargo-deny@<version>`);
-- Docker, for the image part only. ffmpeg, cargo-about and Chromium stay in the image.
+- Docker, for the dev container.
 
 The host builds into `target/`, the container into `dev/state/target`; dev data, caches and sample media live in `dev/state/`. A check that passes ends by deleting build output no build has used for a week from its build folder (`dev/scripts/prune-target.sh`).
 
 ```sh
-dev/truckbed check host  # the host part alone, no Docker, about 40 s warm: fmt, clippy (Linux; Windows with MinGW-w64), licenses, plugins, tests, codegen drift, UI typecheck/lint/build
-dev/truckbed check docs  # on the host: the two checks that read the docs, which CI runs for a docs-only change
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
-dev/truckbed check image # in the image: Windows clippy, real ffmpeg tests, license notices, browser tests
-dev/truckbed check       # the full check: the host part, then the image part, on every CPU. For everyday work, before it is merged
-dev/truckbed check push  # the full check as CI runs it (browser tests on 4 CPUs). Before a push
+dev/truckbed check       # the check: lints, licenses, plugins, UI, Rust and real-tool tests, codegen drift, license notices, browser tests. Before work is merged
+dev/truckbed check push  # the same as CI runs it (browser tests on 4 CPUs). Before a push
+dev/truckbed check docs  # on the host: the two checks that read the docs, which CI runs for a docs-only change
 dev/truckbed ui-e2e      # the browser tests alone; Playwright arguments narrow them (tests/player.spec.ts)
 dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client
 dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party license notices; run it before the server has a UI to serve
@@ -160,7 +156,7 @@ dev/truckbed gen-media   # synthetic sample library in dev/state/media
 dev/truckbed cargo test -p truckbed-transcode   # any other command, in the container
 ```
 
-Plain `cargo ...`, `pnpm ...`, `dev/scripts/codegen.sh` and `dev/scripts/plugins.sh` work on the host; the other `dev/truckbed` subcommands run in the container.
+Plain `cargo ...`, `pnpm ...`, `dev/scripts/codegen.sh` and `dev/scripts/plugins.sh` work on the host; every `dev/truckbed` subcommand except `image` and `check docs` runs in the container.
 
 `TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests. `dev/hwtest vaapi <ssh host>` and `dev/hwtest nvenc [ssh host]` run them on another machine's AMD, Intel or NVIDIA card, in a container with the release image's ffmpeg and drivers.
 
@@ -168,7 +164,7 @@ Plain `cargo ...`, `pnpm ...`, `dev/scripts/codegen.sh` and `dev/scripts/plugins
 
 `dev/seerr-test up` runs a throwaway [Seerr](https://github.com/seerr-team/seerr) on http://127.0.0.1:5155 for trying the Seerr plugin: set up without a person, with test accounts and no download services; `info`, `down` and `reset` do the rest.
 
-Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before your work is merged (`dev/truckbed check host` is the half that needs no Docker, and CI runs both on the pull request); generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
+Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before your work is merged, and CI runs it on the pull request; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
 ### Repository layout
 
