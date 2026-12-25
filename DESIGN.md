@@ -6,32 +6,24 @@
 
 ### Locked decisions (v1)
 
-| Area | Decision |
-|---|---|
-| Project name | TruckBed |
-| Frontend stack | React 19 + Vite + TypeScript (strict), built as a static SPA served by the Rust server. Styling with **CSS Modules** + CSS custom properties. |
-| Component base | **Radix Primitives** (headless, unstyled) for menus, dialogs, popovers, tooltips, selects, tabs, toggles, sliders. All styling comes from this document. |
-| Core libraries | React Router (routing, URL state), TanStack Query (data fetching, caching, stale-while-revalidate), TanStack Virtual (long lists/grids), react-i18next (strings) |
-| Theme | **Eleven built-in themes**, dark, light and animated, plus custom ones a server makes. TruckBed Dark is the default (Section 4.2). |
-| Accent | The logo's red `#D40000` in the default theme, as a fill only; text, icons and focus rings use `--accent-text`. Each theme has one accent |
-| UI font | Atkinson Hyperlegible Next, self-hosted |
-| Mono font | JetBrains Mono, self-hosted |
-| Icons | Lucide (`lucide-react`), bundled |
-| Supported clients (all **MUST** at v1) | Desktop browser, tablet, phone browser, TV / 10-foot (remote / D-pad) |
-| Oldest engine | **Chromium 85** (Samsung Tizen 6.5, 2022 TVs; LG webOS 22 is Chromium 87). Everything below MUST work there; see Section 18.1. |
-| Technical badges on cards | **Off** by default; per-user toggle to enable |
+- **Stack:** React 19 + Vite + TypeScript (strict), a static SPA served by the Rust server. CSS Modules + CSS custom properties. React Router, TanStack Query, TanStack Virtual, react-i18next.
+- **Component base:** Radix Primitives (headless, unstyled). All styling comes from this document.
+- **Look:** four built-in themes plus custom ones, TruckBed Dark by default; Atkinson Hyperlegible Next and JetBrains Mono; Lucide icons.
+- **Supported clients** (all **MUST** at v1): desktop browser, tablet, phone browser, TV / 10-foot (remote / D-pad).
+- **Oldest engine:** Chromium 85 (2022 TVs; Section 18.1).
 
 ---
 
 ## 0. How to use this document (read first)
 
 1. **Read Sections 1–3 before any UI work.** They are short and they decide most questions.
-2. **Keywords:** **MUST** / **MUST NOT** are hard rules; violating one is a bug. **SHOULD** is the default; deviate only with a written reason in the PR. **MAY** is optional.
-3. **Never invent values.** Every color, size, space, radius, shadow, duration and z-index comes from the tokens in Section 4. If a token is missing, stop and propose one in this file. Do not hard-code a one-off.
-4. **Reuse before you create.** Before writing a new component, search the codebase for an existing one (Section 6). Two components that do the same thing is a bug.
-5. **Every view ships with every state.** Loading, empty, error, partial, and offline (Section 9). A view with only a happy path is unfinished.
-6. **Finish with the review checklist** (Section 19). Take a screenshot at each breakpoint and check it against this document before you call work done.
-7. **When unsure, pick the quieter option.** Less color, less motion, fewer words, fewer borders.
+2. **What it holds:** principles, tokens, component contracts and rules that more than one screen follows. One screen's copy and layout live in its components, `src/i18n/` and `apps/ui/tests`. What isn't built is on the [roadmap](docs/roadmap.md).
+3. **Keywords:** **MUST** / **MUST NOT** are hard rules; violating one is a bug. **SHOULD** is the default; deviate only with a written reason in the PR. **MAY** is optional.
+4. **Never invent values.** Every color, size, space, radius, shadow, duration and z-index comes from the tokens in Section 4. If a token is missing, stop and propose one in this file. Do not hard-code a one-off.
+5. **Reuse before you create.** Search the codebase for an existing component first (Section 6). Two components that do the same thing is a bug.
+6. **Every view ships with every state** (Section 9). A view with only a happy path is unfinished.
+7. **Finish with the review checklist** (Section 19), with a screenshot at each breakpoint.
+8. **When unsure, pick the quieter option.** Less color, less motion, fewer words, fewer borders.
 
 ---
 
@@ -39,12 +31,12 @@
 
 When principles conflict, the higher one wins.
 
-1. **The media is the interface.** Posters, backdrops and stills carry the color and personality. The UI chrome is neutral and steps back. If a screenshot's most eye-catching thing is a button, gradient or badge rather than artwork, it's wrong.
+1. **The media is the interface.** Posters, backdrops and stills carry the color and personality; the UI chrome is neutral and steps back. If a screenshot's most eye-catching thing is a button, gradient or badge rather than artwork, it's wrong.
 2. **Fast beats fancy.** Perceived speed is a feature. Instant feedback, optimistic updates, no blocking spinners where a skeleton or cached data will do.
 3. **Simple by default, powerful on demand.** The everyday user never *has* to see an advanced option. The power user can always *reach* one in at most two actions or one keystroke.
-4. **Consistency over cleverness.** The same action looks and behaves the same everywhere. A pattern learned once works on every screen.
+4. **Consistency over cleverness.** The same action looks and behaves the same everywhere.
 5. **Respect the user's machine and attention.** No external requests for fonts, icons or analytics. No nagging, no unsolicited popups, no autoplaying audio, no dark patterns.
-6. **Every input method is first-class.** Desktop, tablet, phone and TV are all v1 targets. Mouse, touch, keyboard, and remote/D-pad all work fully (Section 12). No client is "later".
+6. **Every input method is first-class.** Mouse, touch, keyboard and remote/D-pad all work fully (Section 12), on desktop, tablet, phone and TV. No client is "later".
 
 ---
 
@@ -59,25 +51,25 @@ Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitr
 ### 2.3 Progressive disclosure rules
 - **MUST:** Primary flows (browse → details → play → resume) contain zero technical jargon and zero advanced controls.
 - **MUST:** Advanced information lives one layer down, in a consistent place:
-  - **"More info" / ⓘ panels** for technical media details (codec, bitrate, container, file path, streams).
-  - **"Advanced" disclosure sections** at the bottom of settings pages, collapsed by default.
-  - **Context menus** (right-click, long-press, `.` key, or the ⋯ button) for secondary actions.
-  - **Command palette** (`Ctrl/⌘+K`) that can reach *every* action and setting.
+  - a collapsed **details panel** (`Disclosure`) for technical media details and the technical reason of an error;
+  - an **"Advanced"** section at the bottom of a settings page or menu, collapsed by default on pages;
+  - a **context menu** (right-click, long-press, `.` key, or the ⋯ button) for secondary actions;
+  - the **command palette** (`Ctrl/⌘+K`), which can reach *every* action and setting.
 - **MUST NOT:** Hide a feature *only* behind a keyboard shortcut or right-click. Every action has a visible path somewhere.
 - **MUST NOT:** Use a global "Simple mode / Expert mode" switch. Disclosure is per-feature, not a mode.
 - **SHOULD:** Remember disclosure state per user (an expanded "Advanced" section stays expanded next time).
-- **MUST:** Offer a per-user **"Show technical badges on cards"** toggle (4K, HDR, Dolby Vision, Atmos, etc.). **Default: off.** Technical details are always available on the details page regardless.
-- **MAY:** Offer a per-user **Density** setting (Comfortable / Compact). Default: Comfortable.
+- **MUST:** Technical badges on cards (4K, HDR) are a per-user toggle, **off by default**. Technical details stay on the details page either way.
 
 ### 2.4 Roles
-- Every account has one role. A role says which libraries its users see, whether they see file details, how many streams from outside the local network each may run, and what they manage: users, libraries, plugins, and the server's settings, given out in twelve areas (Server, Sign-in, Email, Library, Metadata, Transcoding, Playback, Plugins, Metrics, Logs, Notifications, Appearance). The built-in Admin role manages everything; the built-in default role (new accounts get it) manages nothing until someone changes it.
-- **MUST:** A control, a page and its data are shown by the permission or settings area the server checks for what they do, never by "is an admin": users, roles, invites, what everyone is playing and everyone's watch history and statistics need *manage users*; libraries, scans, the index and metadata refreshes need *manage libraries*; plugins and their own settings need *manage plugins*; each of the server's settings needs the area its section names in the schema (`x-area`; the UI keeps no copy of which section is in which area). The log needs *Logs*, the metrics graphs *Metrics*, notification destinations *Notifications*, themes and the logo *Appearance*, restarting *Server*. Server problems, the hardware report, the settings history, export and import need any one area.
-- **MUST NOT:** Show UI for something the user's role doesn't manage. Don't show it grayed out; just leave it out, and don't ask the server for its data. That covers navigation, the command palette, settings search and the parts of a shared page (Activity, a page that manages things above its settings).
-- The one exception is a thing the user manages in general but may not touch in this case, because it holds more than their own role (an account or a role with a permission or settings area they lack, a permission or area they can't give): it stays listed, its controls are disabled, and one line says why.
-- A deep link to a Server page the role doesn't open says "You don't have access to this" (§9).
-- Server-wide problems (failed scan, disk full) are shown only to users with a settings area, as a single unobtrusive indicator. Each links to where it's fixed when the user's role opens that place; otherwise it only says what's wrong. Everyone else never sees server errors.
-- **Playlists off:** a role can go without playlists. For its users nothing about them shows: no Playlists in the sidebar, the Libraries tab or the command palette, no Add to playlist in a card's, the details page's or the selection's actions, and the player plays no queue. A deep link to a playlist says "You don't have access to this" (§9). Their playlists are kept; turned on again, everything is back without a reload.
-- **File details off:** a role can hide file details (file names, sizes, bitrates, codecs, containers). For its users nothing about the files is shown or offered: no 4K/HDR badges and no option for them, no Technical details panel, no size/resolution/codec/HDR columns, sort or filters. A URL, remembered view or smart view that sorts or filters by one opens without those parts (the server would refuse it). Versions of a title are still picked, labeled by picture size and, when that doesn't tell them apart, by number ("1080p · Version 2"). Playback info stays, without the file's size.
+- Every account has one role. It says which libraries its users see, whether they see file details and have playlists, and what they manage: users, libraries, plugins, and the server's settings, given out per area ([decision](docs/decisions.md#roles-and-permissions)).
+- **MUST:** A control, a page and its data are shown by the permission or settings area the server checks for them, never by "is an admin". A setting's area comes from the schema (`x-area`); the UI keeps no copy.
+- **MUST NOT:** Show UI for something the user's role doesn't manage. Leave it out instead of graying it out, and don't ask the server for its data. That covers navigation, the command palette, settings search and the parts of a shared page.
+- **The one exception** is a thing the user manages in general but may not touch in this case, because it holds more than their own role (an account, a role, a permission to give). It stays listed, its controls are disabled, and one line says why.
+- A deep link to a page the role doesn't open says "You don't have access to this" (§9).
+- **What a viewer may not see** is left out by the server, never shown and then hidden.
+- **Server-wide problems** are shown only to users with a settings area, as a single unobtrusive indicator. Each links to where it's fixed when the role opens that place; otherwise it only says what's wrong.
+- **Playlists off:** nothing about playlists shows: no navigation entry, no Add to playlist, no queue in the player. The playlists are kept and come back with the switch.
+- **File details off:** nothing about the files is shown or offered: no badges, no Technical details, no size, resolution, codec or HDR columns, sorts or filters. A URL or saved view that uses one opens without those parts. Versions are told apart by picture size or number.
 
 ---
 
@@ -85,7 +77,7 @@ Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitr
 
 **Quiet, dark, cinematic, precise.** Think a well-lit screening room, not a marketing site.
 
-- TruckBed Dark is the default theme, and the one this section describes. The other themes (Section 4.2) change the colors, and three of them move the background behind the page; everything else here holds in every theme.
+- This section describes TruckBed Dark, the default. Other themes (Section 4.2) change the colors, and an animated one moves the background; everything else holds in every theme.
 - Neutral gray surfaces with a very slight cool tint. **One** accent color, used sparingly.
 - Flat surfaces separated by **tone**, not borders and shadows. Borders are rare and hairline.
 - A control one types in or picks from is not a surface: it has an edge that can be seen (Section 6.5). What is on, current or picked has a mark, never only another color (Section 4.1).
@@ -93,8 +85,8 @@ Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitr
 - Motion is short and functional: it explains where something came from or went. It never decorates.
 
 ### 3.1 Banned "vibe-coded" tells (MUST NOT)
-- Purple/blue/pink gradients, gradient text, glows, neon, glassmorphism on everything. The one exception is the backdrop of an animated theme (Section 4.2), which a viewer or the server's owner picks: it sits behind the page and never on a control, a card or text.
-- Emoji used as icons or in UI labels.
+- Purple/blue/pink gradients, gradient text, glows, neon, glassmorphism on everything. The one exception is the backdrop of an animated theme (Section 4.2), never on a control, a card or text.
+- Emoji used as icons or in UI labels, or icons from more than one icon set.
 - Multiple accent colors competing on one screen.
 - Card-inside-card-inside-card nesting, or a border *and* a shadow *and* a background on the same element.
 - Giant hero sections with marketing copy inside the app.
@@ -105,13 +97,12 @@ Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitr
 - Toasts for things that didn't happen because of a user action.
 - Placeholder copy ("Lorem ipsum", "Welcome to your dashboard!", "Something went wrong").
 - Bouncy/springy animations, parallax, auto-rotating carousels.
-- Icons from more than one icon set.
 
 ---
 
 ## 4. Design tokens
 
-All tokens are CSS custom properties defined in `apps/ui/src/styles/tokens.css`, with the colors of the other themes in `themes.css` next to it (Section 4.2); both are imported once in `main.tsx`. Components reference tokens only. Change a value **here first**.
+All tokens are CSS custom properties in `apps/ui/src/styles/tokens.css`, with the colors of the other themes in `themes.css` next to it. Components reference tokens only. Change a value **here first**.
 
 ### 4.1 Color — TruckBed Dark (the default theme)
 
@@ -123,96 +114,69 @@ All tokens are CSS custom properties defined in `apps/ui/src/styles/tokens.css`,
 | `--surface-3` | `#272A2F` | Menus, dialogs, popovers |
 | `--border` | `#2E3137` | Hairline dividers (use rarely) |
 | `--text-1` | `#ECEDEE` | Primary text |
-| `--text-2` | `#A1A4AA` | Secondary text, metadata, the edge of a field, a checkbox and an off switch |
-| `--text-3` | `#6B6F76` | Disabled, placeholder, *decorative only*; never a shortcut hint |
+| `--text-2` | `#A1A4AA` | Secondary text, metadata, shortcut hints; the edge of a field, a checkbox and an off switch |
+| `--text-3` | `#6B6F76` | Disabled, placeholder, *decorative only* |
 | `--accent` | `#D40000` | The accent as a fill: primary action, progress, switches, selection |
 | `--accent-hover` | `#E01B1B` | Hover on accent |
 | `--on-accent` | `#FFFFFF` | Text/icons on accent |
-| `--accent-text` | `#ECEDEE` | The accent as text, icons and focus rings (`--accent` is only 3.2:1 on `--surface-1`) |
+| `--accent-text` | `#ECEDEE` | The accent as text, icons and focus rings |
 | `--success` | `#4CAF7A` | Completed, healthy |
 | `--warning` | `#D9A441` | Degraded, needs attention |
 | `--danger` | `#E05A4F` | Destructive, failed: fills, borders, icons |
-| `--danger-text` | `#EC6E64` | Destructive or failed *text* (≥ 4.5:1 on `--bg` through `--surface-3`; `--danger` is only 3.9:1 on `--surface-3`) |
+| `--danger-text` | `#EC6E64` | Destructive or failed *text* (`--danger` is only 3.9:1 on `--surface-3`) |
 | `--info` | `#5B9BD5` | Neutral notices |
-| `--scrim` | `rgba(0,0,0,0.6)` | Behind dialogs, over artwork for text |
-| `--qr-ground` | `#FFFFFF` | Behind a QR code only: scanners need dark modules on a light ground |
-| `--on-danger` | `#141414` dark, `#FFFFFF` light | Text on a `--danger` fill (the Danger button in a confirm dialog) |
 
-The rows from `--bg` to `--info` are a theme's seventeen colors: every theme sets them (Section 4.2). `--scrim` and `--qr-ground` are the same in every theme; `--on-danger` follows the scheme, like `--press` and `--shadow-float`.
+These seventeen are a theme's colors: every theme sets them. A theme also sets `--bg-rgb` (the channels of `--bg`, for gradients) and, when animated, `--backdrop` and `--backdrop-far`.
 
-Derived from these, the same in every theme:
-- `--scrim-bottom` (80% black), `--scrim-top` (70%): the black behind text over video. Each holds its full strength behind everything it carries and fades out over the last `--space-8` of its box, which the box keeps free as padding.
-- `--scrim-start`: `--bg` fading out from the left edge, behind a details page's text over its backdrop.
-- `--fade-to-bg`: artwork fading into `--bg` at its bottom edge.
-- `--overlay-hover`: a translucent white hover fill for controls drawn over video or artwork.
-
-A theme also sets `--bg-rgb` (the channels of `--bg`, for gradients that fade the background in or out) and, when it is animated, `--backdrop` and `--backdrop-far`.
+The same in every theme, or following from dark or light:
+- `--scrim` (60% black) behind dialogs and over artwork. `--scrim-top` (70%) and `--scrim-bottom` (80%) behind text over video: full strength behind everything they carry, fading out over the last `--space-8`, which the box keeps free as padding.
+- `--scrim-start` and `--fade-to-bg`: `--bg` fading out from the left edge behind text over a backdrop, and artwork fading into `--bg` at its bottom.
+- `--overlay-hover`: a translucent white hover fill for controls over video or artwork. `--press`: the ink of touch feedback (§12.2).
+- `--qr-ground`: white, behind a QR code only.
+- `--on-danger`: text on a `--danger` fill, `#141414` in a dark theme, `#FFFFFF` in a light one.
 
 Rules:
 - **MUST:** `--accent` appears on at most **one** primary action per view, plus progress bars, switches, spinners, graph lines and selection state. It is not decoration.
-- **MUST:** `--accent` is a fill or a filled shape, never text, an icon color or a focus ring: those use `--accent-text`. In TruckBed Dark that is the main text color, because no one red is readable on dark surfaces and carries a white label.
-- **MUST:** Status colors (`--success`, etc.) are only for status. Never decorative.
-- **MUST:** Status is never conveyed by color alone. Always pair with an icon or text.
+- **MUST:** `--accent` is a fill or a filled shape, never text, an icon color or a focus ring: those use `--accent-text` ([why](docs/decisions.md#the-accent-is-a-fill-and-a-text-color)).
+- **MUST:** Status colors are only for status, and status is never conveyed by color alone: pair it with an icon or text.
 - **MUST:** On and off, current and not, picked and not differ by more than a color: a fill, a bar, a ring or a dot that is there or isn't.
 - **MUST:** Such a mark, and the edge of a control, is ≥ 3:1 against what it sits on, in every theme. A pair the rules don't hold yet goes into `src/lib/themeRules.json` with the control that needs it.
 - **MUST:** `--text-3` is never used for information the user needs to read.
-- **MUST:** Text over video or artwork sits on a scrim that keeps it ≥ 4.5:1 whatever the picture. Over video it is `--text-1`, never `--text-2`. `tests/look-video.spec.ts` measures it over a white picture.
-- **MAY:** Derive a subtle ambient tint from a title's backdrop on the details page (low opacity, behind content only). It must never reduce text contrast and must fall back cleanly when there's no artwork.
+- **MUST:** Text over video or artwork sits on a scrim that keeps it ≥ 4.5:1 whatever the picture. Over video it is `--text-1`, never `--text-2`.
 
 ### 4.2 Themes
 
-A theme is a set of values for the seventeen colors of Section 4.1. Eleven are built in, and a server can add custom ones.
-
-| Kind | Themes |
-|---|---|
-| Dark | **TruckBed Dark** (the default), **Graphite** (mid gray), **Midnight** (true black), **Fjord** (cool blue), **Forest** (green), **Amber** (TruckBed Dark with an amber accent) |
-| Light | **Light**, **Paper** (warm) |
-| Animated, dark | **Aurora** (slow drifting bands of color), **Ember** (a warm glow that breathes), **Starfield** (drifting points of light) |
+A theme is a set of values for the seventeen colors. Four are built in: **TruckBed Dark** (the default), **Light**, **Midnight** (true black) and **Aurora** (dark, animated: slow drifting bands of color). A server can add custom ones ([decision](docs/decisions.md#themes)).
 
 **Rules for every theme**
-- **MUST:** Components use only semantic tokens (`--surface-1`, `--text-2`), never raw values. A theme is a token block and nothing else: no component has theme-specific styles.
-- **MUST NOT:** Bake dark assumptions into images or SVGs (e.g. white-filled icons as image files). Icons use `currentColor`.
-- **MUST:** A theme sets every one of the seventeen colors and passes these contrast ratios: `--text-1`, `--text-2` and `--danger-text` ≥ 4.5:1 on `--bg` and every surface; `--text-3` ≥ 3:1 on `--bg`, `--surface-1` and `--surface-2`; `--accent` ≥ 3:1 on `--bg` and `--surface-1` (it is a fill); `--accent-text` ≥ 4.5:1 on `--bg`, `--surface-1` and `--surface-2`; `--on-accent` ≥ 4.5:1 on `--accent` and `--accent-hover`; the status colors ≥ 4.5:1 on `--bg` and `--surface-1`; `--accent-text` and the status colors ≥ 3:1 on `--surface-3`, for the marks there (a picked radio, a badge's dot).
-- **Enforced:** the UI lint runs `apps/ui/scripts/check-themes.mjs`. It holds the built-in themes to the token list, the contrast ratios (`src/lib/themeRules.json`) and the server's list of themes.
+- **MUST:** Components use only semantic tokens. A theme is a token block and nothing else: no component has theme-specific styles.
+- **MUST NOT:** Bake dark assumptions into images or SVGs. Icons use `currentColor`.
+- **MUST:** Text colors are ≥ 4.5:1 on the background and every surface they are used on; `--accent` as a fill, `--text-3` and marks are ≥ 3:1. `src/lib/themeRules.json` lists every pair, and the UI lint (`apps/ui/scripts/check-themes.mjs`) holds the built-in themes to it.
 
 **How a theme is worn**
-- `tokens.css` holds TruckBed Dark. `themes.css` holds one block per other built-in theme, `[data-theme="<id>"]`. A custom theme has no block: its colors are set as custom properties on the element.
-- `src/lib/theme.ts` puts `data-theme` and `data-scheme` (`dark` or `light`) on `<html>`. Any element can wear a theme the same way (`themeProps`): a theme's card in a picker is drawn in that theme's own colors.
-- What follows from dark or light is set per `data-scheme`, not per theme: `color-scheme`, the press ink `--press` and `--shadow-float`.
-- The last theme is kept in `localStorage` and worn before the first paint.
-
-**Over video and artwork**
-- Video and artwork are dark whatever the theme. The scrims stay black in every theme.
-- **MUST:** What is drawn over video (the player and everything in it) carries `data-on-media`. In a light theme it gets TruckBed Dark's colors; in a dark theme it keeps the theme's.
+- `src/lib/theme.ts` puts `data-theme` and `data-scheme` (`dark` or `light`) on `<html>`. Any element can wear a theme the same way (`themeProps`), as a theme's card does. A custom theme's colors are custom properties on the element.
+- What follows from dark or light is set per `data-scheme`, not per theme. The last theme is remembered in the browser and worn before the first paint.
+- **MUST:** What is drawn over video carries `data-on-media`: in a light theme it gets TruckBed Dark's colors. The scrims are black in every theme.
 
 **Animated themes**
 - Two fixed layers behind the page (`--backdrop`, `--backdrop-far`) move slowly. Cards, panels, controls and text never move, and no control gets a gradient or a glow.
-- They are the exception to Section 4.7: the layers run for as long as the page shows, and may animate more than opacity and transform.
-- **MUST:** They stay still in 10-foot mode and with `prefers-reduced-motion`. The still picture is what a theme's card shows.
-- **MUST:** `--text-1` and `--text-2` keep 4.5:1 on the backdrop's lightest spot (every glow at full strength on one spot).
+- They are the exception to Section 4.7: they run for as long as the page shows, and may animate more than opacity and transform.
+- **MUST:** They stay still in 10-foot mode and with `prefers-reduced-motion`.
+- **MUST:** `--text-1` and `--text-2` keep 4.5:1 on the backdrop's lightest spot.
 
 **Who wears what**
-- The server has a theme (Server → Appearance). Signed-out pages wear it, and so does everyone who hasn't chosen their own.
-- A user chooses their own in My settings → Display when their role lets them, from the themes the role allows (Section 11).
-- **Match this device:** the server's theme, and a user's, is one theme or a pair, one dark and one light, that follows the device's light or dark setting (`platform.colorScheme`).
+- Signed-out pages wear the server's theme, and so does everyone who hasn't chosen their own. A role says whether its users may choose, and from which themes.
+- **Match this device:** the server's theme, and a user's, is one theme or a dark and light pair that follows the device's setting.
 
-**Theme pickers** (`ThemePicker`, `ThemeChooser`)
-- A card per theme: a small picture of the app in the theme's colors, its name, and "Animated" or "Custom" under it. The whole card is the radio; the picked one has an accent border and a tick.
-- Above the cards, the switch **Match this device**. On, there are two rows of cards: "While the device is set to dark" and "While the device is set to light". It is off, with a reason, when there isn't both a dark and a light theme to pick from.
-- A pick is worn at once, ahead of the save.
-
-**Custom themes** (Server → Appearance, the *Appearance* area)
-- Colors only: type, shapes, spacing and motion are the app's. A custom theme is dark or light by its background.
-- The configurator: a name, **Start from** (copies another theme's colors), and the seventeen colors in four groups (Background and surfaces, Text, Accent, Status). The Accent group has the accent, its hover, the text on it, and the accent as text, which says what it is for. Each color is a well that opens the browser's color picker, next to a field for `#rrggbb`.
-- A **Preview** beside the fields shows the app in the colors being edited and follows every change. Under it, each color that falls short of the ratios above is listed with its ratio, as text, as a fill or as a mark.
-- A theme with such warnings can be saved. One whose main text has less than 3:1 on the background or a surface can't: the app couldn't be read well enough to change it back.
-
-**Tests:** pixel baselines are kept for TruckBed Dark only. The other themes are covered by the lint above and by the accessibility sweep in a light and an animated theme. The `look-*` specs measure the edges and marks in TruckBed Dark, Light, Midnight and Aurora.
+**Choosing and making themes**
+- `ThemeChooser` is the one way to pick a theme: a card per theme, drawn in its own colors. A pick is worn at once, ahead of the save.
+- **Custom themes** change colors only: type, shapes, spacing and motion are the app's.
+- A custom theme that falls short of the ratios gets a warning per color and can be saved, except with main text under 3:1 on the background or a surface: the app couldn't be read well enough to change it back.
 
 ### 4.3 Typography
 
-- **UI font:** Atkinson Hyperlegible Next. **Self-hosted:** `woff2` subsets bundled from the `@fontsource` packages through `src/styles/fonts.css`; the license texts are in `apps/ui/public/licenses/`. No Google Fonts or CDN requests.
-- **Mono font:** JetBrains Mono. Only for technical values: file paths, codecs, bitrates, logs, IDs, keyboard shortcut hints.
+- **UI font:** Atkinson Hyperlegible Next, self-hosted `woff2` subsets bundled through `src/styles/fonts.css`; license texts are in `apps/ui/public/licenses/`. No Google Fonts or CDN requests.
+- **Mono font:** JetBrains Mono, only for technical values: file paths, codecs, bitrates, logs, IDs, keyboard shortcut hints.
 - **Numbers** in tables, durations and timers use `font-variant-numeric: tabular-nums`.
 
 | Token | Size / Line height | Weight | Use |
@@ -222,33 +186,31 @@ A theme is a set of values for the seventeen colors of Section 4.1. Eleven are b
 | `--text-h2` | 20 / 28 | 600 | Section headings, row titles |
 | `--text-h3` | 16 / 24 | 600 | Card titles, dialog titles |
 | `--text-body` | 15 / 22 | 400 | Default text |
-| `--text-small` | 13 / 18 | 400 | Metadata, captions, table cells (compact) |
-| `--text-micro` | 11 / 14 | 600 | Badges, overline labels (uppercase, +4% tracking) |
-| `--text-mono` | 13 / 18 mono | 400 | Technical values (the mono font's uses above) |
+| `--text-small` | 13 / 18 | 400 | Metadata, captions, table cells |
+| `--text-micro` | 11 / 14 | 600 | Badges, overline labels (uppercase, `--tracking-micro` +4%) |
+| `--text-mono` | 13 / 18 mono | 400 | Technical values |
 | `--text-code-display` | 40 / 48 mono | 600 | A code read across a room (quick connect) |
 
-`--tracking-micro` (0.04em) is the +4% tracking of `--text-micro`. Subtitles have their own: `--text-cue` (scales with the viewport) and the per-user sizes `--text-cue-small` and `--text-cue-large`, the edge styles `--cue-outline`, `--cue-shadow`, `--cue-raised` and `--cue-depressed`, and the colors `--cue-yellow`, `--cue-cyan` and `--cue-green` (Section 13).
+Subtitles have their own tokens (`--text-cue*`, `--cue-*`; Section 13).
 
-Rules:
 - **MUST:** Maximum 3 type sizes visible in any single component.
-- **MUST:** Body text never below 13px. TV/10-foot mode scales all text by 1.5×.
+- **MUST:** Body text never below 13px. 10-foot mode scales all text by 1.5×.
 - **MUST NOT:** Use font-weight to create more than two levels of hierarchy in one block; use size or color.
-- **SHOULD:** Overviews/synopses cap at ~70ch line length.
+- **SHOULD:** Running text caps at `--measure` (70ch).
 
 ### 4.4 Spacing
 4px base. Only these values: `--space-0` 0, `--space-1` 4, `--space-2` 8, `--space-3` 12, `--space-4` 16, `--space-5` 24, `--space-6` 32, `--space-7` 48, `--space-8` 64, `--space-9` 96.
 
-- Inside a component: 4–16. Between components: 16–32. Between page sections: 32–64.
-- **Compact density** steps internal padding down one level. It never changes section spacing.
+Inside a component: 4–16. Between components: 16–32. Between page sections: 32–64.
 
 ### 4.5 Radius
-`--radius-sm` 4 (badges, inputs, small buttons), `--radius-md` 8 (buttons, cards, artwork), `--radius-lg` 12 (dialogs, sheets), `--radius-full` (avatars, toggles only).
-- **MUST:** Artwork uses `--radius-md` everywhere, consistently.
+`--radius-sm` 4 (badges, inputs, small buttons), `--radius-md` 8 (buttons, cards), `--radius-lg` 12 (dialogs, sheets), `--radius-full` (avatars, toggles only).
+- **MUST:** Artwork uses `--radius-md` everywhere.
 
 ### 4.6 Elevation
 Elevation shows through the **surface** tones, not shadows: in a dark theme each level is lighter than the one below.
-- Level 0: `--bg`. Level 1: `--surface-1`. Level 2: `--surface-2`. Level 3 (floating): `--surface-3` + `--shadow-float` (`0 8px 24px rgba(0,0,0,0.45)` in a dark theme, `0.18` in a light one).
-- **MUST:** Shadows only on floating layers (menus, popovers, dialogs, toasts).
+- Level 0: `--bg`. Level 1: `--surface-1`. Level 2: `--surface-2`. Level 3 (floating): `--surface-3` + `--shadow-float` (`0 8px 24px`, black at 45% in a dark theme, 18% in a light one).
+- **MUST:** Shadows only on floating layers (menus, popovers, dialogs, toasts, the selection bar, a dragged row).
 
 ### 4.7 Motion
 | Token | Value | Use |
@@ -259,18 +221,17 @@ Elevation shows through the **surface** tones, not shadows: in a dark theme each
 | `--dur-slow` | 320ms | Player controls fade, large layout shifts |
 | `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Things entering |
 | `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | Things leaving |
-| `--loop-spin` | 0.8s | One turn of a spinner |
-| `--loop-spin-slow` | 0.9s | One turn of the player's buffering spinner |
+| `--loop-spin`, `--loop-spin-slow` | 0.8s, 0.9s | One turn of a spinner; of the player's buffering spinner |
 | `--loop-pulse` | 1.6s | One pulse of a skeleton |
 | `--loop-sweep` | 2s | One sweep of an indeterminate progress bar |
 
 - **MUST:** Respect `prefers-reduced-motion`: replace movement with opacity fades, or nothing.
 - **MUST:** Only animate `opacity` and `transform`.
-- **MUST NOT:** Animate anything over 320ms, use springs/bounce, or animate on page load for decoration. The loops above repeat while something loads; each turn is one loop, not one long animation.
+- **MUST NOT:** Animate anything over 320ms, use springs/bounce, or animate on page load for decoration. The loops repeat while something loads.
 - **Exception:** the backdrop of an animated theme (Section 4.2). Nothing else.
 
 ### 4.8 Z-index
-`--z-behind` -1 (only inside an `isolation: isolate` box, or on the page's own backdrop layers: a hero's backdrop, a highlighted row's mark, an animated theme's layers), `--z-base` 0, `--z-sticky` 100, `--z-sidebar` 200, `--z-dropdown` 300, `--z-overlay` 400, `--z-dialog` 500, `--z-toast` 600, `--z-player` 700, `--z-tooltip` 800. No other values.
+`--z-behind` -1 (only inside an `isolation: isolate` box, or on the page's own backdrop layers), `--z-base` 0, `--z-sticky` 100, `--z-sidebar` 200, `--z-dropdown` 300, `--z-overlay` 400, `--z-dialog` 500, `--z-toast` 600, `--z-player` 700, `--z-tooltip` 800. No other values.
 
 ### 4.9 Breakpoints
 | Name | Min width | Layout |
@@ -282,35 +243,49 @@ Elevation shows through the **surface** tones, not shadows: in a dark theme each
 | `xl` | 1600 | Wide: more grid columns, never wider content blocks |
 | `tv` | via mode, not width | 10-foot UI (Section 12.4): `data-tv` on `<html>` |
 
-Grids are fluid: posters have a **min width** (e.g. 140px phone, 160px desktop) and fill columns; never fixed column counts.
+Grids are fluid: cards have a **min width** and fill columns; never fixed column counts.
 
 ### 4.9.1 Layout and 10-foot tokens
-Sizes that aren't type live in `tokens.css` too: controls (`--control-sm/md/lg` 32/40/48), `--hit-min` 44, icons (`--icon-sm/md/lg` 16/20/24), `--avatar-lg` 80 (a profile picture on its own page), `--hairline` 1 (every divider and border), `--focus-ring` 2 (the focus ring's width, §12.3), `--selection-ring` 3, `--progress-h` 3, `--mark-h` 3 (the bar under a button that is on over video, §6.1, and over the phone's current tab, §5.1), `--tone-edge` none (the border of what is set apart only by its tone, drawn in the contrast modes, §13), `--sidebar-w` 240 / `--sidebar-w-collapsed` 72, `--topbar-h` 56, `--tabbar-h` 64 (the phone tab bar; 0 when a shell draws its own), `--page-gutter` (a page's side padding: `--space-4` below 900px, `--space-6` from 900px, `--space-7` from 1600px), card widths (`--poster-min`/`--poster-max` 140–160/200, `--landscape-min`/`--landscape-max` 240–280/360), `--card-scale` 1.03 (a hovered or focused card's artwork), `--row-pad-top` 8 (room above row cards for that growth and the focus ring), `--overscan-x`/`--overscan-y` 0 (overscan margins around the shell, TV), `--safe-top/right/bottom/left` (safe-area insets: notch, status and gesture bars; a native shell's own values from `--shell-safe-*` on `<html>`, set by the UI from `ShellBridge.safeArea`, else `env(safe-area-inset-*)`; anything placed at a screen edge adds the inset of that edge: the top bar grows by `--safe-top`, the sidebar, tab bar, bottom sheets and the player's top bar, controls and panels keep clear of them), `--sticky-top` (where content sticks under the top bar: `--topbar-h` plus `--safe-top`, `--overscan-y` and `--banner-h`; sticky headers, sticky sub-navs and scroll margins use it, never `--topbar-h` alone), `--banner-h` (the offline banner's height: `--control-sm` while it shows, 0 otherwise), `--edge-bottom` (what a layer at the bottom screen edge stays above: `--overscan-y` plus `--safe-bottom`, and below 900px the tab bar's `--tabbar-h` plus `--safe-bottom`; the save bar, toasts and the selection bar sit on it), `--dialog-w` 480 / `--dialog-w-wide` 720, floating layers (`--menu-min-w` 200, `--popover-w` 360, `--toast-w` 400, `--palette-w` 640, `--tooltip-w` 280, and `--menu-note-w` 320 for a line of text in a menu), layers over the picture (`--player-panel-w` 420 for Playback info and messages, `--player-failure-w` 560, `--volume-w` 128; the next-episode prompt is a `--popover-w`), the details page's artwork (`--detail-poster-w` 240, 160 below 900px; `--detail-thumb-w` 360; `--episode-thumb-w` 220, 128 below 600px), `--column-min` 260 (the narrowest column of a layout that wraps into columns), what a part of a wrapping row gets before the next one wraps (`--field-min` 220, `--text-beside-min` 200, `--code-field-min` 140), set-width controls (`--select-w` 168, `--select-w-sm` 160, `--value-max-w` 320, `--keys-min-w` 112, `--code-field-w` 200), `--qr-size` 200, a theme card (`--theme-card-min` 168, `--theme-swatch-h` 96), `--pull-distance` 64 (pull-to-refresh, §12.2), `--graph-h` 7.5rem (a graph's drawing, §6; in rem so 10-foot mode scales it), `--measure` 70ch (running text, §4.3) and `--measure-wide` 760 (the widest a column of settings, panels or details gets).
-
-**10-foot mode** (`html[data-tv]`, §12.4) overrides them in one block: the root font size is 150% (every rem-based type token scales ×1.5), and the px tokens scale to match: icons 24/30/36, controls 48/60/72, `--hit-min` 66, `--progress-h` and `--mark-h` 5, sidebar 360/108, top bar 84, posters 240–300, landscape cards 420–540, `--card-scale` 1.08, `--row-pad-top` 24, `--overscan-x` 5vw, `--overscan-y` 5vh, dialogs 720/1080, and every width above ×1.5 (`--measure-wide` 1140, menus, popovers, toasts, tooltips, the palette, the player's panels and volume slider, the details page's artwork, columns, wrap points, set-width controls, the QR code, theme cards). Components don't test for 10-foot mode in CSS beyond these tokens, except to place things inside the overscan margin.
+Sizes in px; `tokens.css` says what each is for.
+- **Controls:** `--control-sm/md/lg` 32/40/48, `--hit-min` 44 (the smallest touch target), `--icon-sm/md/lg` 16/20/24, `--avatar-lg` 80.
+- **Lines:** `--hairline` 1 (every divider and border), `--focus-ring` 2 (§12.3), `--selection-ring` 3, `--progress-h` 3, `--mark-h` 3 (the bar that marks what is on or current), `--tone-edge` none (the border of what is set apart only by its tone, drawn in the contrast modes, §13).
+- **Shell:** `--sidebar-w` 240, `--sidebar-w-collapsed` 72, `--topbar-h` 56, `--tabbar-h` 64 (0 when a shell draws the bar), `--banner-h` (`--control-sm` while the offline banner shows, else 0), `--page-gutter` 16, 32 from 900, 48 from 1600.
+- **Cards:** `--poster-min`/`-max` 140 (160 from 900)/200, `--landscape-min`/`-max` 240 (280 from 900)/360, `--card-scale` 1.03, `--row-pad-top` 8 (room for that growth and the focus ring).
+- **Widths:** `--dialog-w` 480, `--dialog-w-wide` 720, `--measure` 70ch (running text), `--measure-wide` 760 (a column of settings, panels or details). Every other set width has a token too.
+- **Screen edges:** `--overscan-x`/`-y` 0, and `--safe-top/right/bottom/left` (notch, status and gesture bars: a shell's own values from `ShellBridge.safeArea`, else `env(safe-area-inset-*)`).
+- **MUST:** Anything placed at a screen edge adds that edge's safe-area inset and overscan margin.
+- **MUST:** What sticks under the top bar uses `--sticky-top` (bar, inset, overscan, banner), never `--topbar-h` alone. Save bars, toasts and selection bars sit on `--edge-bottom` (overscan, inset, tab bar).
+- **10-foot mode** (`html[data-tv]`, §12.4) overrides the tokens in one block: the root font size is 150% and px sizes scale ×1.5 with it. A new width token gets its 10-foot value there.
+- Not ×1.5: `--card-scale` 1.08, `--row-pad-top` 24, `--page-gutter` 32, overscan 5vw/5vh; hairline and rings stay.
+- Components don't test for 10-foot mode in CSS beyond these tokens, except to place things inside the overscan margin.
 
 ### 4.10 Iconography
-- **One** icon set: Lucide via `lucide-react`, imported per icon (tree-shaken), bundled locally.
+- **One** icon set: Lucide via `lucide-react`, imported per icon, bundled locally. Stroke width 1.75.
 - Sizes: 16 (inline/dense), 20 (default), 24 (primary nav, player).
-- Stroke width consistent across the app (1.75).
 - **MUST:** Icon-only buttons have an `aria-label` and a tooltip.
 - **Exceptions** (`tooltip={false}`), three controls whose tooltip would get in the way:
-  - A dialog's and a sheet's close (×): the dialog can put focus on it as it opens, and a tooltip would pop up every time.
-  - A toast's dismiss (×): a tooltip would cover the toast it belongs to, or the one under it.
-  - A row's previous and next arrows: they're for the pointer only (out of the Tab order; the keys move along the row), and a tooltip would cover the cards they scroll to.
-- **MUST NOT:** Use emoji, mixed icon sets, or filled + outlined variants of the same set side by side.
+  - the close (×) of a dialog or sheet, which can take focus as it opens;
+  - a toast's dismiss (×): the tooltip would cover a toast;
+  - a row's previous and next arrows, which are for the pointer only: the tooltip would cover the cards.
+- **MUST NOT:** Mix filled and outlined variants side by side.
 
 ---
 
 ## 5. Layout & navigation
 
 ### 5.1 App shell
-- **Brand:** the sidebar's top (and a phone's top bar on the tabs' own pages) shows the server's mark and its name (`server.name`) as one link home: the owner's logo (Server → Appearance) where there is one, else TruckBed's mark. TruckBed's mark is a fox curled up in a truck bed; where it is drawn small (here, the browser tab, the app icon) it is the fox alone on a dark square (`public/favicon.svg`), because the truck doesn't read below about 48px. A logo is as tall as the mark, keeps its shape (never stretched) and stays inside the collapsed sidebar's width. The browser tab reads "‹page› · ‹server name›". The last name and logo are remembered, so a visit doesn't show TruckBed's first and swap; on a first visit the mark's box stays empty until the server answers. The About page keeps TruckBed's own name and notices.
-- **Desktop (`lg`+):** Left sidebar (Home, Search, each library, then Playlists for a role that has them, then your smart views, then the pages plugins add) + content area. Sidebar collapsible to icons; state remembered. It's for watching only: settings and admin pages are reached from the profile menu, never the sidebar.
-- **Tablet (`md`):** Sidebar collapsed to icons by default.
-- **Phone (`xs`/`sm`):** Bottom tab bar with max 5 items (Home, Search, Libraries, Profile, and Downloads/Queue *(planned)*). Overflow goes in Profile. The current tab has a bar in `--accent` at the tab bar's top edge (`--mark-h`, centered over the tab), and its icon and label are `--text-1`; the others are `--text-2`. A tab stays marked as current on the pages reached through it: Libraries on a library, on Playlists, on a playlist and on a plugin's page (the Libraries page lists Playlists after the libraries, then your smart views, then the pages plugins add), Profile in both settings areas. Tapping a tab opens its first page; tapping it there scrolls that page to the top. A shell may draw the bar itself (`ShellBridge.tabBar`): the UI then shows none, tells the shell the tabs and the current one, and follows its taps, so the rules here hold in both.
-- **Top bar:** page title / breadcrumb, search trigger, server-problems indicator (users with a settings area, only while there are problems, §2.4), active-sessions indicator (users who manage users; links to Activity), profile menu. Nothing else. The settings areas show no breadcrumb: their sub-nav already says where you are. On phones the top bar starts with the logo on the tabs' own pages (Home, Search, Libraries, My settings) and with a **back link** on every page below them: a chevron and the name of the page it leads to ("‹ Libraries" on a library, on Playlists and on a plugin's page, "‹ Playlists" on a playlist, "‹ My settings" on a My settings page and on the Server list, "‹ Server settings" on a Server page, "‹ Plugins" on a plugin's page, the last breadcrumb on a season or episode), or "‹ Back" on a title that has no one page above it (a movie, a series). It is the only way up a phone shows, it stays in view while the page scrolls, and when the page it names is the one the viewer just came from it goes back to it, so that page returns at its scroll position (§5.2). The breadcrumb itself isn't shown on phones. The profile menu (showing your picture or initial) holds My settings, Server settings for a role that manages anything, Activity for a role that manages users or libraries, then Switch server inside a native shell that can pick another server (never in a browser), then Sign out; nothing that's already a setting (no Change password). On phones the Profile tab opens My settings, whose page list ends with a "Server" group: the Server area for a role that manages anything, and Switch server inside such a shell.
-- **Plugin pages** (`/plugin/<plugin>/<page>`, [`docs/plugins.md`](docs/plugins.md#pages)): a page a plugin adds is a destination like Playlists, for the accounts that may use it. Its entry is its title (plugin text, shown as text) with one icon for every plugin page (Lucide `Puzzle`): last in the sidebar, in their own group named "Plugin pages"; on phones a "Plugin pages" section at the end of the Libraries tab's page, each row with "From ‹plugin›" under the title; in the command palette's Go to group with the plugin's name beside it. Without plugin pages none of this shows. The page has the app's title header, then the plugin's document in a frame that fills the rest of the screen above the bottom edge (tab bar, safe area, overscan) and scrolls inside itself. Loading, failing (with the server's message for a plugin that failed or is unavailable) and leaving its frame use the states of §9.
+- **Brand:** the shell, the signed-out pages and the browser tab show the server's name with the owner's logo, or TruckBed's mark without one. It links home. A logo is as tall as the mark and never stretched.
+- **TruckBed's mark** is a fox curled up in a truck bed. Below about 48px it is the fox alone on a dark square, because the truck doesn't read.
+- The last name and logo are remembered, so a visit doesn't show TruckBed's first and swap.
+- **Sidebar** (`md`+): Home, Search, each library, Playlists, your smart views, then the pages plugins add. Collapsible to icons, remembered; collapsed by default at `md`. It's for watching only: settings and admin pages are reached from the profile menu.
+- **Phone tab bar** (`xs`/`sm`): max 5 items: Home, Search, Libraries, Profile. Overflow goes in Profile, which covers both settings areas; playlists, smart views and plugin pages are reached through Libraries.
+- **The current tab** has a bar in `--accent` at the tab bar's top edge (`--mark-h`), and its icon and label are `--text-1`; the others are `--text-2`. It stays current on every page reached through it.
+- Tapping a tab opens its first page; again, it scrolls to the top.
+- **A shell may draw the tab bar** (`ShellBridge.tabBar`): the UI then shows none and follows the shell's. The rules here hold in both.
+- **Top bar:** breadcrumb, server problems (§2.4, only while there are any), active streams (for who manages users), search, profile menu. Nothing else. The settings areas show no breadcrumb.
+- **Phone back link:** on every page below a tab's own, the top bar starts with a chevron and the name of the page it leads to, or "Back" on a title with no one page above it. It replaces the logo and the breadcrumb, stays in view, and returns to a page just left at its scroll position.
+- **Profile menu:** My settings, Server settings and Activity for a role that opens them, Switch server only inside a shell that can, then Sign out. Nothing that's already a setting. On phones the Profile tab's page list ends with Server settings and Switch server.
+- **A plugin's page** (`/plugin/<plugin>/<page>`, [`docs/plugins.md`](docs/plugins.md#pages)) is a destination like Playlists, named by its title and with one icon for all of them (Lucide `Puzzle`), last in every navigation. Its frame fills the screen under the title and scrolls inside itself.
 
 ### 5.2 URLs & state
 - **MUST:** Every view, filter, sort, tab and opened item has a URL. Reload, share and back/forward all restore exact state.
@@ -319,7 +294,7 @@ Sizes that aren't type live in `tokens.css` too: controls (`--control-sm/md/lg` 
 - **SHOULD:** Filter/sort selections persist per library per user.
 
 ### 5.3 Page anatomy
-Header (title + primary action + view controls) → optional toolbar (filters/sort/density) → content → nothing else. No footers inside the app.
+Header (title + primary action + view controls) → optional toolbar (filters, sort) → content → nothing else. No footers inside the app.
 
 ---
 
