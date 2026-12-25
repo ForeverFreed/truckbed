@@ -22,7 +22,7 @@ Four plugins come with the source, in [`plugin-api/examples`](../plugin-api/exam
 - **Upload:** Server → Plugins → Install, then pick the `.wasm` file.
 - **Folder:** copy the `.wasm` file into the plugins folder (`<data>/plugins` unless `plugins.directory` says otherwise) and choose Rescan, or restart the server.
 
-A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees, whether it answers requests and at which addresses, what it adds to the app, and whether it brings scripts, with a warning), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running. An update that starts to answer requests (a plugin installed before it had routes, or before the server knew about routes) counts as asking for more. Changing the list of routes of a plugin already approved to answer requests doesn't. In the same way, an update that starts to add slots or pages, or starts to bring scripts, waits for approval; one that changes the slots or pages of a plugin already approved to add to the app doesn't.
+A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees, whether it answers requests and at which addresses, what it adds to the app, and whether it brings scripts, with a warning), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running. An update that starts to answer requests counts as asking for more. Changing the list of routes of a plugin already approved to answer requests doesn't. In the same way, an update that starts to add slots or pages, or starts to bring scripts, waits for approval; one that changes the slots or pages of a plugin already approved to add to the app doesn't.
 
 Installing, updating or removing a plugin leaves the others running, with their state in memory and the events waiting for them. So does Rescan for every plugin whose file is the same.
 
@@ -418,13 +418,6 @@ Other open clients see a plugin's new extensions at their next load or when they
 
 ## Compatibility
 
-The interface is versioned (`truckbed:plugin@1.1.0`). Within version 1 nothing is changed or removed: later 1.x versions only add interfaces and functions, and a server keeps loading plugins built for any 1.x it knows. Events are JSON with a kind name for the same reason.
+The interface has one version, `truckbed:plugin@1.0.0`: the `host` functions a plugin may call, and the exports `plugin`, `metadata` and `routes`. Every plugin has all three exports, whatever its manifest provides; the SDK fills in the ones it doesn't use. A file that lacks one is refused as not a plugin. UI extensions need no interface of their own: the manifest names them and `routes` serves them.
 
-| Version | Added |
-|---|---|
-| 1.0 | `host`, `plugin`, `metadata` |
-| 1.1 | `routes` (answering HTTP requests) |
-
-UI extensions need no interface of their own: the manifest names them and `routes` serves them, so they need 1.1.
-
-A plugin built against 1.0 has no `routes` export; it loads and runs as before, and can't list routes.
+Until the first release the interface can still change. From then on nothing in version 1 is changed or removed: later 1.x versions may only add interfaces and functions, and a server keeps loading plugins built for an earlier 1.x. Events are JSON with a kind name, so new events and new fields need no new version.
