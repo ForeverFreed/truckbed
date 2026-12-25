@@ -1,6 +1,5 @@
 packages:
   - apps/ui
-  - apps/capacitor
   - packages/*
 
 # One TypeScript for every package. `tsc` is the native compiler (TypeScript 7); the

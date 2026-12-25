@@ -139,10 +139,8 @@ host_part() {
     fi
 
     step "UI typecheck + lint + build"
-    # Every package: the UI, the API client, and the Android shell's JavaScript against the UI's bridge types.
     pnpm install --frozen-lockfile
     pnpm -r typecheck
-    pnpm --filter @truckbed/capacitor test
     pnpm --filter @truckbed/ui lint
     pnpm --filter @truckbed/ui build
 
