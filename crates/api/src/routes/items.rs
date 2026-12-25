@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
-use truckbed_core::model::{ImageKind, ItemKind, PlayMode};
+use truckbed_core::model::{ImageKind, ItemKind, PlayMode, PlaybackState};
 use truckbed_db::filter::{GenreSection, ListQuery, SortBy};
 use truckbed_db::images;
 use truckbed_db::items;
@@ -718,7 +718,11 @@ pub async fn stream(
 }
 
 /// Reports the playback position and what the player is doing (call every ~10 s, paused or
-/// not, and on pause, resume and stop).
+/// not, and on pause, resume and stop). A title that has played to its end is reported at its
+/// full length once, which marks it watched, and its playback then ended with
+/// `DELETE /playback/{session}`. A report that says `paused` at position 0 keeps the playback
+/// like any other, but nothing has been watched yet: the resume point, the watched mark and
+/// the time the title was last played stay as they are.
 #[utoipa::path(post, path = "/items/{id}/progress", tag = "playback", request_body = ProgressRequest,
     params(("id" = i64, Path, description = "Item id")),
     responses(
@@ -742,22 +746,26 @@ pub async fn progress(
     }
     let duration = req.duration_ms.or(item.runtime_ms);
     let position_ms = req.position_ms.max(0);
-    let was_played = user_data::get(&state.db, current.user.id, id).await?.played;
-    let played =
-        user_data::set_progress(&state.db, current.user.id, id, position_ms, duration).await?;
-    // Reports keep coming while a finished title sits paused: it became played once.
-    if played && !was_played {
-        state.bus.publish(Event::ItemPlayed {
-            user_id: current.user.id,
-            item_id: id,
-            played: true,
-        });
-    } else if !played {
-        state.bus.publish(Event::PlaybackProgress {
-            user_id: current.user.id,
-            item_id: id,
-            position_ms,
-        });
+    // Paused at its very start, a title hasn't been watched: only the playback hears of it.
+    let unwatched = position_ms == 0 && req.state == Some(PlaybackState::Paused);
+    if !unwatched {
+        let was_played = user_data::get(&state.db, current.user.id, id).await?.played;
+        let played =
+            user_data::set_progress(&state.db, current.user.id, id, position_ms, duration).await?;
+        // Reports go on through the credits of a title that counts as played: it became so once.
+        if played && !was_played {
+            state.bus.publish(Event::ItemPlayed {
+                user_id: current.user.id,
+                item_id: id,
+                played: true,
+            });
+        } else if !played {
+            state.bus.publish(Event::PlaybackProgress {
+                user_id: current.user.id,
+                item_id: id,
+                position_ms,
+            });
+        }
     }
     let mut session_ended = false;
     let mut stop = None;

@@ -621,7 +621,11 @@ export interface paths {
         put?: never;
         /**
          * Reports the playback position and what the player is doing (call every ~10 s, paused or
-         *     not, and on pause, resume and stop).
+         *     not, and on pause, resume and stop). A title that has played to its end is reported at its
+         *     full length once, which marks it watched, and its playback then ended with
+         *     `DELETE /playback/{session}`. A report that says `paused` at position 0 keeps the playback
+         *     like any other, but nothing has been watched yet: the resume point, the watched mark and
+         *     the time the title was last played stay as they are.
          */
         post: operations["progress"];
         delete?: never;
@@ -4437,7 +4441,11 @@ export interface components {
              * @description Lets the server mark the item played near the end (credits).
              */
             durationMs?: number | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description With `state: paused`, 0 is a title that hasn't been started: its watch state stays as
+             *     it is.
+             */
             positionMs: number;
             /**
              * @description The playback this report is from (`sessionId` of the playback info). It keeps a

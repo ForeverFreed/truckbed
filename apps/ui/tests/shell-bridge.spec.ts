@@ -69,6 +69,7 @@ function installShell(opts: Options) {
     load(source: Load & { startSec: number }) {
       log.loads.push(source);
       fake.error = null;
+      fake.ended = false;
       fake.currentTime = source.startSec;
       fake.duration = 60;
       emit("stream");
@@ -76,6 +77,8 @@ function installShell(opts: Options) {
       (fake.play as Fn)();
     },
     play() {
+      if (fake.ended) fake.currentTime = 0;
+      fake.ended = false;
       fake.paused = false;
       emit("play");
       emit("state");
@@ -107,6 +110,13 @@ function installShell(opts: Options) {
       return () => void listeners[event]!.delete(fn);
     },
     destroy() {},
+    finish() {
+      fake.currentTime = fake.duration;
+      fake.paused = true;
+      fake.ended = true;
+      emit("ended");
+      emit("state");
+    },
     fail(kind: string) {
       fake.error = { kind, detail: "fake engine failure" };
       emit("error");
@@ -303,6 +313,34 @@ test("a capabilities event restarts playback where it is, with fresh capabilitie
   // Events the UI doesn't know are ignored.
   await shellEmit(page, "something-new");
   expect((await shellLog(page)).loads).toHaveLength(2);
+});
+
+test("a capabilities event leaves a finished title alone: its next play asks with the fresh ones", async ({ page }, info) => {
+  lgOnly(info.project.name);
+  await signInAs(page, "bridge-caps-finished");
+  const id = await movieId(page, "Test Pattern One");
+  const bodies = recordPlayback(page);
+  await page.addInitScript(installShell, {} satisfies Options);
+  await openShellPlayer(page, id);
+  const ended = page.waitForRequest((r) => r.method() === "DELETE" && r.url().includes("/api/v1/playback/"));
+  await page.evaluate(() => (window as unknown as { __fakePlayer: { finish(): void } }).__fakePlayer.finish());
+  await ended;
+  // The TV was switched off, say.
+  await page.evaluate(() => {
+    (window as unknown as { __capsExtra: object }).__capsExtra = { maxAudioChannels: 6 };
+  });
+  await shellEmit(page, "capabilities");
+  // A request made after it: once it is answered, a start would have been asked for.
+  expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
+  expect(bodies, "nothing starts on the last frame").toHaveLength(1);
+
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1]!.capabilities?.maxAudioChannels).toBe(6);
+  expect(bodies[1]!.startMs).toBe(0);
+  await expect.poll(async () => (await shellLog(page)).loads.length).toBe(2);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/item\/\d+$/);
 });
 
 test("the shell's safe-area insets reach the layout and follow its event", async ({ page }, info) => {

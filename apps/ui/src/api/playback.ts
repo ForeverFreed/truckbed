@@ -7,7 +7,8 @@ import { createReportQueue } from "./reportQueue";
 
 /**
  * Playback sessions: imperative, because they follow the player's lifecycle rather than a
- * view's data. Stops and the last progress report use `keepalive` so they survive the page closing.
+ * view's data. Stops and the last progress report use `keepalive` so they survive the page closing;
+ * stopping a session that has ended already does nothing.
  * A title's progress reports are sent one at a time (`./reportQueue.ts`): the server saves what
  * arrives last, so two on their way at once could leave the older position.
  */
@@ -41,6 +42,8 @@ export type SessionFate = "live" | "ended" | "stopped" | "paused_timeout";
 export type PlayerMessage = components["schemas"]["PlayerMessage"];
 
 export type ProgressAnswer = {
+  /** The server has the report: `false` when it failed, or a newer one took its place. */
+  received: boolean;
   fate: SessionFate;
   /** The message a stop came with. */
   stopMessage: PlayerMessage | null;
@@ -48,7 +51,7 @@ export type ProgressAnswer = {
   messages: PlayerMessage[];
 };
 
-const NOTHING: ProgressAnswer = { fate: "live", stopMessage: null, messages: [] };
+const NOTHING: ProgressAnswer = { received: false, fate: "live", stopMessage: null, messages: [] };
 
 /** A report without an answer is given up after this long, and the next one goes out. */
 const REPORT_TIMEOUT_MS = 15_000;
@@ -109,7 +112,7 @@ async function sendReport(itemId: number, report: ProgressReport, keepalive: boo
         : data.sessionEnded
           ? "ended"
           : "live";
-    return { fate, stopMessage: data.stopMessage ?? null, messages: data.messages };
+    return { received: true, fate, stopMessage: data.stopMessage ?? null, messages: data.messages };
   } catch {
     return NOTHING;
   }

@@ -2,12 +2,13 @@
 //!
 //! `POST /items/{id}/playback` registers one and names it (`sessionId`). For HLS that is the
 //! transcoder's session; a direct-play file has no stream of its own to end, so its session
-//! lives here only. A playback ends when the player says so (`DELETE /playback/{session}`),
-//! when an admin stops it, after it has been paused for longer than
-//! [`PlaybackPolicy::paused_timeout_minutes`], or when its player has gone: for direct play,
-//! after [`DIRECT_IDLE`] without a progress report or a request for the file; for HLS, when
-//! its session has ended for being idle, which the reports of a paused player prevent
-//! ([`keep_stream`]). Playbacks live in memory, like HLS sessions, so a restart ends them.
+//! lives here only. A playback ends when the player says so (`DELETE /playback/{session}`), as
+//! it closes or once the title has played to its end, when an admin stops it, after it has been
+//! paused for longer than [`PlaybackPolicy::paused_timeout_minutes`], or when its player has
+//! gone: for direct play, after [`DIRECT_IDLE`] without a progress report or a request for the
+//! file; for HLS, when its session has ended for being idle, which the reports of a paused
+//! player prevent ([`keep_stream`]). Playbacks live in memory, like HLS sessions, so a restart
+//! ends them.
 //!
 //! Someone who manages users can send a playback's viewer a message. It waits with the
 //! playback (a change of stream keeps it) until the player's next progress report takes it.
