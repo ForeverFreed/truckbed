@@ -482,14 +482,13 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision:** interface 1.1 adds an HTTP export (`routes`). A plugin that provides `routes` lists them in its manifest (path, methods, an optional permission) and answers them under `/api/v1/plugins/{id}/http/…`.
+- **Decision:** the interface has an HTTP export, `routes`. A plugin that provides `routes` lists them in its manifest (path, methods, an optional permission) and answers them under `/api/v1/plugins/{id}/http/…`.
 - **Who may call:** signed-in accounts only. A route can also require one of the four permissions. A path the manifest doesn't list is a 404 the plugin never sees.
 - **Rejected:** unauthenticated routes (also as an approved capability), and admin-only by default.
 - **The plugin is told who calls** (account id, username, display name, permissions) and gets the method, path, query, a short list of headers and the body. It never sees cookies or tokens.
 - **Answers can't run in the app's origin:** every answer carries `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`, so a plugin's HTML opened in a tab has no access to the viewer's session.
 - **Approval:** answering requests is one capability, shown with the list of routes. A plugin that starts to provide `routes` waits for approval again; an approved one that changes its list doesn't.
-- **Compatibility:** plugins built for 1.0 keep loading; a test loads one built against the 1.0 interface.
-- **One interface before the first release** *(planned)*: `routes` is part of `truckbed:plugin@1.0.0`, the only version there is. The frozen copy of an earlier 1.0 and the test plugin built against it go, and the host binds every export. From the first tag on, 1.x versions only add, and how an added export may be missing is decided with the first one.
+- **One interface before the first release:** `routes` is part of `truckbed:plugin@1.0.0`, the only version there is, and the host requires every export. From the first tag on, 1.x versions only add, and how an added export may be missing is decided with the first one.
 
 ### Plugin UI extensions
 

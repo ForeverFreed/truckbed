@@ -11,7 +11,7 @@ When work changes the status of an area, update this file in the same commit.
 - [ ] **Fix a wrong match** *(planned)*: search the provider from a title's page, pick the right one, and keep it through later refreshes.
 - [ ] **Use it for real:** the release image on a real library for a week, with one TV, one phone and one slow connection. Each "not tried" line under [Open items by feature](#open-items-by-feature) is either tried or moved to after the release, and one real message goes through each kind of notification destination.
 - [ ] **Release mechanics:** the tag scheme and a changelog (see [Known issues](#known-issues)).
-- [ ] **Compatibility starts at the first tag:** remove what is kept for older clients and the plugin interface's older version (with its test plugin), then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
+- [ ] **Compatibility starts at the first tag:** remove what is kept for older clients, then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
 - [ ] **Decide the size budgets** ([open question](#open-questions)).
 
 ## Audit: medium findings *(planned)*
@@ -160,7 +160,7 @@ A plan. A public demo is the ordinary server with [visitors](decisions.md#demo-v
 
 **Done:** the WebAssembly plugin host with event hooks, metadata providers, scheduled tasks and settings; capability approval; install by upload or plugins folder; the Rust SDK; example plugins (webhook, Wikidata, TheTVDB); the Server → Plugins pages. Reference: [`docs/plugins.md`](plugins.md).
 
-**Built** as interface 1.1: [HTTP routes](decisions.md#plugin-routes) under `/api/v1/plugins/{id}/http/…` ([reference](plugins.md#routes)).
+**Built:** [HTTP routes](decisions.md#plugin-routes) under `/api/v1/plugins/{id}/http/…` ([reference](plugins.md#routes)).
 
 **Built** on the routes, with no interface change: [UI extensions](decisions.md#plugin-ui-extensions) ([reference](plugins.md#ui-extensions)). A plugin adds a section of results with actions to search, pages shown in a sandboxed frame with a bridge to its own routes, and, with `plugins.allow_scripts` on and its own approval, scripts that run in the app.
 
