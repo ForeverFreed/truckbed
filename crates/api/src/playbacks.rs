@@ -3,10 +3,11 @@
 //! `POST /items/{id}/playback` registers one and names it (`sessionId`). For HLS that is the
 //! transcoder's session; a direct-play file has no stream of its own to end, so its session
 //! lives here only. A playback ends when the player says so (`DELETE /playback/{session}`),
-//! when an admin stops it, when its HLS session is gone, or, for direct play, after
-//! [`DIRECT_IDLE`] without a progress report or a request for the file, or after it has
-//! been paused for longer than [`PlaybackPolicy::paused_timeout_minutes`]. Playbacks live in
-//! memory, like HLS sessions, so a restart ends them.
+//! when an admin stops it, after it has been paused for longer than
+//! [`PlaybackPolicy::paused_timeout_minutes`], or when its player has gone: for direct play,
+//! after [`DIRECT_IDLE`] without a progress report or a request for the file; for HLS, when
+//! its session has ended for being idle, which the reports of a paused player prevent
+//! ([`keep_stream`]). Playbacks live in memory, like HLS sessions, so a restart ends them.
 //!
 //! Someone who manages users can send a playback's viewer a message. It waits with the
 //! playback (a change of stream keeps it) until the player's next progress report takes it.
@@ -37,6 +38,10 @@ use truckbed_db::history::{self, Progress};
 /// A direct-play playback ends after this long without a progress report (players send one
 /// every 10 s, paused or not) or a request for the file.
 pub const DIRECT_IDLE: Duration = Duration::from_secs(90);
+
+/// How long one report that says paused keeps an HLS session that gets no requests: a paused
+/// player that has gone is noticed as soon as in direct play.
+const PAUSED_HOLD: Duration = DIRECT_IDLE;
 
 /// How long a playback whose stream is being replaced is left alone by [`Playbacks::reap`]:
 /// its old HLS session is already gone and the new one is still being set up.
@@ -883,6 +888,25 @@ impl Playbacks {
             p.last_seen = now - by;
             p.handover_until = p.handover_until.map(|_| now - by);
         }
+    }
+}
+
+/// Passes on to a live playback's HLS session what a progress report of its player said:
+/// paused, it stays without requests for [`PAUSED_HOLD`]; playing again (`event`, from
+/// [`Playbacks::report`]), its idle time starts over. Any other report leaves it to the
+/// player's requests, so one that says it plays but fetches nothing doesn't keep it.
+pub fn keep_stream(state: &crate::AppState, id: &str, event: Option<&Event>) {
+    let Some(stream) = state.transcoder.get(id) else {
+        return;
+    };
+    if matches!(event, Some(Event::PlaybackResumed { .. })) {
+        stream.resume();
+    } else if state
+        .playbacks
+        .get(id)
+        .is_some_and(|p| p.state == PlaybackState::Paused)
+    {
+        stream.hold(PAUSED_HOLD);
     }
 }
 

@@ -48,7 +48,8 @@ pub struct PlaybackSettings {
     /// End playback paused for longer than
     ///
     /// Minutes a playback may stay paused before the server ends it. The viewer is told why
-    /// and can carry on. 0: no limit.
+    /// and can carry on. A video that is converted keeps its place among the conversions at
+    /// once while it is paused. 0: no limit.
     pub paused_timeout_minutes: u32,
     /// Message when the server stops
     ///
@@ -1058,7 +1059,8 @@ pub struct TranscodingSettings {
     pub throttle_seconds: u32,
     /// End idle playback after
     ///
-    /// Seconds without requests (e.g. a paused player) before a playback is ended.
+    /// Seconds without requests before a converted playback is ended because its player has
+    /// gone. A paused player that is still open keeps its playback.
     #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 30))]
     pub idle_timeout_seconds: u32,
     /// Conversion folder

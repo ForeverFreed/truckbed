@@ -42,6 +42,7 @@ sha2.workspace = true
 schemars.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 wiremock.workspace = true
 
 [lints]

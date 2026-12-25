@@ -763,8 +763,12 @@ pub async fn progress(
             .playbacks
             .report(session, current.user.id, req.state, position_ms)
         {
-            Some(Some(event)) => state.bus.publish(event),
-            Some(None) => {}
+            Some(event) => {
+                crate::playbacks::keep_stream(&state, session, event.as_ref());
+                if let Some(event) = event {
+                    state.bus.publish(event);
+                }
+            }
             None => {
                 session_ended = true;
                 stop = state.playbacks.stop_info(session, current.user.id);

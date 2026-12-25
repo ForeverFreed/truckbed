@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for ffmpeg in tests of which encoders run: adds its process id and the first
+# segment it was asked for to `runs` in the conversion folder (it is started in
+# session-<id>/<rendition>/), writes no media, and runs until it is killed.
+while [ "$1" != -start_number ]; do shift; done
+echo "$$ $2" >> ../../runs
+exec sleep 86400
