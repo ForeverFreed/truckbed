@@ -20,8 +20,16 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::error::ApiError;
 
 /// A JSON body, of a request or of an answer. A request's is an object, refused with 400
-/// `bad_request` when it isn't one or doesn't fit `T`, 413 `payload_too_large` over the
-/// route's limit and 415 `unsupported_media_type` without a JSON `Content-Type`.
+/// `bad_request` when it isn't one, doesn't fit `T` or has a field `T` doesn't define, 413
+/// `payload_too_large` over the route's limit and 415 `unsupported_media_type` without a JSON
+/// `Content-Type`.
+///
+/// An unknown field is refused here and not by `deny_unknown_fields` on every type, because some
+/// of the types are stored too, and a stored document is still read when it has a field its
+/// type lost. Everything in a [`serde_json::Value`] or a map is known: a handler that takes one
+/// answers for what is in it. serde reads a type with `flatten`, and an untagged or internally
+/// tagged enum, from a copy of the body in which unknown fields can't be told, so no request
+/// has one (`tests/api/unknown_fields.rs` sends every object of every request such a field).
 #[derive(Debug)]
 pub struct Json<T>(pub T);
 
@@ -33,14 +41,23 @@ where
     type Rejection = ApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let axum::Json(Object(value)) = axum::Json::from_request(req, state).await?;
-        Ok(Self(value))
+        let axum::Json(Object { value, unknown }) = axum::Json::from_request(req, state).await?;
+        match unknown {
+            None => Ok(Self(value)),
+            Some(field) => Err(ApiError::bad_request(format!(
+                "unknown field `{field}`: this request doesn't take it"
+            ))),
+        }
     }
 }
 
 /// A `T` read from a JSON object only. serde also takes an array for a struct, as its fields
 /// in order: `[]` would be a request with every default.
-struct Object<T>(T);
+struct Object<T> {
+    value: T,
+    /// The path of the first field `T` doesn't define.
+    unknown: Option<String>,
+}
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -54,11 +71,31 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
             }
 
             fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+                let mut unknown = None;
+                let value = serde_ignored::deserialize(MapAccessDeserializer::new(map), |path| {
+                    unknown.get_or_insert_with(|| path_text(&path));
+                })?;
+                Ok(Object { value, unknown })
             }
         }
 
         deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    }
+}
+
+/// A field's path as serde's own messages write it: `query.filter.rules[0].field`.
+fn path_text(path: &serde_ignored::Path<'_>) -> String {
+    use serde_ignored::Path;
+    match path {
+        Path::Root => String::new(),
+        Path::Seq { parent, index } => format!("{}[{index}]", path_text(parent)),
+        Path::Map { parent, key } => match path_text(parent) {
+            parent if parent.is_empty() => key.clone(),
+            parent => format!("{parent}.{key}"),
+        },
+        Path::Some { parent }
+        | Path::NewtypeStruct { parent }
+        | Path::NewtypeVariant { parent } => path_text(parent),
     }
 }
 
@@ -219,6 +256,8 @@ impl From<QueryRejection> for ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
     use axum::body::Body;
     use axum::extract::DefaultBodyLimit;
     use axum::routing::{get, post};
@@ -234,13 +273,16 @@ mod tests {
         tries: u8,
     }
 
-    async fn json(content_type: &str, body: &str) -> Result<Login, (StatusCode, ApiErrorBody)> {
+    async fn json<T: DeserializeOwned + 'static>(
+        content_type: &str,
+        body: &str,
+    ) -> Result<T, (StatusCode, ApiErrorBody)> {
         let request = Request::builder()
             .header("content-type", content_type)
             .body(Body::from(body.to_owned()))
             .unwrap();
-        match request.extract::<Json<Login>, _>().await {
-            Ok(Json(login)) => Ok(login),
+        match request.extract::<Json<T>, _>().await {
+            Ok(Json(value)) => Ok(value),
             Err(e) => Err(answer(e.into_response()).await),
         }
     }
@@ -258,11 +300,11 @@ mod tests {
             tries: 2,
         };
         let sent = r#"{"name": "sam", "tries": 2}"#;
-        assert_eq!(json("application/json", sent).await.unwrap(), sam);
+        assert_eq!(json::<Login>("application/json", sent).await.unwrap(), sam);
         let with_charset = "application/json; charset=utf-8";
-        assert_eq!(json(with_charset, sent).await.unwrap(), sam);
+        assert_eq!(json::<Login>(with_charset, sent).await.unwrap(), sam);
         assert_eq!(
-            json("application/json", "{}").await.unwrap(),
+            json::<Login>("application/json", "{}").await.unwrap(),
             Login::default()
         );
         for (body, says) in [
@@ -278,14 +320,59 @@ mod tests {
             ("", "EOF while parsing"),
             ("{} {}", "trailing characters"),
         ] {
-            let (status, error) = json("application/json", body).await.unwrap_err();
+            let refused = json::<Login>("application/json", body).await;
+            let (status, error) = refused.unwrap_err();
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(error.code, "bad_request", "{body}");
             assert!(error.message.contains(says), "{body}: {}", error.message);
         }
-        let (status, error) = json("text/plain", sent).await.unwrap_err();
+        let (status, error) = json::<Login>("text/plain", sent).await.unwrap_err();
         assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
         assert_eq!(error.code, "unsupported_media_type");
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    struct Search {
+        query: Option<Box<Search>>,
+        rules: Vec<Search>,
+        by_name: BTreeMap<String, Search>,
+        anything: serde_json::Value,
+        text: Text,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    struct Text(String);
+
+    /// None of these types refuses unknown fields itself: the extractor does, by the path of
+    /// the first one. What a value or a map holds is nobody's unknown field.
+    #[tokio::test]
+    async fn a_field_the_type_does_not_define_is_refused_by_its_path() {
+        for (body, path) in [
+            (r#"{"nope": 1}"#, "nope"),
+            (r#"{"text": "x", "nope": {"deep": []}, "other": 1}"#, "nope"),
+            (r#"{"query": {"nope": null}}"#, "query.nope"),
+            (
+                r#"{"query": {"rules": [{}, {"nope": 1}]}, "nope": 1}"#,
+                "query.rules[1].nope",
+            ),
+            (r#"{"by_name": {"a": {"nope": 1}}}"#, "by_name.a.nope"),
+        ] {
+            let (status, error) = json::<Search>("application/json", body).await.unwrap_err();
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(error.code, "bad_request", "{body}");
+            let message = format!("unknown field `{path}`: this request doesn't take it");
+            assert_eq!(error.message, message, "{body}");
+        }
+        let free = r#"{"anything": {"nope": {"nope": 1}}, "by_name": {"nope": {}}, "text": "x"}"#;
+        let search: Search = json("application/json", free).await.unwrap();
+        assert_eq!(search.anything["nope"]["nope"], 1);
+        assert!(search.by_name.contains_key("nope"));
+        assert_eq!(search.text.0, "x");
+        assert!(search.query.is_none() && search.rules.is_empty());
+        let map: serde_json::Map<String, serde_json::Value> =
+            json("application/json", free).await.unwrap();
+        assert_eq!(map.len(), 3);
     }
 
     #[tokio::test]

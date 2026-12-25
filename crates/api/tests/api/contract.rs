@@ -17,15 +17,15 @@ use crate::common::{Harness, Resp, movie, role, start, user};
 static DOCUMENT: LazyLock<Value> =
     LazyLock::new(|| serde_json::to_value(truckbed_api::openapi()).unwrap());
 
-struct Operation {
-    method: Method,
+pub struct Operation {
+    pub method: Method,
     /// The path with its parameters in braces.
-    path: &'static str,
+    pub path: &'static str,
     spec: &'static Value,
 }
 
 /// Every operation of the contract.
-static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
+pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     let mut operations = Vec::new();
     for (path, methods) in DOCUMENT["paths"].as_object().unwrap() {
         for (method, spec) in methods.as_object().unwrap() {
@@ -40,7 +40,7 @@ static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
 });
 
 impl Operation {
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         format!("{} {}", self.method, self.path)
     }
 
@@ -56,7 +56,7 @@ impl Operation {
     }
 
     /// The schema of its JSON body, if it takes one.
-    fn json_body(&self) -> Option<&'static Value> {
+    pub fn json_body(&self) -> Option<&'static Value> {
         self.spec["requestBody"]["content"]
             .get("application/json")
             .map(|c| &c["schema"])
@@ -69,7 +69,7 @@ impl Operation {
 
     /// Its path with `value` for the parameter `name` and, for the others, one that names
     /// something in the walk's server or could.
-    fn uri(&self, name: &str, value: &str) -> String {
+    pub fn uri(&self, name: &str, value: &str) -> String {
         let mut uri = self.path.to_owned();
         for (param, schema) in self.params("path") {
             let value = if param == name {
@@ -200,7 +200,7 @@ fn a_status_the_contract_does_not_list_fails_the_test_that_got_it() {
 }
 
 /// A schema, with a reference followed.
-fn resolved(schema: &'static Value) -> &'static Value {
+pub fn resolved(schema: &'static Value) -> &'static Value {
     match schema["$ref"].as_str() {
         Some(reference) => resolved(DOCUMENT.pointer(&reference[1..]).unwrap()),
         None => schema,
@@ -209,7 +209,7 @@ fn resolved(schema: &'static Value) -> &'static Value {
 
 /// The smallest value a schema takes: only the required fields, the first choice, 1 for a
 /// number (the id of the first thing made) and "x" for a text.
-fn example(schema: &'static Value) -> Value {
+pub fn example(schema: &'static Value) -> Value {
     let schema = resolved(schema);
     for choices in ["oneOf", "anyOf", "allOf"] {
         if let Some(choices) = schema[choices].as_array() {
@@ -321,7 +321,7 @@ async fn files_answer_ranges_and_conditions() {
 
 /// What is wrong with an answer that must be this error in the API's error body; `None` when
 /// nothing is.
-fn wrong(r: &Resp, status: StatusCode, code: &str) -> Option<String> {
+pub fn wrong(r: &Resp, status: StatusCode, code: &str) -> Option<String> {
     let json = r
         .headers
         .get(header::CONTENT_TYPE)

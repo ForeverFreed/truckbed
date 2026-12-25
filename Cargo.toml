@@ -61,6 +61,7 @@ rust-embed = "8"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_ignored = "0.1"
 serde_cbor_2 = "0.13"
 thiserror = "2"
 toml_edit = "0.25"

@@ -17,7 +17,8 @@ use truckbed_events::logs::LogLevel;
 use truckbed_settings::{Settings, SettingsRegistry, SettingsSection};
 
 use crate::common::{
-    Harness, Resp, next_frame, open_events, read_until, role, user, with_live_accounts,
+    Harness, Resp, next_frame, open_events, read_until, role, role_settings, user,
+    with_live_accounts,
 };
 
 /// Every area, as the API names it.
@@ -815,7 +816,7 @@ async fn accounts_and_the_admin_role_show_their_areas() {
     assert_eq!(role["builtin"], "admin");
     assert_eq!(role["settingsAreas"], every);
     let uri = format!("/api/v1/roles/{}", role["id"]);
-    let same = h.patch(&uri, Some(&admin), role.clone()).await;
+    let same = h.patch(&uri, Some(&admin), role_settings(role)).await;
     assert_eq!(same.json_ok()["settingsAreas"], every);
     let fewer = json!({"settingsAreas": ["email"]});
     let r = h.patch(&uri, Some(&admin), fewer).await;

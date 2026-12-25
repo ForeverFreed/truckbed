@@ -1,7 +1,7 @@
 //! Stream limits: which playbacks are remote (`server.local_networks`), the remote bitrate
 //! limit, and how many remote playbacks a role lets one account run at once.
 
-use crate::common::{Harness, Resp, direct, movie, role, user};
+use crate::common::{Harness, Resp, direct, movie, role, role_settings, user};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use truckbed_api::accounts::IpNet;
@@ -175,8 +175,8 @@ async fn the_role_field_is_bounded_and_fixed_for_the_admin_role() {
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text());
-    // Sent back as it is, it changes nothing.
-    let mut same = owner.clone();
+    // Its settings sent back as they are change nothing.
+    let mut same = role_settings(&owner);
     same["name"] = json!("Owners");
     h.patch(
         &format!("/api/v1/roles/{}", owner["id"]),

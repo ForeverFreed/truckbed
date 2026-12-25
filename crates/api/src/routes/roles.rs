@@ -170,7 +170,7 @@ pub async fn update_role(
     let existing = roles::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::not_found("role"))?;
-    // Only what differs is a change: a client may send the whole role back.
+    // Only what differs is a change: a client may send all of the role's settings back.
     let name = match req.name {
         Some(name) => Some(role_name(&name)?).filter(|n| *n != existing.name),
         None => None,

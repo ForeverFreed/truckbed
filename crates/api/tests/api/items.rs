@@ -111,7 +111,7 @@ async fn match_answers_visible_titles_in_order() {
     let wanted = json!([
         {"kind": "series", "ids": {"tmdb": "1399"}},
         {"kind": "movie", "ids": {"tmdb": "1"}},
-        {"kind": "movie", "ids": {"tmdb": "0", "imdb": "tt1160419"}, "extra": true},
+        {"kind": "movie", "ids": {"tmdb": "0", "imdb": "tt1160419"}},
         {"kind": "series", "ids": {"tmdb": "438631"}},
         {"kind": "movie", "ids": {"tmdb": "1399"}},
         {"kind": "series", "ids": {"tmdb": "5"}},

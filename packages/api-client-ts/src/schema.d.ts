@@ -5139,7 +5139,8 @@ export interface components {
         };
         /**
          * @description Changes to a role; fields left out stay as they are. A field sent with the value it
-         *     already has changes nothing, so a whole role can be sent back.
+         *     already has changes nothing, so all of a role's settings can be sent back: what `GET /roles`
+         *     answers without `id`, `builtin` and `userCount`.
          */
         UpdateRoleRequest: {
             allLibraries?: boolean | null;
