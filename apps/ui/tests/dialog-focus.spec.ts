@@ -7,7 +7,7 @@ import { idle, opened, settled } from "./wait";
  * Where focus goes when a dialog closes (DESIGN.md §6.7, §12.4): back to what opened it, however
  * it is closed (Esc, its button, Back, a click outside), also when a field of the dialog takes
  * focus as it opens. A dialog opened from a menu item gives it to the menu's trigger, and one
- * that nothing on the page opened to the page. Every tier; the TV's Back is its remote's key.
+ * that nothing on the page opened to the page. The TV's Back is its remote's key.
  */
 
 /** The page's Back: the browser's, or on a TV the remote's key (webOS, with its key code). */

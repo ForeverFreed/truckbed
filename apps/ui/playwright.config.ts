@@ -99,6 +99,24 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
       "themes.spec.ts",
     ],
   },
+  // A tablet repeats the desktop's: the same dialog, menu, player and keys, and the fingertip-sized
+  // controls the phone has. The TV has its own Back, arrow keys, sizes and overscan margins.
+  {
+    tiers: ["xs", "lg", "tv"],
+    specs: [
+      "add-library-back.spec.ts",
+      "dialog-focus.spec.ts",
+      "grouping.spec.ts",
+      "library-view.spec.ts",
+      "look-marks.spec.ts",
+      "look-widths.spec.ts",
+      "play-offline.spec.ts",
+      "player-keys.spec.ts",
+      "player-loading.spec.ts",
+      "role-areas.spec.ts",
+      "search-clear.spec.ts",
+    ],
+  },
 ];
 /** Pure logic, no page and no server: the `logic` project runs these once, in the tier phase. */
 export const LOGIC = [
