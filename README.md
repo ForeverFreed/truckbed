@@ -164,8 +164,6 @@ Plain `cargo ...`, `pnpm ...`, `dev/scripts/codegen.sh` and `dev/scripts/plugins
 
 `TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests. `dev/hwtest vaapi <ssh host>` and `dev/hwtest nvenc [ssh host]` run them on another machine's AMD, Intel or NVIDIA card, in a container with the release image's ffmpeg and drivers.
 
-`dev/android` builds the Android shell and runs it on a headless emulator, in a container with the Android SDK ([`apps/capacitor/README.md`](apps/capacitor/README.md)).
-
 `dev/seerr-test up` runs a throwaway [Seerr](https://github.com/seerr-team/seerr) on http://127.0.0.1:5155 for trying the Seerr plugin: set up without a person, with test accounts and no download services; `info`, `down` and `reset` do the rest.
 
 Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before your work is merged (`dev/truckbed check host` is the half that needs no Docker, and CI runs both on the pull request); generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
@@ -188,12 +186,11 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `crates/settings` | Typed settings registry: file/env layering, JSON Schema |
 | `crates/plugin-host` | WebAssembly plugin host (wasmtime): sandbox, manifests, capabilities, events, tasks, routes |
 | `plugin-api/` | Plugin interface (WIT), Rust SDK, example plugins. MIT OR Apache-2.0, a Cargo workspace of its own |
-| `apps/ui` | React UI shared by every client (web, TV and the Android shell today; desktop and iOS shells later) |
-| `apps/capacitor` | The Android shell: server picker, native player (Media3) and the bridge to the UI. Emulator-tested only ([its README](apps/capacitor/README.md)) |
+| `apps/ui` | React UI shared by every client (web and TV browsers today; Android, iOS, desktop and TV apps *(planned)*) |
 | `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
-| `dev/` | Dev entry point (`dev/truckbed`), its image, scripts, sample-media generator, GPU tests, the Android toolchain (`dev/android`), a test Seerr (`dev/seerr-test`) |
+| `dev/` | Dev entry point (`dev/truckbed`), its image, scripts, sample-media generator, GPU tests, a test Seerr (`dev/seerr-test`) |
 | `docs/` | User documentation, the logo and README screenshots |
 | `spikes/c2-desktop` | The Linux desktop playback experiment, kept for WebKitGTK re-checks |
 
@@ -212,7 +209,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | WebAssembly plugins | ✅ Done |
 | Intel QSV conversion | Next, waiting on test hardware |
 | Android TV app | Next: a trial on real devices |
-| Desktop and mobile apps | Android app started (builds from source, emulator-tested only); desktop and iOS planned |
+| Desktop and mobile apps | Planned |
 | webOS and Tizen apps | On hold until a TV is available to test on |
 | Later: intro/credit markers, trickplay, offline downloads, watch-together, music, books | Planned |
 
@@ -225,7 +222,6 @@ The detailed status, what's next and open questions are in [`docs/roadmap.md`](d
 | [`docs/settings.md`](docs/settings.md) | Server owners: the technical settings explained |
 | [`docs/plugins.md`](docs/plugins.md) | Server owners and plugin authors: the plugin reference |
 | [`plugin-api/README.md`](plugin-api/README.md) | Plugin authors: writing a plugin with the SDK |
-| [`apps/capacitor/README.md`](apps/capacitor/README.md) | Contributors: the Android app, building and running it |
 | [`docs/architecture.md`](docs/architecture.md) | Contributors: how TruckBed is built and why |
 | [`docs/decisions.md`](docs/decisions.md) | Decisions already made, and the reasons |
 | [`docs/roadmap.md`](docs/roadmap.md) | Status, what's next, open questions |

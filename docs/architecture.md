@@ -126,7 +126,7 @@ Reference: [`docs/plugins.md`](plugins.md); writing one: [`plugin-api/README.md`
 | Web | browser | yes | |
 | LG webOS / Samsung Tizen | web apps | yes | hls.js and MSE cover the basics; Dolby Vision, HDR10+ and audio passthrough would need the TV's own player ([shelved](decisions.md#native-tv-players-are-shelved)) |
 | Desktop (Windows, macOS, Linux) | Tauri 2 *(planned)* | yes, loaded from the server | Web player by default; on Linux WebKitGTK played every codec with VA-API. Windows (WebView2) untested |
-| Android | Capacitor with Media3 (`apps/capacitor`) | yes, loaded from the server | Run on an emulator only; real phones untested |
+| Android | Capacitor *(planned)* with Media3 | yes, loaded from the server | Real phones untested |
 | iOS | Capacitor *(planned)* with AVPlayer | yes, loaded from the server | Untested |
 | Android TV / Google TV | WebView shell *(planned)* with Media3 | yes | Speed on low-end sticks is the open risk |
 | Apple tvOS | no WebView | no | Native app in its own repo *(planned)* |
@@ -135,9 +135,9 @@ Reference: [`docs/plugins.md`](plugins.md); writing one: [`plugin-api/README.md`
 ### One UI, thin shells
 
 - **One TypeScript UI** (`apps/ui`, React and Vite) with a responsive layout, a 10-foot TV layout and spatial navigation.
-- **Shells load that UI from the user's server** instead of bundling it ([decision](decisions.md#tv-and-mobile-apps-load-the-ui-from-the-server)). A shell is a server picker plus the native bridge.
+- **Shells load that UI from the user's server** instead of bundling it ([decision](decisions.md#tv-and-mobile-apps-load-the-ui-from-the-server)). A shell is a server picker plus the native bridge. The native apps are *(planned)*: the UI has its side of the boundary, and no shell is built.
 - **Generated API clients:** `packages/api-client-ts` is generated from `openapi.json`, and CI fails if the committed copy drifts, so in-repo clients and the server agree at build time. Deployed clients meet servers of other versions; the [compatibility policy](decisions.md#api-and-bridge-compatibility-policy) covers that.
-- **The player goes native,** behind the `Player` interface: hls.js on the web, Media3 on Android, AVPlayer on Apple, possibly the TVs' own players. Everything else that differs (Back key, media keys, full screen, TV detection, capabilities, safe areas, a phone tab bar the shell draws itself) sits behind `Platform`; the screens stay the shared UI. A shell overrides either through the versioned bridge (`window.truckbedShell`, [decision](decisions.md#player-and-platform-interfaces)).
+- **The player goes native** in a shell, behind the `Player` interface: hls.js on the web; Media3 on Android, AVPlayer on Apple and possibly the TVs' own players *(planned)*. Everything else that differs (Back key, media keys, full screen, TV detection, capabilities, safe areas, a phone tab bar the shell draws itself) sits behind `Platform`; the screens stay the shared UI. A shell overrides either through the versioned bridge (`window.truckbedShell`, [decision](decisions.md#player-and-platform-interfaces)).
 - **A shared Rust client core** (`crates/client-core`, compiled to native for Tauri and through UniFFI for Swift) *(planned)*, if a native client needs it.
 - **tvOS** gets its own repo *(planned)*: a thin SwiftUI app or `react-native-tvos`, decided when it's built.
 
@@ -169,20 +169,19 @@ truckbed/
 │   └── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks, routes
 ├── plugin-api/                # WIT interface, Rust SDK, example and test plugins (MIT OR Apache-2.0, own workspace)
 ├── apps/
-│   ├── ui/                    # React UI shared by every client (layout: DESIGN.md §18)
-│   └── capacitor/             # Android shell: server picker, bridge script, Media3 player (Capacitor)
+│   └── ui/                    # React UI shared by every client (layout: DESIGN.md §18)
 ├── packages/
 │   └── api-client-ts/         # TS client, GENERATED from openapi.json
 ├── openapi.json               # GENERATED, committed, checked in CI
 ├── settings.schema.json       # GENERATED, committed, checked in CI
 ├── docker/                    # release Dockerfile, entrypoint, compose examples (VAAPI, NVIDIA)
-├── dev/                       # dev entry point (dev/truckbed), dev image, scripts, sample media, dev/hwtest, dev/android, dev/seerr-test
+├── dev/                       # dev entry point (dev/truckbed), dev image, scripts, sample media, dev/hwtest, dev/seerr-test
 ├── docs/                      # architecture, decisions, roadmap, settings and plugin references, screenshots
 └── spikes/
     └── c2-desktop/            # Linux desktop playback spike (Tauri: WebKitGTK vs libmpv), kept for re-checks
 ```
 
-*(planned)*: `crates/client-core`, `apps/tauri`, an iOS project in `apps/capacitor`, `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are in the git tag `archive/spikes`, not on `main`; their verdicts are in [`decisions.md`](decisions.md).
+*(planned)*: `crates/client-core`, `apps/tauri`, `apps/capacitor` (Android and iOS), `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are in the git tag `archive/spikes`, not on `main`; their verdicts are in [`decisions.md`](decisions.md). An unfinished Android shell is in the git tag `archive/android-shell`.
 
 ## Tooling and CI
 
@@ -198,6 +197,5 @@ truckbed/
   - Windows clippy, build and tests on the same pushes and PRs, and weekly;
   - a test build of the release image on the same pushes and PRs, started once to see it report healthy;
   - the multi-arch release image on `v*` tags and on demand.
-- **The Android shell** has its own entry point, `dev/android`: an image with the JDK and Android SDK on top of the dev image (`dev/scripts/android.Dockerfile`), the APK build, and a headless emulator with a throwaway server (built in the dev image) for trying it. `dev/truckbed check host` covers the shell's JavaScript (types against the UI's bridge, unit tests); the APK build isn't part of it or of CI *(planned)*.
 - **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node, `dev/hwtest vaapi <ssh host>` on another machine's AMD or Intel card, and `dev/hwtest nvenc [ssh host]` on an NVIDIA card. The remote runs use a small container with the release image's ffmpeg and drivers.
 - **A test Seerr:** `dev/seerr-test` runs a throwaway Seerr in a container on 127.0.0.1, set up without a person or a media server, with test accounts for the Seerr plugin's account matching. It has no download services, so a request can't fetch anything. It needs the internet (Seerr's TMDB data), so the offline checks don't use it.

@@ -2,11 +2,11 @@ import type { ClientCapabilities } from "@truckbed/api-client";
 import type { Player } from "@/player/types";
 
 /**
- * The bridge a native shell (Tauri, webOS, Tizen, Android TV, mobile) injects as
+ * The bridge a native shell (desktop, TV or mobile) can provide, by injecting it as
  * `window.truckbedShell` before the server-hosted UI loads (docs/decisions.md, "TV and mobile apps
- * load the UI from the server"). Every member but `version` and `name` is optional: the UI checks
- * for a member before using it and falls back to the browser's behavior, so an older shell keeps
- * working.
+ * load the UI from the server"); without one the UI runs as in any browser. Every member but
+ * `version` and `name` is optional: the UI checks for a member before using it and falls back to
+ * the browser's behavior, so an older shell keeps working.
  *
  * Versioning: `version` is the bridge's major version. A major bump means a member changed
  * meaning; adding members doesn't need one. The UI accepts bridges from `MIN_BRIDGE_VERSION`
