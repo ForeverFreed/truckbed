@@ -16,17 +16,15 @@ When work changes the status of an area, update this file in the same commit.
 
 ## Audit: medium findings *(planned)*
 
-What is left of a plan. An audit in December 2026 left medium findings open, of which this plan still holds 6; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
+What is left of a plan. An audit in December 2026 left medium findings open, of which this plan still holds 4; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
 
 **Wave 2: what is left of it**
 - **The bulk bar after the whole list** (`apps/ui/src/components/BulkBar.tsx`): after selecting a title, a keyboard user tabs through every other card to reach "Mark watched". It waits for a decision on whether a list is one tab stop. UICOMP-021.
 
 **Wave 4: cuts, simplifications and docs** (each cut is its own commit)
 - **Settings** ([an owner's choice](decisions.md#a-setting-is-an-owners-choice)): `hardware_encode_off` removed, four engine values made constants, and the retired settings key removed. SCOPE-002, SCOPE-017, SCOPE-019.
-- **`crates/db/src/items.rs` split** into files, images and filter modules, with no change in behavior. SCOPE-030.
-- **Docs:** "built, untried" as a status in the README. SCOPE-011.
 
-**After each wave:** the full check on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
+**After each wave:** the check on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
 
 ## Status
 
@@ -409,11 +407,11 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **TB-046** (`apps/ui/playwright.config.ts`). The pixel comparison's threshold of 0.01 was measured on one machine: a hosted runner that draws slightly differently would show it on its first run. `maxDiffPixelRatio: 0.002` still lets a wrong color pass on a small area, and a wrong accent on Home isn't caught.
 - **TB-047** (`apps/ui/tests/roles.ts`). The history, languages, notifications, playlists and users specs name what they create by the millisecond, so two workers can pick the same name. Use `unique` from `roles.ts`, which adds the worker's index.
 - **TB-048** (`dev/scripts/ui-e2e.sh`). The browser tests' setup gives the sample libraries 60 seconds to be scanned and indexed, which runs out on a heavily loaded machine.
-- **TB-044** (`dev/truckbed`). Reported while fixing, not re-checked: `dev/truckbed server` started right after `dev/truckbed check host` serves a UI build without the server's license notices, so About's link to them is broken until `dev/truckbed ui` has run. Add the notices as the browser tests do. The CI changes of December 2026 (the docs-only job, the queue of pushes, what publishing waits for) are proven only by the first push that carries them.
+- **TB-044** (`dev/truckbed`). Reported while fixing, not re-checked: `dev/truckbed server` started right after a UI build on the host (`pnpm --filter @truckbed/ui build`) serves a UI build without the server's license notices, so About's link to them is broken until `dev/truckbed ui` has run. Add the notices as the browser tests do. The CI changes of December 2026 (the docs-only job, the queue of pushes, what publishing waits for) are proven only by the first push that carries them.
 - **TB-036** (`.github/workflows/ci.yml`). The `image` job pushes the multi-arch image on a `v*` tag, but asks for no SBOM, provenance or signature, and nothing creates a GitHub release. Turn on provenance and SBOM and add the release step, once the tag scheme and signing are decided. Its `docker/metadata-action` tags and labels haven't run yet: check them on the first tag push.
 
 **Tooling to consider**
-- `cargo-machete` in the host part, so an unused crate dependency fails the check instead of waiting for a review (knip already does this for the UI). It needs the tool on the host and in both Dockerfiles.
+- `cargo-machete` in the check, so an unused crate dependency fails it instead of waiting for a review (knip already does this for the UI). It needs the tool in `dev/Dockerfile`.
 
 ### Documentation
 

@@ -14,7 +14,7 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 - **There is one check.** It runs every step once, in the dev image: toolchain pins, spelling, fmt, licenses, clippy (Linux and Windows targets), plugins, UI typecheck/lint (with knip)/build, Rust and real-tool tests, codegen drift, license notices, browser tests.
 - **Several worktrees building at once** each run the tests and browser specs their change touches; the check runs once, on the merged tree.
 - **A UI change also runs the specs it touches** before the commit: `dev/truckbed ui-e2e tests/<spec>.ts`.
-- **`dev/truckbed check push` must pass before every push,** and is run only then. It is the same check with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs): what CI runs on Linux x86_64 (there the Windows job does the Windows lint). A pass on every CPU doesn't replace it ([decision](docs/decisions.md#full-check-for-everyday-work-push-check-before-a-push)).
+- **`dev/truckbed check push` must pass before every push,** and is run only then. It is the same check with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs): what CI runs on Linux x86_64 (there the Windows job does the Windows lint). A pass on every CPU doesn't replace it ([decision](docs/decisions.md#one-check-and-its-runner-shape-before-a-push)).
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions

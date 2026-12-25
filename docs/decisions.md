@@ -657,39 +657,36 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 *2026-12-02, amended 2026-12-03*
 
-- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64 and aarch64: `dev/truckbed check host` with the pinned toolchain installed on the runner; x86_64 also `dev/truckbed check image` in the dev image, the browser and real-tool tests, which exercise the UI and ffmpeg and not the architecture), the Windows job (clippy, build, tests, with the toolchain from `rust-toolchain.toml`) and a test build of the release image for amd64, which is started once and must report healthy.
+- **Every push to `main` and every PR** (except docs-only changes) runs the check on Linux x86_64 (`dev/truckbed check push`, in the dev image), clippy and the Rust tests on Linux aarch64, the Windows job (clippy, build, tests, with the toolchain from `rust-toolchain.toml`) and a test build of the release image for amd64, which is started once and must report healthy.
 - **Weekly:** the Windows job and the advisory lookup, which also runs on version tags and on demand.
 - **Publishing:** the release image (amd64 + arm64) is pushed only for `v*` tags and on demand, so nothing is published from `main`.
 - **Every push to `main` gets a result:** up to 100 pushes wait their turn behind the run in progress. Only a pull request's newer push cancels its older run.
 - **Docs-only changes** run one small job with the two checks that read docs. **Publishing** waits for every other job.
-- **Why:** Windows is a supported platform and the Linux check only lints its `cfg(windows)` code (clippy for `x86_64-pc-windows-gnu`), without building or running it; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
+- **Why:** Windows is a supported platform and the check on Linux only lints its `cfg(windows)` code, and only locally (clippy for `x86_64-pc-windows-gnu`), without building or running it; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
 - **Updates:** Dependabot (`.github/dependabot.yml`) opens weekly pull requests for crates, npm packages, the pinned actions and the base images.
 
-### Full check for everyday work, push check before a push
+### One check, and its runner shape before a push
 
-- **Decision:** two checks are rules. `dev/truckbed check` (the full check: the host part, then `check image` in the dev image) must pass on the final tree of a piece of work, before it is merged into `main` or handed over. `dev/truckbed check push`, the same in a CI runner's shape, must pass before a push. CI runs the same two parts.
-- **Why:** on every CPU the full check is short enough to run for each piece of work, and it finds what only the browser tests or the real-tool tests see before that reaches `main`. A fast check as the only gate let such regressions sit in local commits until the push.
-- **No check gates a single commit.** Commits on the way run the tests and browser specs they touch, so a commit inside a piece of work may not pass the full check alone.
-- **The host part is not a gate by itself.** `dev/truckbed check host` (everything except the real-tool tests, the license notices and the browser tests; no Docker) stays for three uses: CI's Linux jobs, which run the two parts side by side; a contributor without Docker; and several worktrees building at once, where each runs it with the specs it touches and the full check runs once on the merged tree.
-- **One check, in the dev image** *(planned)*: `dev/truckbed check` runs every step once in the dev container (lints, tests, real-tool tests, codegen drift, the UI build, license notices, browser tests). There is no host part: `check host` and `check image` go, with the second UI build and the second Windows lint they cost. Day-to-day `cargo` and `pnpm` commands still run on the host.
-- **CI runs that check** *(planned)*: one Linux x86_64 job runs `dev/truckbed check push`. Linux aarch64 and Windows build and test with the runner's pinned toolchain, as plain cargo steps. The project is written mostly with AI assistance and has no outside contributors yet, so nothing is kept for a machine without Docker.
-- **Browser specs run on the tiers they depend on** *(planned)*: a spec that asserts layout, overflow, accessibility, touch targets, focus or remote navigation, or pixels, or drives a control that differs between tiers, runs on every tier it differs on. A spec of behavior that is the same at every size runs on one. `apps/ui/playwright.config.ts` holds the routing.
-- **The Windows lint needs no setup from contributors:** the host part runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
-- **The full check has two shapes.** `dev/truckbed check` uses every CPU for the browser tests (8 workers), for checking merged work between pushes. `dev/truckbed check push` gives them a hosted CI runner's shape (4 workers, held to 4 CPUs), so load and order match CI; it takes about twice as long and runs once, right before a push. A pass on every CPU doesn't stand in for it: tests that only fail under a runner's load have reached CI that way.
-- **Contributors run the full check, or the host part without Docker;** CI runs both parts on the pull request. The push check stays the maintainer's rule.
-- **Docs-only changes get a small CI job:** spelling, and the test that every setting's help link names a heading that exists.
+- **Decision:** `dev/truckbed check` runs every step once in the dev image: lints, licenses, plugins, the UI, the Rust tests with the ones that run the real ffmpeg, codegen drift, license notices and the browser tests. It must pass on the final tree of a piece of work, before it is merged into `main` or handed over.
+- **Before a push** it is `dev/truckbed check push`: the same steps with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs), so load and order match CI. It takes longer and runs once, right before a push. A pass on every CPU doesn't stand in for it: tests that only fail under a runner's load have reached CI that way.
+- **There is no faster second check.** One was added when the check was slow, and regressions only the browser or real-tool tests see then sat in local commits until the push. The check is kept short instead: every step runs once, and a browser spec runs only on the tiers it depends on.
+- **No check gates a single commit.** Commits on the way run the tests and browser specs they touch. Several worktrees building at once do the same, and the check runs once on the merged tree.
+- **CI runs that check:** one Linux x86_64 job runs `dev/truckbed check push`. Linux aarch64 and Windows lint and test with the runner's pinned toolchain, as plain cargo steps. The project is written mostly with AI assistance and has no outside contributors yet, so nothing is kept for a machine without Docker.
+- **The Windows lint** (clippy for `x86_64-pc-windows-gnu`) is part of the local check. CI's Linux job leaves it to the Windows job, which lints on Windows.
+- **Browser specs run on the tiers they depend on:** a spec that asserts layout, overflow, accessibility, touch targets, focus or remote navigation, or pixels, or drives a control that differs between tiers, runs on every tier it differs on. A spec of behavior that is the same at every size runs on one. `apps/ui/playwright.config.ts` holds the routing, and a test checks it against the files.
+- **Docs-only changes get a small CI job:** spelling, and the test that every setting's help link names a heading that exists (`dev/truckbed check docs`, on the host).
 - **The pixel comparison has an explicit per-pixel threshold** (0.01), low enough that a background, accent or text color a few steps off fails, shown by tests that change one.
 
 ### Host toolchain
 
 *2026-12-09*
 
-- **Decision:** day-to-day work and the host part use rustup, Node and pnpm on the developer's machine, pinned by `rust-toolchain.toml`, a Node version file and `packageManager`.
-- **The dev image stays for what depends on the machine:** the browser tests (pixel baselines, the Chromium 85 smoke) and the tests that run the real ffmpeg and ffprobe. The full check is the host part plus those in the image.
-- **CI** runs the host part with the pinned toolchain installed on the runner, on x86_64 and aarch64, and the browser and real-tool tests in the dev image on x86_64.
-- **Why:** a host toolchain is what Rust contributors expect, and editors and incremental builds work without a container in between. Text rendering follows the machine's FreeType, fontconfig and fonts, so pixel baselines taken on one machine fail on another; the real-tool tests should run the ffmpeg the release image ships ([Debian 13](#debian-13-base)). CI has to run what contributors run, or the host path breaks unnoticed.
-- **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version); keeping all of CI in the dev image (the host path would go untested).
-- **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml` and in the `FROM rust:` lines of the two Dockerfiles, and the host part fails when they differ, so a Dependabot bump of the base images needs the pin file bumped in the same pull request. The same holds for Node and `.node-version`.
+- **Decision:** day-to-day work uses rustup, Node and pnpm on the developer's machine, pinned by `rust-toolchain.toml`, a Node version file and `packageManager`. The check runs in the dev image.
+- **The dev image holds what depends on the machine:** the browser tests (pixel baselines, the Chromium 85 smoke) and the tests that run the real ffmpeg and ffprobe. It has the same pinned toolchains, so the [check](#one-check-and-its-runner-shape-before-a-push) runs there whole.
+- **CI** runs the check in the dev image on x86_64, and clippy and the Rust tests on the runner's own pinned toolchain on aarch64 and Windows, which is where the host path is exercised.
+- **Why:** a host toolchain is what Rust contributors expect, and editors and incremental builds work without a container in between. Text rendering follows the machine's FreeType, fontconfig and fonts, so pixel baselines taken on one machine fail on another; the real-tool tests should run the ffmpeg the release image ships ([Debian 13](#debian-13-base)).
+- **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version).
+- **Consequences:** the check and the browser specs need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml` and in the `FROM rust:` lines of the two Dockerfiles, and the check fails when they differ, so a Dependabot bump of the base images needs the pin file bumped in the same pull request. The same holds for Node and `.node-version`.
 
 ### Dependency licenses and advisories
 

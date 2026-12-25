@@ -172,7 +172,7 @@ export default defineConfig({
   },
   projects: [
     { name: "xs", testIgnore: notAt("xs"), use: XS },
-    // DESIGN.md §3 tiers: xs < 600, md from 900 (tablet landscape), lg from 1200.
+    // DESIGN.md §4.9 tiers: xs < 600, md from 900 (tablet landscape), lg from 1200.
     { name: "md", testIgnore: notAt("md"), use: { viewport: { width: 1024, height: 768 }, hasTouch: true } },
     { name: "lg", testIgnore: notAt("lg"), use: LG },
     // A TV: an LG webOS user agent, so 10-foot mode switches on by itself (DESIGN.md §12.4).
