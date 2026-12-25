@@ -15600,7 +15600,7 @@
               "string",
               "null"
             ],
-            "description": "The playback this report is from (`sessionId` of the playback info). It keeps a\ndirect-play session alive."
+            "description": "The playback this report is from (`sessionId` of the playback info). It keeps a\ndirect-play session alive, and any session while it is paused."
           },
           "state": {
             "oneOf": [

@@ -4444,7 +4444,7 @@ export interface components {
             positionMs: number;
             /**
              * @description The playback this report is from (`sessionId` of the playback info). It keeps a
-             *     direct-play session alive.
+             *     direct-play session alive, and any session while it is paused.
              */
             sessionId?: string | null;
             state?: components["schemas"]["PlaybackState"] | null;

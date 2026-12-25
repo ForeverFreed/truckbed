@@ -26,7 +26,7 @@ export type PlaybackState = components["schemas"]["PlaybackState"];
 export type ProgressReport = {
   positionMs: number;
   durationMs: number | null;
-  /** The playback the report is from; it keeps a direct-play session alive. */
+  /** The playback the report is from; it keeps a direct-play session alive, and any session while it is paused. */
   sessionId: string | null;
   state: PlaybackState;
 };

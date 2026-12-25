@@ -107,6 +107,14 @@ is in use, all new conversions are the card's, so `max_cpu_transcodes` only matt
 one (or with H.264 encoding on the card turned off). The per-person cap counts both kinds
 together.
 
+A paused playback keeps its conversion, though its encoder stops, so playing on never waits
+for a free one. (A repackaged file played in a lower quality is the exception: it gives its
+conversion back when that encoder stops, and needs a free one to go on in that quality.)
+`playback.paused_timeout_minutes` (default 0, no limit) ends playbacks paused for longer; the
+viewer is told why and can carry on. Nothing else ends a paused playback while its player is
+open. When the player has gone (a crashed browser, a lost connection), the playback ends by
+itself within a few minutes and its conversion is free again.
+
 An older `truckbed.toml` with `max_transcodes` still works: it sets both caps (each one the
 file doesn't set), the server log says so at startup, and the next save of the transcoding
 settings writes the two new keys and drops the old one. Changes apply after a restart.
@@ -128,9 +136,11 @@ folder (`/cache/transcodes` in the container image).
 
 Every playback that is converted or repackaged writes its video here, in a folder of its own
 (`session-…`), while it plays. That folder is deleted when the playback ends: when the player
-stops it, or after `idle_timeout_seconds` (default 300) without a request. At startup the
-server deletes the `session-…` folders a previous run left behind; nothing else in the folder
-is touched.
+or an admin stops it, when it was [paused for too long](#conversions-at-once), or when its
+player has gone. The server takes a player for gone after `idle_timeout_seconds` (default 300)
+without a request; a paused one asks for nothing, so it must also have stopped reporting for
+90 seconds. At startup the server deletes the `session-…` folders a previous run left behind;
+nothing else in the folder is touched.
 
 The folder is checked when you save it: it must be possible to create it and write to it. If
 it can't be used at startup (a disk that is gone, a hand-edited `truckbed.toml`), the server

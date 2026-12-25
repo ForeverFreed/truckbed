@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use truckbed_api::playbacks::PlaybackPolicy;
 
 /// A progress report on `session` with `state`; the answer's body.
-async fn report(h: &Harness, token: &str, item: i64, session: &str, state: &str) -> Value {
+pub async fn report(h: &Harness, token: &str, item: i64, session: &str, state: &str) -> Value {
     h.post(
         &format!("/api/v1/items/{item}/progress"),
         Some(token),

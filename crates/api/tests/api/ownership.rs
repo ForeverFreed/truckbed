@@ -146,28 +146,21 @@ async fn a_direct_playback_is_its_accounts_own() {
 }
 
 /// A harness whose ffmpeg needs no media: it starts, writes nothing and runs until its
-/// session kills it. Playlists don't wait for it. Keep the folder as long as the harness.
+/// session kills it. Playlists don't wait for it.
 #[cfg(unix)]
-async fn with_idle_ffmpeg() -> (Harness, tempfile::TempDir) {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = tempfile::tempdir().unwrap();
-    let ffmpeg = bin.path().join("ffmpeg");
-    tokio::fs::write(&ffmpeg, "#!/bin/sh\nexec sleep 600\n")
-        .await
-        .unwrap();
-    tokio::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755))
-        .await
-        .unwrap();
-    let h = Harness::builder()
-        .ffmpeg(ffmpeg.to_str().unwrap())
+pub async fn with_idle_ffmpeg() -> Harness {
+    Harness::builder()
+        .ffmpeg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../transcode/tests/fixtures/idle-ffmpeg.sh"
+        ))
         .build()
-        .await;
-    (h, bin)
+        .await
 }
 
 /// Starts converting `item` (taking over from `replaces`) and returns the session.
 #[cfg(unix)]
-async fn convert(h: &Harness, token: &str, item: i64, replaces: Option<&str>) -> String {
+pub async fn convert(h: &Harness, token: &str, item: i64, replaces: Option<&str>) -> String {
     let mut body = crate::common::direct();
     body["forceTranscode"] = json!(true);
     if let Some(old) = replaces {
@@ -182,7 +175,7 @@ async fn convert(h: &Harness, token: &str, item: i64, replaces: Option<&str>) ->
 #[cfg(unix)]
 #[tokio::test]
 async fn an_hls_playback_is_its_accounts_own() {
-    let (h, _bin) = with_idle_ffmpeg().await;
+    let h = with_idle_ffmpeg().await;
     let admin = h.admin().await;
     let who = accounts(&h, &admin).await;
     let (_, film) = movie(&h, "Film").await;

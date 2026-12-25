@@ -3,8 +3,12 @@
 //! runs at most one ffmpeg job, started when a player first asks for it, restarted when the
 //! player seeks outside what's being encoded, paused when it runs too far ahead, and stopped
 //! when players stop fetching it. Each rendition keeps the segments near the player's
-//! position and deletes the rest; one that is asked for again is made again. Sessions are
-//! cleaned up when the player goes away.
+//! position and deletes the rest; one that is asked for again is made again.
+//!
+//! A session ends when it's told to, or when no player asks it for anything for
+//! [`TranscodeConfig::idle_timeout`]. A paused player asks for nothing: as long as it says it
+//! is there ([`Session::hold`]) the session stays, without an encoder but with its slot, and
+//! the next request starts one again.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -39,7 +43,8 @@ pub struct TranscodeConfig {
     pub throttle_ahead: Duration,
     /// Keep segments this far behind what the player last asked for; older ones are deleted.
     pub keep_behind: Duration,
-    /// End sessions that saw no requests for this long.
+    /// End sessions that saw no requests for this long, unless a paused player holds them
+    /// ([`Session::hold`]).
     pub idle_timeout: Duration,
     /// Videos the processor converts (re-encodes) at once, see [`crate::slots`]. A remux
     /// counts only while one of its lower qualities is being encoded.
@@ -1160,6 +1165,8 @@ pub struct Session {
     /// `session-<id>`, holding one folder per rendition.
     root: PathBuf,
     last_access: Arc<StdMutex<Instant>>,
+    /// It doesn't end for being idle before this, see [`Self::hold`].
+    held_until: StdMutex<Option<Instant>>,
     frame_rate: Option<f64>,
     slot: Arc<SessionSlot>,
 }
@@ -1203,8 +1210,27 @@ impl Session {
         self.top().dir()
     }
 
-    fn idle_for(&self) -> Duration {
-        self.last_access.lock().expect("not poisoned").elapsed()
+    /// Nobody has asked for anything for longer than `timeout`, and no paused player holds it.
+    fn is_abandoned(&self, timeout: Duration) -> bool {
+        self.last_access.lock().expect("not poisoned").elapsed() > timeout
+            && self
+                .held_until
+                .lock()
+                .expect("not poisoned")
+                .is_none_or(|until| until <= Instant::now())
+    }
+
+    /// The player says it is paused: the session doesn't end for being idle within the next
+    /// `time`. Each report renews it, so it runs out when the player has gone. Encoders stop
+    /// as they do in any session nobody asks for segments.
+    pub fn hold(&self, time: Duration) {
+        *self.held_until.lock().expect("not poisoned") = Some(Instant::now() + time);
+    }
+
+    /// The player goes on after a pause: idle time counts from here, since it plays what it
+    /// has buffered before it asks for more.
+    pub fn resume(&self) {
+        *self.last_access.lock().expect("not poisoned") = Instant::now();
     }
 
     /// The master playlist, best rendition first. Waits for the best rendition's init
@@ -1438,7 +1464,7 @@ impl TranscodeManager {
                     .collect();
                 let mut idle = Vec::new();
                 for s in all {
-                    if s.idle_for() > inner.config.idle_timeout {
+                    if s.is_abandoned(inner.config.idle_timeout) {
                         idle.push(s.id.clone());
                     } else {
                         s.stop_idle_renditions(inner.config.rendition_idle).await;
@@ -1600,6 +1626,7 @@ impl TranscodeManager {
             renditions,
             root,
             last_access: session_access,
+            held_until: StdMutex::new(None),
             frame_rate: spec.frame_rate,
             slot,
         });

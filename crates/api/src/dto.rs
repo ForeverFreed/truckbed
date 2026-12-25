@@ -1248,7 +1248,7 @@ pub struct ProgressRequest {
     /// Lets the server mark the item played near the end (credits).
     pub duration_ms: Option<i64>,
     /// The playback this report is from (`sessionId` of the playback info). It keeps a
-    /// direct-play session alive.
+    /// direct-play session alive, and any session while it is paused.
     pub session_id: Option<String>,
     /// What the player is doing. A change to or from `paused` is published as
     /// `playback_paused` or `playback_resumed`.

@@ -25,6 +25,8 @@ mod metrics;
 mod missing;
 mod notifications;
 mod ownership;
+#[cfg(unix)]
+mod paused;
 mod playlists;
 mod plugins;
 mod revocation;

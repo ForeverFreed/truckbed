@@ -1776,3 +1776,62 @@ async fn a_quality_switched_away_from_is_deleted_as_well() {
     assert!(left.len() <= 6, "only what is near the position: {left:?}");
     m.stop_all().await;
 }
+
+/// A session a paused player holds outlives the idle time without an encoder. When the player
+/// goes on, one encoder makes the rest, on the same timeline, however its requests arrive.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_paused_session_goes_on_with_one_encoder() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = long_clip(dir.path());
+    let (ffmpeg_path, runs) = counting_ffmpeg(dir.path());
+    let config = TranscodeConfig {
+        ffmpeg_path,
+        work_dir: dir.path().join("transcodes"),
+        segment_secs: 2,
+        throttle_ahead: THROTTLE_AHEAD,
+        segment_wait: SEGMENT_WAIT,
+        rendition_idle: Duration::from_secs(1),
+        idle_timeout: Duration::from_secs(2),
+        abr_renditions: 1,
+        ..Default::default()
+    };
+    let m = TranscodeManager::start(config, software()).await.unwrap();
+    let caps = ClientCapabilities::default();
+    let request = || Request {
+        force_transcode: true,
+        ..Default::default()
+    };
+    let paused = start(&m, &clip, &caps, request()).await;
+    paused.hold(Duration::from_secs(600));
+    let r = paused.top().clone();
+    let init = r.init_segment().await.unwrap();
+    for i in 0..3 {
+        r.segment(i).await.unwrap();
+    }
+
+    // Housekeeping ends the session nobody holds, so it has looked at the paused one too.
+    let gone = start(&m, &clip, &caps, request()).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while m.get(&gone.id).is_some() || r.info().await.active {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the session nobody holds, or the paused one's encoder, is still there"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(m.get(&paused.id).is_some());
+
+    let before = runs();
+    for i in 3..20 {
+        let (one, two) = tokio::join!(r.segment(i), r.segment(i));
+        let segment = one.unwrap();
+        assert_eq!(segment, two.unwrap());
+        assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+        assert_eq!(frames(&init, &segment), 50, "segment {i}");
+        paused.hold(Duration::from_secs(600));
+    }
+    assert_eq!(runs() - before, 1);
+    m.stop_all().await;
+}
