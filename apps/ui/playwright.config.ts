@@ -42,6 +42,25 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
   { tiers: ["md"], specs: ["touch-tablet.spec.ts"] },
   // The player's engine and messages to players: the same at every tier.
   { tiers: ["lg"], specs: ["abr-switch.spec.ts", "messages.spec.ts", "player.spec.ts"] },
+  // What the server is asked, what it stored and what the page then says: no control in them has a
+  // form of its own at another tier.
+  {
+    tiers: ["lg"],
+    specs: [
+      "copy.spec.ts",
+      "filter-builder.spec.ts",
+      "home-empty.spec.ts",
+      "live.spec.ts",
+      "my-settings.spec.ts",
+      "plugin-pages.spec.ts",
+      "plugin-slots.spec.ts",
+      "resume.spec.ts",
+      "shell-pages.spec.ts",
+      "smart-views.spec.ts",
+      "users.spec.ts",
+      "verify-email.spec.ts",
+    ],
+  },
   // Remote control and TV-mode render profiling.
   { tiers: ["tv"], specs: ["dpad.spec.ts", "perf.spec.ts"] },
 ];
