@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# TruckBed's dev entry point. The check's host part runs on the host toolchain (rustup, Node and pnpm,
-# pinned by rust-toolchain.toml, .node-version and packageManager); everything else runs in the
-# dev container, whose image (dev/Dockerfile) adds ffmpeg and headless Chromium.
+# TruckBed's dev entry point. Everything here runs in the dev container, whose image (dev/Dockerfile)
+# has the Rust and Node toolchains, ffmpeg and headless Chromium, except `image` and `check docs`.
+# Day-to-day cargo and pnpm commands also work on the host, on the toolchain rust-toolchain.toml,
+# .node-version and packageManager pin.
 #   dev/truckbed image               -> build the dev image
-#   dev/truckbed check host          -> on the host: fmt, clippy, licenses, plugins, tests, codegen drift,
-#                                       UI typecheck/lint/build/budget (no Docker). The Windows-target
-#                                       clippy runs where its tools are installed
-#   dev/truckbed check image         -> in the container: the Windows-target clippy, the real-tool tests,
-#                                       the license notices and the browser tests, building all it uses
-#                                       itself
+#   dev/truckbed check               -> the check, every step once, with the browser tests on every CPU:
+#                                       lints, licenses, plugins, UI, Rust and real-tool tests, codegen
+#                                       drift, license notices, browser tests. Before work is merged
+#   dev/truckbed check push          -> the same, as CI runs it: the browser tests take a hosted
+#                                       runner's shape (4 workers, on 4 CPUs). Before a push
 #   dev/truckbed check docs          -> on the host: the two checks that read the docs (spelling, the
 #                                       settings' help links), as CI runs them for a docs-only change
-#   dev/truckbed check               -> the full check: the host part on the host, then the image part,
-#                                       on every CPU. Before work is merged
-#   dev/truckbed check push          -> the full check as CI runs it: the browser tests take a hosted
-#                                       runner's shape (4 workers, on 4 CPUs). Before a push
 #   dev/truckbed ui-e2e [args]       -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built);
 #                                       Playwright arguments narrow it, e.g. tests/player.spec.ts
 #   dev/truckbed codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
@@ -27,7 +23,8 @@
 # The container runs as your uid (no root-owned files). The host paths mounted are the repo
 # (/src), dev/state (HOME, the cargo cache, build output, server data, sample media) and the
 # host's pnpm store, at the same path as on the host: node_modules is shared by both sides and
-# records the store's path. Ports are published on loopback only. The container builds into
+# records the store's path. In a linked git worktree the repository's git folder is mounted too,
+# read-only. Ports are published on loopback only. The container builds into
 # dev/state/target, the host into target/: a binary built on one side links that side's libc.
 set -euo pipefail
 
@@ -46,9 +43,11 @@ case "${1:-}" in
         exec docker build --network host --label "$HASH_LABEL=$(dockerfile_hash)" -t "$IMAGE" - <"$DEV_DIR/Dockerfile"
         ;;
     check)
-        if [[ "${2:-}" == host || "${2:-}" == docs ]]; then
-            exec "$DEV_DIR/scripts/check.sh" "$2"
-        fi
+        case "$#:${2:-}" in
+            1: | 2:push) ;;
+            2:docs) exec "$DEV_DIR/scripts/check.sh" docs ;;
+            *) echo "usage: dev/truckbed check [push|docs]" >&2; exit 2 ;;
+        esac
         ;;
 esac
 
@@ -80,8 +79,15 @@ common=(
     -e HOME=/state/home
     -e npm_config_store_dir="$STORE"
     -e CI="${CI:-}"
+    -e CARGO_BUILD_JOBS # only when it is set here
     -w /src
 )
+# In a linked worktree .git is a file that names a folder inside the main checkout's .git. The check
+# asks git for the tracked files and for changes to the generated ones, so git has to find it.
+if [[ -f "$REPO/.git" ]]; then
+    GIT_COMMON="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)"
+    common+=(-v "$GIT_COMMON:$GIT_COMMON:ro")
+fi
 # CI runners have little disk: a restored target folder plus a rebuild with full debug info and
 # incremental data doesn't fit. Line tables keep file and line in panics and backtraces.
 if [[ -n "${CI:-}" ]]; then
@@ -107,23 +113,9 @@ run() { exec docker run "${common[@]}" "$@"; }
 
 case "${1:-}" in
     check)
-        shift
-        case "${1:-}" in
-            image) run "$IMAGE" dev/scripts/check.sh image ;;
-            "" | push)
-                # Before a push the browser tests take a hosted CI runner's shape (dev/scripts/ui-e2e.sh).
-                shape=()
-                passed="all checks passed, on every CPU (before a push: dev/truckbed check push)"
-                if [[ "${1:-}" == push ]]; then
-                    shape=(-e E2E_RUNNER_SHAPE=1)
-                    passed="all checks passed, with the browser tests in a CI runner's shape"
-                fi
-                "$DEV_DIR/scripts/check.sh" host
-                docker run "${common[@]}" "${shape[@]}" "$IMAGE" dev/scripts/check.sh image
-                printf '\n\033[1;35m==> %s\033[0m\n' "$passed"
-                ;;
-            *) echo "usage: dev/truckbed check [host|image|docs|push]" >&2; exit 2 ;;
-        esac
+        # Before a push the browser tests take a hosted CI runner's shape (dev/scripts/ui-e2e.sh).
+        [[ "${2:-}" == push ]] && common+=(-e E2E_RUNNER_SHAPE=1)
+        run "$IMAGE" dev/scripts/check.sh
         ;;
     codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
     ui-e2e)   shift; run "$IMAGE" dev/scripts/ui-e2e.sh "$@" ;;
@@ -147,6 +139,6 @@ case "${1:-}" in
             -e TRUCKBED_API_PROXY="${TRUCKBED_API_PROXY:-http://host.docker.internal:8420}" \
             "$IMAGE" pnpm --filter @truckbed/ui dev --host 0.0.0.0 "$@"
         ;;
-    "") echo "usage: dev/truckbed <image|check [host|image|docs|push]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
+    "") echo "usage: dev/truckbed <image|check [push|docs]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
     *) run "$IMAGE" "$@" ;;
 esac

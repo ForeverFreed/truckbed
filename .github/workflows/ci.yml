@@ -3,19 +3,17 @@ name: CI
 # What runs when:
 # - pushes and PRs that only touch docs or the issue forms run one small job instead of the full
 #   ones: the two checks that read those files (`dev/truckbed check docs`);
-# - the Linux checks, the Windows job and a test build of the release image run on every other
-#   push to main and PR, on version tags and on demand; the Windows job also runs weekly, so a
-#   new toolchain or runner image shows up without a push;
-# - the host part (lints, Rust tests, codegen drift, the UI build) runs on x86_64 and aarch64,
-#   on the runner's own toolchain; the dev image part (the tests that run the real ffmpeg, the
-#   license notices, the browser tests) runs on x86_64 only, since it exercises the UI and the
-#   tools, not the architecture;
+# - every other push to main and PR, version tags and runs on demand get the check on Linux x86_64,
+#   lints and tests on Linux aarch64 and Windows, and a test build of the release image. The
+#   Windows job also runs weekly, so a new toolchain or runner image shows up without a push;
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
 #   for version tags (v*) and on demand, and only when every job above has passed.
-# `dev/truckbed check push` runs the same Linux checks locally before every push (the host part
-# on the host, then the dev image part, with the browser tests in a runner's shape), and lints the
-# Windows build, which the Windows job here builds and tests. The Rust and Node versions come from rust-toolchain.toml and .node-version.
+# The check is `dev/truckbed check push`, the command that must pass locally before every push. It
+# runs in the dev image; only its lint for the Windows target is left out here, since the Windows
+# job lints on Windows. The aarch64 and Windows jobs are plain cargo steps on the runner's own
+# toolchain: the UI, the licenses and the generated files don't depend on the architecture. The
+# Rust version comes from rust-toolchain.toml.
 # Actions are pinned by commit, with the version in a comment.
 on:
   # No path filters: they skip the whole workflow. The `changes` job picks the jobs instead.
@@ -93,74 +91,30 @@ jobs:
   # The full jobs' `if`s start with `!cancelled()`, so they also run when `changes` fails: a
   # skipped job would satisfy a required check.
 
-  # `dev/truckbed check host`, as on a developer's machine: the toolchain the repo pins, installed
-  # on the runner, and no container.
+  # The whole check, in the dev image, so its ffmpeg, fonts and browser libraries are the ones the
+  # pixel baselines were made with.
   check:
     needs: changes
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.docs-only != 'true' }}
-    name: check (linux ${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    env:
-      CI: "1"
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-      # Runners have little disk: no incremental data, and line tables instead of full debug
-      # info, which keep file and line in panics and backtraces.
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # rustup reads rust-toolchain.toml: the version, rustfmt, clippy and the two extra targets.
-      - run: rustup toolchain install
-      # The registry, the build output and ~/.cargo/bin (cargo-deny, below).
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.arch }}
-      - name: MinGW-w64 C compiler (for the Windows-target clippy)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32
-      - name: cargo-deny, at the version the dev image pins
-        run: |
-          version="$(sed -n 's/^ARG CARGO_DENY=//p' dev/Dockerfile)"
-          [ -n "$version" ] || { echo "dev/Dockerfile names no cargo-deny version" >&2; exit 1; }
-          if [ "$(cargo deny --version 2>/dev/null)" != "cargo-deny $version" ]; then
-            cargo install --locked "cargo-deny@$version"
-          fi
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-      # pnpm, at the version package.json's packageManager names.
-      - run: corepack enable
-      - run: dev/truckbed check host
-
-  # `dev/truckbed check image`: what depends on the machine, in the dev image, so its ffmpeg,
-  # fonts and browser libraries are the ones the baselines were made with. It builds all it
-  # uses itself.
-  browser:
-    needs: changes
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.docs-only != 'true' }}
-    name: browser tests (linux x86_64)
+    name: check (linux x86_64)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The dev image, the build folder and the UI test browsers need about 15 GB together,
-      # which is all a hosted runner promises. These preinstalled toolchains are never used.
-      - name: Free disk space
+      # The dev image, the build folder and the test browsers need about 15 GB together, which is
+      # all a hosted runner promises. With less than twice that free, preinstalled toolchains
+      # that are never used go; deleting them takes over a minute.
+      - name: Free disk space, if there is little
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-      # Registry, pnpm store and build output. The test browsers aren't in it: fetching them
-      # takes less time than moving them through the cache would.
+          if [ "$(df --output=avail --block-size=1G / | tail -n 1)" -lt 30 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
+      # Registry, pnpm store, sample media and the build output of the dependencies. The test
+      # browsers aren't in it: fetching them takes less time than moving them through the cache
+      # would.
       # A new prefix starts clean, so artifacts built with other settings aren't restored next
       # to the new ones.
       - name: Restore cargo and pnpm state
@@ -169,19 +123,30 @@ jobs:
         with:
           path: |
             dev/state/home/.cargo/registry
+            dev/state/media
             dev/state/target
             ~/.local/share/pnpm/store
-          key: image-v1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}
+          key: check-v1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'plugin-api/Cargo.lock', 'pnpm-lock.yaml', 'dev/Dockerfile', 'dev/scripts/gen-media.sh') }}
           restore-keys: |
-            image-v1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}-
-            image-v1-
+            check-v1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'plugin-api/Cargo.lock', 'pnpm-lock.yaml', 'dev/Dockerfile', 'dev/scripts/gen-media.sh') }}-
+            check-v1-
+      # Unpacking counts as a use, and the check ends by deleting build output that no build has
+      # used for a week. Dated back, what this run doesn't read goes, so output for old dependency
+      # versions isn't carried from cache to cache.
+      - name: Mark the restored build output as unused
+        run: if [ -d dev/state/target ]; then find dev/state/target -type f -exec touch -a -d '8 days ago' {} +; fi
       - run: dev/truckbed image
-      - run: dev/truckbed check image
+      - run: dev/truckbed check push
         env:
           CI: "1"
       - name: Disk space left
         if: always()
         run: df -h /
+      # A checkout gives every source file a new date, so the next run compiles the workspace's own
+      # crates again whatever the cache holds.
+      - name: Leave the workspace's own crates out of the cache
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        run: dev/truckbed cargo clean --workspace
       # Saved when the check fails too: what was compiled is still good, and the run that
       # fixes the failure shouldn't start from nothing. A failed run's state gets a key of its
       # own, which the next run falls back to, so a half-built folder never becomes the entry
@@ -192,6 +157,7 @@ jobs:
         with:
           path: |
             dev/state/home/.cargo/registry
+            dev/state/media
             dev/state/target
             ~/.local/share/pnpm/store
           key: ${{ steps.cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
@@ -212,7 +178,30 @@ jobs:
           retention-days: 5
           if-no-files-found: ignore
 
-  # Tier 2: Windows lints, builds and runs the Rust tests natively (no UI embedding needed).
+  # What the architecture can change: the server's code, linted and tested on the runner's own
+  # toolchain. The tests that need ffmpeg or the built plugins run in the check above.
+  aarch64:
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.docs-only != 'true' }}
+    name: linux aarch64
+    runs-on: ubuntu-24.04-arm
+    env:
+      # Runners have little disk: no incremental data, and line tables instead of full debug
+      # info, which keep file and line in panics and backtraces.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup reads rust-toolchain.toml: the version, rustfmt, clippy and the two extra targets.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # --no-fail-fast: report every failing crate, not just the first.
+      - run: cargo test --workspace --locked --no-fail-fast
+
+  # Windows lints, builds and runs the Rust tests natively (no UI embedding needed).
   windows:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
@@ -224,7 +213,7 @@ jobs:
       # rustup reads rust-toolchain.toml, as on Linux.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The Linux check never compiles the cfg(windows) code, so it is linted here.
+      # The only lint of the cfg(windows) code in CI: the check leaves it to this job.
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo build --workspace --locked
       # --no-fail-fast: report every failing crate, not just the first.
@@ -282,7 +271,7 @@ jobs:
   image:
     # Everything that can reject a release. A job listed here that a trigger skips would skip this
     # one too, so each of them runs on version tags and on demand.
-    needs: [check, browser, windows, advisories, image-build]
+    needs: [check, aarch64, windows, advisories, image-build]
     if: >-
       startsWith(github.ref, 'refs/tags/v')
       || (github.event_name == 'workflow_dispatch' && inputs.image)

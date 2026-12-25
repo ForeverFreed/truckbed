@@ -185,15 +185,19 @@ truckbed/
 
 ## Tooling and CI
 
-- **Two toolchains** ([decision](decisions.md#host-toolchain)): the host's rustup, Node and pnpm, pinned by `rust-toolchain.toml`, `.node-version` and `packageManager`, and the dev image (`dev/Dockerfile`) with ffmpeg and headless Chromium. `dev/truckbed` is the entry point: `check host` runs on the host, every other subcommand (`image`, `check image`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media`, any command) in the image. Host and image build into `target/` and `dev/state/target`.
-- **One version per tool:** the host part compares the Rust and Node pins with the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile` and fails when they differ.
-- **`dev/truckbed check host`** runs on the host: fmt, clippy (for Linux, and for the Windows target so `cfg(windows)` code is linted), dependency licenses, plugin builds, tests, codegen drift, UI typecheck, lint, build and size report. It is one half of the full check, and what CI's Linux jobs and a contributor without Docker run.
-- **`dev/truckbed check image`** runs in the dev image and builds what it uses: the `#[ignore]`d tests that run the real ffmpeg, ffprobe and plugins, the license notices, and the end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines). **`dev/truckbed check`** is both, in that order, on every CPU, and gates work before it is merged. **`dev/truckbed check push`** is the same with the browser tests in a hosted runner's shape, and gates a push.
+- **Two toolchains** ([decision](decisions.md#host-toolchain)): the host's rustup, Node and pnpm, pinned by `rust-toolchain.toml`, `.node-version` and `packageManager`, and the dev image (`dev/Dockerfile`) with ffmpeg and headless Chromium. The host's is for day-to-day work. `dev/truckbed` is the entry point to the image: `check`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media` and any other command run in it. Host and image build into `target/` and `dev/state/target`.
+- **One version per tool:** the check compares the Rust and Node pins with the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile` and fails when they differ.
+- **`dev/truckbed check`** gates work before it is merged. It runs every step once in the dev image, the quick ones first: toolchain pins, spelling, fmt, dependency licenses, clippy, plugin builds, UI typecheck, lint, build and size report, Rust tests, codegen drift, license notices, end-to-end tests.
+- **`dev/truckbed check push`** gates a push: the same steps, with the browser tests in a hosted runner's shape. **`dev/truckbed check docs`** runs on the host, for a change to docs alone: the spelling and the settings' help links.
+- **The Windows lint** (clippy for the Windows target, so `cfg(windows)` code is linted) is part of the check on a developer's machine. In CI the Windows job lints on Windows instead.
+- **Rust tests that need real tools** (ffmpeg, ffprobe, the built plugins) are `#[ignore]`d, so a plain `cargo test` works without them. The check runs them together with the others.
+- **The end-to-end tests** are a real Chromium 85 smoke and Playwright with axe, layout and pixel baselines.
 - **Build folders are pruned:** a check that passes ends with `dev/scripts/prune-target.sh`, which deletes build output no build has used for a week. Cargo never deletes what it built for an older dependency version, toolchain or profile, so the folders would only grow.
 - **The end-to-end run has one of two shapes:** the development machine's (8 Playwright workers, every CPU), or a hosted runner's (4 workers, and the server and browsers held to 4 CPUs) in CI and for the check before a push. The tiers run in parallel against one server; tests that change that server for everyone (`*.alone.spec.ts`) run afterwards, one at a time.
 - **The release image** (`docker/Dockerfile`) compiles the dependencies as a layer of their own (cargo-chef), so a rebuild after a code or UI change only compiles the workspace's crates.
 - **CI** (`.github/workflows/ci.yml`):
-  - on pushes and PRs to `main`, skipping docs-only changes: the host part with the pinned toolchain on x86_64 and aarch64, and the image part (browser and real-tool tests) in the dev image on x86_64;
+  - on pushes and PRs to `main`, skipping docs-only changes: `dev/truckbed check push` in the dev image on x86_64, and clippy and the Rust tests on aarch64 with the pinned toolchain;
+  - `dev/truckbed check docs` for docs-only changes;
   - Windows clippy, build and tests on the same pushes and PRs, and weekly;
   - a test build of the release image on the same pushes and PRs, started once to see it report healthy;
   - the multi-arch release image on `v*` tags and on demand.
