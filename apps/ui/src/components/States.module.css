@@ -64,8 +64,12 @@
   block-size: var(--banner-h);
   padding: 0 var(--space-4);
   background: var(--surface-3);
-  color: var(--warning);
+  color: var(--text-1);
   font: var(--text-small);
+}
+
+.offline svg {
+  color: var(--warning);
 }
 
 .offlineText {

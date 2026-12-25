@@ -12,24 +12,39 @@
   white-space: nowrap;
 }
 
+/* A badge with a status: its words stay the main text color, the status is on the icon, or on a
+   dot before the words (DESIGN.md §6.9). The dot is in rem, so it grows with the type. */
 .accent {
-  color: var(--accent-text);
+  --tone: var(--accent-text);
 }
 
 .success {
-  color: var(--success);
+  --tone: var(--success);
 }
 
 .warning {
-  color: var(--warning);
+  --tone: var(--warning);
 }
 
 .danger {
-  color: var(--danger-text);
+  --tone: var(--danger);
 }
 
 .info {
-  color: var(--info);
+  --tone: var(--info);
+}
+
+.badge svg {
+  color: var(--tone, currentcolor);
+}
+
+.dot::before {
+  content: "";
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: var(--radius-full);
+  background: var(--tone);
 }
 
 .chip {
