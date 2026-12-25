@@ -121,7 +121,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** the conversion folder and the log level are checked when they are saved: the folder can be created and written, the log filter parses and a word on its own in it is a level. A save must also leave a file that loads without the environment variables set at the time. If one of them is still wrong at startup (the file was edited by hand, a disk is gone), startup doesn't end: the server starts with that setting's default, and the dashboard's problems list names the setting.
 - **Why:** a mistyped conversion folder or log level ended startup. In a container that is a restart loop which only a hand edit of `truckbed.toml` ends.
 - **Not covered:** the address to listen on, the folders given on the command line or by environment variable, and `RUST_LOG` (a filter that doesn't parse falls back to `info` with a warning in the log only). Whoever sets those reads the log. A value in `truckbed.toml` that fails its setting's own validation still ends startup with a message that names it; the dashboard can't save one.
-- **A key the server doesn't know doesn't stop it** *(planned)*: a key in `truckbed.toml`, or a `TRUCKBED__SECTION__KEY` variable, that names no setting of its section is left out, with a warning in the log and an entry in the dashboard's problems list that name the key and where it is set. The next save of that section drops it from the file. A setting removed in a later version so can't stop a server that still has it saved; a mistyped key no longer stops startup either, and shows up in the same two places. An API request or an imported settings file with an unknown key is still refused.
+- **A key the server doesn't know doesn't stop it**: a key in `truckbed.toml`, or a `TRUCKBED__SECTION__KEY` variable, that names no setting of its section is left out, with a warning in the log and an entry in the dashboard's problems list that name the key and where it is set. The next save of that section drops it from the file. A setting removed in a later version so can't stop a server that still has it saved; a mistyped key no longer stops startup either, and shows up in the same two places. An API request or an imported settings file with an unknown key is still refused.
 
 ### Notifications are built in
 
@@ -200,11 +200,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision:** the server samples CPU, memory, GPU and bandwidth use every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30). Server → Metrics (the `metrics` settings area) graphs them over the last hour, day, week or 30 days.
+- **Decision:** the server samples CPU, memory, GPU and bandwidth use every 10 seconds and keeps them `metrics.retention_days` (default 30). Server → Metrics (the `metrics` settings area) graphs them over the last hour, day, week or 30 days.
 - **What is measured:** CPU and memory as the server's environment reports them (in a container, the container's view and its memory limit). Bandwidth is the bytes the server itself sent and received over HTTP, counted as they flow, not a network interface's counters.
 - **GPU:** AMD from the kernel's sysfs files, NVIDIA through NVML when the container runtime provides it. Intel *(planned)*. With no readable card the GPU graphs aren't shown.
 - **Storage:** samples are rows in the database, written in batches. Samples older than a day are averaged into 5-minute points, so the full retention stays small. `GET /system/metrics` answers with at most about 360 points for a range.
-- **Consequences:** the `[metrics]` settings (`enabled`, `sample_seconds` 5–300, `retention_days` 1–365) apply after a restart. NVML is loaded with `nvml-wrapper` when the server starts, so the server builds and runs without NVIDIA's libraries. Processor and memory come from Linux's files only; other systems report them as not measured.
+- **Consequences:** the `[metrics]` settings (`enabled`, `retention_days` 1–365) apply after a restart. NVML is loaded with `nvml-wrapper` when the server starts, so the server builds and runs without NVIDIA's libraries. Processor and memory come from Linux's files only; other systems report them as not measured.
 - **Rejected:** 7 days of retention, 30-second samples, and a charting library (the graphs are the UI's own SVG, for the size budget and Chromium 85).
 
 ### Library sorting, grouping and Continue watching
@@ -236,7 +236,6 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A video counts by the encoder it starts with.** The per-user cap counts both kinds. A video whose encoder falls back to software keeps the slot it holds.
 - **A full kind is refused:** with every graphics-card slot taken the next such transcode gets 503, even when a software slot is free. Rejected: running it on the software encoder, and a setting to choose.
 - **A finished title gives its slot back** *(planned)*: when a title has played to its end and nothing follows it, the player ends the playback instead of reporting it as paused, so a page left open on the end of a film holds no conversion. Playing it again starts a new playback. A playback paused at its very start reports like any other paused one, so it is held and ended by the same rules, without a resume point being stored for it.
-- **The old key** `transcoding.max_transcodes` in a `truckbed.toml` still starts the server: it sets both caps and is dropped at the next save. It goes with the other leftovers from before the first release *(planned, [policy](#api-and-bridge-compatibility-policy))*.
 
 ### Every playback is a session
 
@@ -249,7 +248,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **How a session ends:** the player ends it, an admin stops it, it stays paused longer than `playback.paused_timeout_minutes` (when set), or its player has gone. Direct play: 90 seconds without a report or a request for the file. Converted: no request for the idle time and, while paused, no report for 90 seconds.
 - **A direct-play URL** carries its session and stops answering when the session ends.
 - **The original file is served only to a live direct playback** of the same account. A request without a session, or with the session of a converted playback, is refused, so the remote stream limit and the bitrate limit can't be skipped.
-- **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
+- **Rejected:** the converted streams' idle time (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
 - **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
 - **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
 - **A session someone else stopped stays stopped.** The player's next report is told so (`sessionStopped`), and it shows a message with Try again instead of carrying on.
@@ -272,7 +271,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A codec the GPU can't do** is listed grayed out with the reason, not hidden.
 - **Decoding off** for a codec decodes it on the CPU and still encodes on the GPU.
 - **Encoding** has a switch for each codec the server encodes to, which is H.264 only. Off, video is converted by the software encoder, which also decodes on the CPU.
-- **Encoding loses its switch** *(planned)*: with one codec to encode to, turning it off is what "Processor only" already does. `transcoding.hardware_encode_off` goes until the server encodes a second codec; the decoding switches stay, since they work around driver faults.
+- **Encoding has no switch:** with one codec to encode to, turning it off is what "Processor only" already does. A switch comes with a second codec the server encodes; the decoding switches stay, since they work around driver faults.
 - **Consequences:** the settings take codec names from one list (`VideoCodec`) that the backends' tables are written in, and refuse any other name. The hardware report lists every codec in it with what the card can do, so the page draws the switches without knowing the backends. With encoding off, the report still describes the card and says HDR is tone-mapped on the processor.
 
 ### Scans are quick; the index is separate
@@ -314,7 +313,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-24*
 
-- **Decision:** while a playback runs, the server keeps its segments from 3 minutes behind the player's position to as far ahead as the encoder ran (it pauses `transcoding.throttle_seconds` ahead), in every quality, and deletes the rest. A request for a segment that was deleted makes it again, as a seek does.
+- **Decision:** while a playback runs, the server keeps its segments from 3 minutes behind the player's position to as far ahead as the encoder ran (it pauses 90 seconds ahead), in every quality, and deletes the rest. A request for a segment that was deleted makes it again, as a seek does.
 - **Why:** a playback kept every segment until it ended, so the conversion folder grew with the time played (about 3.6 GB per hour at 1080p), and the compose file's 4 GB RAM disk filled during one film.
 - **Consequences:** the folder needs space per playback, not per hour watched. Players keep their own buffer behind the position (the web player 30 seconds), so a short skip back needs no request. Where the encoder can't be paused (Windows) it runs to the end of the video, and a playback there keeps everything ahead of the player.
 - **Rejected:** a disk folder or a larger RAM disk as the compose default. Either only moves the limit.
@@ -565,7 +564,7 @@ Several controls were told apart only by a faint fill or by color, under the con
 *2026-12-25*
 
 - **Decision:** a value is a setting when a server's owner has a reason to change it for their hardware, network or household. A value only the developer would tune is a constant in the code.
-- **Four settings become constants** *(planned)*: the streaming segment length, how far conversion runs ahead of the player, how long a converted stream's encoder waits for requests, and the seconds between two system measurements.
+- **Four values are constants:** the streaming segment length (6 seconds), how far conversion runs ahead of the player (90 seconds), how long a converted stream lasts without a request before its player counts as gone (5 minutes), and the time between two system measurements (10 seconds).
 - **Kept as settings,** because owners differ on them: the shutdown grace period, files analyzed at once, how long a playback must run to count as watched, how far Continue watching looks back, and the web app folder.
 - **Why:** every setting is a combination nobody tests, and two of these constrained each other. "Change every setting in one interface" doesn't make every constant a setting.
 

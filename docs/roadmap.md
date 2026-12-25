@@ -11,18 +11,15 @@ When work changes the status of an area, update this file in the same commit.
 - [ ] **Fix a wrong match** *(planned)*: search the provider from a title's page, pick the right one, and keep it through later refreshes.
 - [ ] **Use it for real:** the release image on a real library for a week, with one TV, one phone and one slow connection. Each "not tried" line under [Open items by feature](#open-items-by-feature) is either tried or moved to after the release, and one real message goes through each kind of notification destination.
 - [ ] **Release mechanics:** the tag scheme and a changelog (see [Known issues](#known-issues)).
-- [ ] **Compatibility starts at the first tag:** remove what is kept for older clients, settings files and the plugin interface's older version (with its test plugin), then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
+- [ ] **Compatibility starts at the first tag:** remove what is kept for older clients and the plugin interface's older version (with its test plugin), then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
 - [ ] **Decide the size budgets** ([open question](#open-questions)).
 
 ## Audit: medium findings *(planned)*
 
-What is left of a plan. An audit in December 2026 left medium findings open, of which this plan still holds 4; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
+What is left of a plan. An audit in December 2026 left medium findings open, of which this plan still holds 1; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
 
 **Wave 2: what is left of it**
 - **The bulk bar after the whole list** (`apps/ui/src/components/BulkBar.tsx`): after selecting a title, a keyboard user tabs through every other card to reach "Mark watched". It waits for a decision on whether a list is one tab stop. UICOMP-021.
-
-**Wave 4: cuts, simplifications and docs** (each cut is its own commit)
-- **Settings** ([an owner's choice](decisions.md#a-setting-is-an-owners-choice)): `hardware_encode_off` removed, four engine values made constants, and the retired settings key removed. SCOPE-002, SCOPE-017, SCOPE-019.
 
 **After each wave:** the check on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
 
@@ -395,6 +392,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-069** (`apps/ui/index.html`, `apps/ui/vite.config.ts`). `DESIGN.md` §16 says fonts are preloaded; neither file preloads one.
 - **UI-070** (`apps/ui/src/api/client.ts`). `DESIGN.md` §17 asks that an action interrupted by an expired session is kept and resumed after signing in again; nothing resumes it.
 - **UI-071** (`apps/ui/src/components/Dialog.tsx`). `DESIGN.md` §6.7 asks for a typed confirmation before irreversible server-wide actions; no dialog uses one.
+- **UI-072** (`apps/ui/src/routes/settings/Settings.module.css`). Reported while fixing, not re-checked: leaving an invalid field makes the sticky save bar a line taller, so a press on a button right above the bar that takes the focus from the field lands on the bar and is lost. On tablets and TVs the bar can also cover the field being edited.
 
 **Polish**
 - **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter, so mis-indented blocks and uneven wrapping come back. Choose one (and its line width: the code wraps at about 170 columns today), reformat once, and run its check in the UI lint.

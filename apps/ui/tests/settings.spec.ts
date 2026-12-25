@@ -6,7 +6,7 @@ import { settled } from "./wait";
 /**
  * Settings areas and admin operations (DESIGN.md §11, §6.5): the explicit
  * save flow with its sticky bar, the unsaved-changes guard, settings search, the live log and
- * activity pages, and that non-admins never see the Server area. Runs at every tier. Nothing
+ * activity pages, and that non-admins never see the Server area. Nothing
  * here saves a server setting: the tiers share the server, so the tests that do (and the one
  * that pauses the library index) are in settings.alone.spec.ts.
  */
