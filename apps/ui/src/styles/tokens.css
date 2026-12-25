@@ -147,6 +147,8 @@
   /* A selected card's accent ring (multi-select, DESIGN.md §10): wider than focus, so both read. */
   --selection-ring: 3px;
   --progress-h: 3px;
+  /* The bar that marks a button that is on over video (DESIGN.md §6.1) and the phone's current tab (§5.1). */
+  --mark-h: 3px;
   --sidebar-w: 240px;
   --sidebar-w-collapsed: 72px;
   --topbar-h: 56px;
@@ -264,6 +266,7 @@ html[data-tv] {
   --avatar-lg: 120px;
   --hit-min: 66px;
   --progress-h: 5px;
+  --mark-h: 5px;
   --sidebar-w: 360px;
   --sidebar-w-collapsed: 108px;
   --topbar-h: 84px;

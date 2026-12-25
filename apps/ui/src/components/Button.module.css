@@ -100,7 +100,7 @@
   background: var(--danger-text);
 }
 
-/* Icon over video or artwork. */
+/* Over video or artwork. */
 .overlay {
   background: transparent;
   color: var(--text-1);
@@ -112,8 +112,20 @@
   background: var(--overlay-hover);
 }
 
-.overlay[aria-pressed="true"] {
+/* On, over the picture: a short bar under the icon (DESIGN.md §6.1). */
+.iconButton.overlay[aria-pressed="true"] {
   color: var(--accent-text);
+}
+
+.iconButton.overlay[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  right: 25%;
+  bottom: var(--space-1);
+  left: 25%;
+  block-size: var(--mark-h);
+  border-radius: var(--radius-full);
+  background: var(--accent-text);
 }
 
 .loading {
@@ -160,8 +172,14 @@
   opacity: 0.5;
 }
 
+/* On, on a page: filled, in the text color with the icon in the page's (DESIGN.md §6.1). */
 .iconButton[aria-pressed="true"]:not(.overlay) {
-  color: var(--accent-text);
+  background: var(--text-1);
+  color: var(--bg);
+}
+
+.iconButton[aria-pressed="true"]:not(.overlay):hover:not(:disabled) {
+  background: var(--text-2);
 }
 
 .iconSm {

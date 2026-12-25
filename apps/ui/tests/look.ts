@@ -76,8 +76,16 @@ export type Paint = {
 };
 
 /** What `what`, or a pseudo-element of it, is painted with. */
-export const paint = (what: Locator, pseudo?: "::before" | "::after"): Promise<Paint> =>
+export async function paint(what: Locator, pseudo?: "::before" | "::after"): Promise<Paint> {
+  // An element that is replaced while it is read (a button, when its tooltip's code arrives) has no style.
+  let at: Paint | null = null;
+  await expect.poll(async () => (at = await read(what, pseudo)) !== null, "the element is on the page").toBe(true);
+  return at!;
+}
+
+const read = (what: Locator, pseudo?: "::before" | "::after"): Promise<Paint | null> =>
   what.evaluate((el, part) => {
+    if (!el.isConnected) return null;
     type Channels = [number, number, number, number];
     const channels = (color: string): Channels => {
       const n = (color.match(/[\d.]+/g) ?? []).map(Number);

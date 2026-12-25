@@ -347,6 +347,7 @@ html[data-tv] .topbar {
 }
 
 .tab {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -357,8 +358,21 @@ html[data-tv] .topbar {
   text-decoration: none;
 }
 
+/* The current tab: main text color, and a bar at the tab bar's top edge (DESIGN.md §5.1). */
 .tab[aria-current="page"] {
-  color: var(--accent-text);
+  color: var(--text-1);
+}
+
+.tab[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 22%;
+  left: 22%;
+  block-size: var(--mark-h);
+  border-bottom-left-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+  background: var(--accent);
 }
 
 .tabLabel {
