@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind};
-use truckbed_db::items::{self, ItemSummary, ListQuery};
+use truckbed_db::filter::ListQuery;
+use truckbed_db::items::{self, ItemSummary};
 use truckbed_db::user_data::{self, UserItemData};
 use truckbed_db::{Db, libraries, media, playlists, sqlx, users};
 use truckbed_events::EventBus;

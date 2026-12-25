@@ -21,6 +21,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 pub mod accounts;
 pub mod audit;
 mod file;
+pub mod filter;
 pub mod history;
 pub mod images;
 pub mod items;
@@ -301,8 +302,10 @@ fn to_json_list(values: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use crate::items::ScannedItem;
-    use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind};
+    use crate::filter::ListQuery;
+    use crate::items::{ScannedItem, list_top_level, upsert_scanned};
+    use crate::media::{MediaStream, ProbeResult, set_probe, upsert_file};
+    use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind, StreamKind};
 
     pub async fn db() -> Db {
         Db::in_memory().await.unwrap()
@@ -358,6 +361,78 @@ pub(crate) mod test_support {
             index_number_end: None,
             path: None,
         }
+    }
+
+    pub async fn movie_with_video(
+        db: &Db,
+        lib: i64,
+        title: &str,
+        size: i64,
+        (width, height, codec, hdr): (i64, i64, &str, Option<&str>),
+    ) -> i64 {
+        let identity = format!("movie:{title}");
+        let (id, _) = upsert_scanned(db, &scanned(lib, ItemKind::Movie, &identity, title))
+            .await
+            .unwrap();
+        let (file, _) = upsert_file(db, id, &format!("/m/{title}.mkv"), size, 1)
+            .await
+            .unwrap();
+        set_probe(
+            db,
+            file,
+            &ProbeResult {
+                container: Some("matroska".into()),
+                duration_ms: Some(60_000),
+                bitrate: None,
+                streams: vec![MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some(codec.into()),
+                    width: Some(width as i32),
+                    height: Some(height as i32),
+                    hdr: hdr.map(Into::into),
+                    ..Default::default()
+                }],
+                chapters: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        id
+    }
+
+    /// Adds a file with one video stream of this size to an item.
+    pub async fn add_video(db: &Db, item: i64, path: &str, (width, height): (i32, i32)) {
+        let (file, _) = upsert_file(db, item, path, 1_000, 1).await.unwrap();
+        set_probe(
+            db,
+            file,
+            &ProbeResult {
+                container: Some("matroska".into()),
+                duration_ms: Some(60_000),
+                bitrate: None,
+                streams: vec![MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some("h264".into()),
+                    width: Some(width),
+                    height: Some(height),
+                    ..Default::default()
+                }],
+                chapters: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Titles of a library view, in its order.
+    pub async fn titles(db: &Db, lib: i64, user: i64, q: ListQuery) -> Vec<String> {
+        let (rows, total) = list_top_level(db, lib, user, &ListQuery { limit: 50, ..q })
+            .await
+            .unwrap();
+        assert_eq!(rows.len() as i64, total);
+        rows.into_iter().map(|r| r.title).collect()
     }
 }
 
