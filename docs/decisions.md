@@ -316,6 +316,20 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A folder taken out of a library** is treated like files that vanished: its titles are hidden at the next scan and deleted 30 days later, and putting the folder back in time brings them back with their watch state.
 - **Rejected:** deleting at once behind stricter checks only (a pool that lost a disk still looks like a folder with fewer files), and a setting for the period.
 
+### Fixing a wrong match
+
+*2026-12-25*
+
+- **Decision** *(planned)*: on a movie's or a series' page, someone who manages libraries can search the metadata provider, pick the entry the title really is, and have the title take that entry's metadata and artwork at once.
+- **The pick is kept** *(planned)*: a title matched by hand is never searched for by name again. Scans and refreshes fetch the picked entry, until someone picks another or gives the title back to automatic matching.
+- **Which id wins** *(planned)*: a pick by hand, then an NFO file's ids, then an id in the folder or file name, then a search by title and year. What an NFO file says about the title itself still wins over the provider, [as before](#bundled-tmdb-key).
+- **The search** *(planned)* starts from the stored title and year and takes any text, or an id written the way a folder name carries one (`tmdbid-603`). Results show title, year, poster and the start of the overview, so two films of one name can be told apart.
+- **Seasons and episodes follow their series** *(planned)*: they are matched by number under the series' entry and have no pick of their own.
+- **File details say where a match came from** *(planned)*: by hand, an NFO file, the folder or file name, or a search. Only who manages libraries sees it.
+- **Providers** *(planned)*: the built-in provider is searched. A metadata plugin is asked about the picked ids as for any title; searching a plugin's own catalog needs an addition to the plugin interface and comes with it.
+- **Why:** a wrong match could only be fixed by renaming folders or writing an NFO file on the server's disk, which the people who notice it often can't reach.
+- **Rejected:** editing every field by hand (a second source of metadata, which each refresh must then be kept from undoing); an NFO file's id winning over a pick (a pick made in the UI would undo itself at the next refresh).
+
 ### Only ffprobe's verdict marks a file unreadable
 
 *2026-12-24*
