@@ -19,13 +19,12 @@ When work changes the status of an area, update this file in the same commit.
 A plan, not started. An audit in December 2026 left medium findings open, of which this plan still holds 26; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
 
 **Still to settle**
-- The look ([open question](#open-questions)): wave 3 waits on it.
 - Wave 4's simplifications are each proposed before they are done.
 
 **Wave 2: what is left of it**
 - **The bulk bar after the whole list** (`apps/ui/src/components/BulkBar.tsx`): after selecting a title, a keyboard user tabs through every other card to reach "Mark watched". It waits for a decision on whether a list is one tab stop. UICOMP-021.
 
-**Wave 3: the look** (one worktree, alone, after the open question is settled)
+**Wave 3: the look** (one worktree, alone; [decision](decisions.md#controls-show-their-edge-and-their-state))
 - Contrast pairs, the phone tab marker, text over video, touch target sizes, widths as tokens, the contrast modes; every tier's baselines are remade and looked at. UICOMP-005, UICOMP-006, UICOMP-013, UICOMP-027, UICOMP-028, UICOMP-029, UICOMP-030, UICOMP-031, UICOMP-035, UICOMP-036.
 
 **Wave 4: cuts, simplifications and docs** (each cut is its own commit)
@@ -337,7 +336,6 @@ Decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their titl
 
 ## Open questions
 
-- **The look, for accessibility.** Several color pairs fall under the contrast the design asks for (pressed icon buttons, text over video, fields and badges at rest, shortcut hints, the current phone tab), some touch targets are under 44 px, and `DESIGN.md` promises `prefers-contrast` and forced-colors modes that no stylesheet has. Fixing them changes colors in every theme. To settle with previews: which pairs change and how, and whether the two modes are built or taken out of the design. Wave 3 of the [audit plan](#audit-medium-findings-planned) waits on it.
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
 - **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.

@@ -542,6 +542,20 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Rejected:** a lighter red tint as the accent text (nearly the same color as error text); one lighter coral accent with a dark label (no longer the logo's color, and nearly the danger color); keeping amber as the default.
 - **Consequences:** a theme has seventeen colors, and `--accent` needs 3:1 on `--bg` and `--surface-1` instead of 4.5:1. The rules are in `DESIGN.md` §4.1 and §4.2.
 
+### Controls show their edge and their state
+
+Several controls were told apart only by a faint fill or by color, under the contrast `DESIGN.md` asks for. The owner chose each mark from previews in the four themes that stay.
+
+- **Fields have an edge** *(planned)*: a text field and a select at rest carry a hairline in `--text-2`, the color of a checkbox's box, so where to type is at least 3:1 on the page and in a dialog. Surfaces are still set apart by tone.
+- **An off switch** *(planned)* is a ring in `--text-2` with a thumb of that color. **A picked radio** *(planned)* has its ring and dot in `--accent-text`.
+- **An icon button that is on** *(planned)* shows it with more than its color: over video or artwork a short bar under the icon, on a page a fill in the main text color with the icon in the page's color.
+- **The current tab on a phone** *(planned)* has an accent bar at the tab bar's top edge, and its icon and label are in the main text color.
+- **A status badge** *(planned)* has its text in the main text color and its status as a colored dot before it. The offline banner follows.
+- **A group in the filter builder** *(planned)* has a hairline around it and no fill of its own.
+- **Text over video** *(planned)* is `--text-1`, and the scrim keeps its full strength behind the control rows. **Shortcut hints** *(planned)* are `--text-2`.
+- **More contrast and forced colors are built** *(planned)*. `prefers-contrast: more` strengthens edges and makes secondary text main text. `forced-colors` gives what only a fill draws (switch, slider, progress, selection, highlight) an edge in system colors.
+- **The theme rules cover the pairs these marks rely on** *(planned)*, so a custom theme is checked for them too.
+
 ### Size budgets are report-only
 
 *2026-11-30, amended 2026-12-01 and 2026-12-02*
