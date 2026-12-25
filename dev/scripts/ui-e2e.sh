@@ -138,13 +138,15 @@ for tier in xs md lg tv; do
     api -X POST "$BASE/api/v1/users" -d "{\"username\":\"viewer-$tier\",\"password\":\"$E2E_PASSWORD\"}" >/dev/null
 done
 scanned=
-for _ in $(seq 1 300); do
+# On a quiet machine this takes a few seconds. The limit is for one busy with other builds, where
+# the scan and the index share the processors with them.
+for _ in $(seq 1 1500); do
     activity="$(api "$BASE/api/v1/libraries/activity")"
     # Scanned, and every file read by the library index (tests play and seek them).
     case "$activity" in *'"queued":[]'*'"state":"done"'*) case "$activity" in *'"running":{'*) ;; *) scanned=1; break ;; esac ;; esac
     sleep 0.2
 done
-[ -n "$scanned" ] || { echo "the sample libraries weren't scanned and indexed within 60 s: $activity" >&2; exit 1; }
+[ -n "$scanned" ] || { echo "the sample libraries weren't scanned and indexed within 5 minutes: $activity" >&2; exit 1; }
 
 mkdir -p /state/screens/e2e
 echo "==> Chromium 85 smoke"
