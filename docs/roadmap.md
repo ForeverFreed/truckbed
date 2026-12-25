@@ -185,6 +185,8 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 - Bare-metal packaging: systemd unit, tarball, Arch PKGBUILD, then Deb and RPM.
 - A pinned ffmpeg build with every hardware backend.
 - An optional Jellyfin compatibility layer.
+- A demo server anyone can try: it plays video converted ahead of time, so it needs no graphics card, its settings can't be changed, and each visitor sees only their own session.
+- README screenshots made by a script from the demo library, so they are remade when a page changes.
 
 ## Open items by feature
 
