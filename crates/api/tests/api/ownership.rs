@@ -1,6 +1,6 @@
 //! What belongs to one account: its playbacks and its saved views. Another account is
 //! answered as if they didn't exist; one with `manage_users` may also look at a playback and
-//! end it, but a view stays its owner's.
+//! stop it (`POST /playback/{session}/stop`), but a view stays its owner's.
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -28,6 +28,19 @@ async fn accounts(h: &Harness, admin: &str) -> Accounts {
         stranger: account("sam", json!({})).await,
         manager: account("mia", json!({"roleId": managers})).await,
     }
+}
+
+/// Someone who manages users ends another account's playback by stopping it, which its viewer
+/// is told: `DELETE` is for one's own, and is answered to anyone else as for no playback.
+async fn stop_is_the_managers_way_to_end(h: &Harness, who: &Accounts, session: &str) {
+    let uri = format!("/api/v1/playback/{session}");
+    let unknown = "/api/v1/playback/nope";
+    is_unknown_to(h, &who.manager, Method::DELETE, &uri, unknown, None).await;
+    let kept = h.get(&uri, Some(&who.owner)).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.text());
+    let stop = format!("{uri}/stop");
+    let stopped = h.post(&stop, Some(&who.manager), json!({})).await;
+    assert_eq!(stopped.status, StatusCode::NO_CONTENT, "{}", stopped.text());
 }
 
 /// `method` on `uri` must be answered exactly as on `unknown`, the same request naming
@@ -124,7 +137,7 @@ async fn a_direct_playback_is_its_accounts_own() {
     expected.sort_unstable();
     assert_eq!(ids, expected);
 
-    // Managing users opens the playback's state and ends it, not its file.
+    // Managing users opens the playback's state and stops it, not its file.
     is_unknown_to(
         &h,
         &who.manager,
@@ -139,8 +152,7 @@ async fn a_direct_playback_is_its_accounts_own() {
         .await
         .json_ok();
     assert_eq!(seen["id"], session.as_str(), "{seen}");
-    let stopped = h.delete(&info_of(&session), Some(&who.manager)).await;
-    assert_eq!(stopped.status, StatusCode::NO_CONTENT, "{}", stopped.text());
+    stop_is_the_managers_way_to_end(&h, &who, &session).await;
     let gone = h.get(&info_of(&session), Some(&who.owner)).await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND, "{}", gone.text());
 }
@@ -239,14 +251,11 @@ async fn an_hls_playback_is_its_accounts_own() {
         assert_eq!(ended.status, StatusCode::NO_CONTENT, "{}", ended.text());
     }
 
-    // Managing users opens it and ends it.
+    // Managing users opens it and stops it.
     let playlist = format!("/api/v1/playback/{session}/{rendition}/index.m3u8");
     let seen = h.get(&playlist, Some(&who.manager)).await;
     assert_eq!(seen.status, StatusCode::OK, "{}", seen.text());
-    let stopped = h
-        .delete(&format!("/api/v1/playback/{session}"), Some(&who.manager))
-        .await;
-    assert_eq!(stopped.status, StatusCode::NO_CONTENT, "{}", stopped.text());
+    stop_is_the_managers_way_to_end(&h, &who, &session).await;
     let gone = h.get(&playlist, Some(&who.owner)).await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND, "{}", gone.text());
 }

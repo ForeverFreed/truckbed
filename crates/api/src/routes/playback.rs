@@ -487,8 +487,17 @@ fn own_session(
         .ok_or_else(|| ApiError::not_found("playback session"))
 }
 
-/// The caller's own playback, or anyone's for someone who manages users.
+/// The caller's own playback. Someone else's is answered as if there were none.
 fn own_playback(state: &AppState, current: &CurrentUser, id: &str) -> ApiResult<Playback> {
+    state
+        .playbacks
+        .get(id)
+        .filter(|p| p.user_id == current.user.id)
+        .ok_or_else(|| ApiError::not_found("playback session"))
+}
+
+/// The caller's own playback, or anyone's for someone who manages users.
+fn visible_playback(state: &AppState, current: &CurrentUser, id: &str) -> ApiResult<Playback> {
     state
         .playbacks
         .get(id)
@@ -633,15 +642,13 @@ pub async fn session_info(
     current: CurrentUser,
     Path(session): Path<String>,
 ) -> ApiResult<Json<SessionInfo>> {
-    let playback = own_playback(&state, &current, &session)?;
+    let playback = visible_playback(&state, &current, &session)?;
     Ok(Json(stream_info(&state, &playback).await))
 }
 
-/// Ends a playback session: its own for the player, anyone's with the `manage_users`
-/// permission. An HLS session's
+/// Ends one of your own playback sessions, as a player does when it closes. An HLS session's
 /// encoders stop and its files are deleted; a direct-play session's file URL stops answering.
-/// The player of a session someone else ended learns so from its next progress report
-/// (`sessionStopped`).
+/// Someone else's is a 404, as if there were none: `POST /playback/{session}/stop` stops it.
 #[utoipa::path(delete, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
     responses(
@@ -657,11 +664,6 @@ pub async fn stop_playback(
 ) -> ApiResult<StatusCode> {
     let playback = own_playback(&state, &current, &session)?;
     if let Some(ended) = state.playbacks.end(&playback.id) {
-        if ended.user_id != current.user.id {
-            state
-                .playbacks
-                .mark_stopped(&ended, StopReason::Stopped, None);
-        }
         finish(&state, ended);
     }
     state.transcoder.stop(&playback.id).await;
@@ -898,7 +900,7 @@ pub async fn subtitle(
 }
 
 /// Every playback in progress, direct play included, with who is watching what, on which
-/// device and from where. Stop one with `DELETE /playback/{session}`. Needs the
+/// device and from where. Stop one with `POST /playback/{session}/stop`. Needs the
 /// `manage_users` permission.
 #[utoipa::path(get, path = "/playback", tag = "playback",
     responses(

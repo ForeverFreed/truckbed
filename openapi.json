@@ -5740,7 +5740,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Every playback in progress, direct play included, with who is watching what, on which\ndevice and from where. Stop one with `DELETE /playback/{session}`. Needs the\n`manage_users` permission.",
+        "summary": "Every playback in progress, direct play included, with who is watching what, on which\ndevice and from where. Stop one with `POST /playback/{session}/stop`. Needs the\n`manage_users` permission.",
         "operationId": "list_sessions",
         "responses": {
           "200": {
@@ -5895,7 +5895,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Ends a playback session: its own for the player, anyone's with the `manage_users`\npermission. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.\nThe player of a session someone else ended learns so from its next progress report\n(`sessionStopped`).",
+        "summary": "Ends one of your own playback sessions, as a player does when it closes. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.\nSomeone else's is a 404, as if there were none: `POST /playback/{session}/stop` stops it.",
         "operationId": "stop_playback",
         "parameters": [
           {

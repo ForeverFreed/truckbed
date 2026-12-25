@@ -1387,7 +1387,7 @@ export interface paths {
         };
         /**
          * Every playback in progress, direct play included, with who is watching what, on which
-         *     device and from where. Stop one with `DELETE /playback/{session}`. Needs the
+         *     device and from where. Stop one with `POST /playback/{session}/stop`. Needs the
          *     `manage_users` permission.
          */
         get: operations["list_sessions"];
@@ -1436,11 +1436,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Ends a playback session: its own for the player, anyone's with the `manage_users`
-         *     permission. An HLS session's
+         * Ends one of your own playback sessions, as a player does when it closes. An HLS session's
          *     encoders stop and its files are deleted; a direct-play session's file URL stops answering.
-         *     The player of a session someone else ended learns so from its next progress report
-         *     (`sessionStopped`).
+         *     Someone else's is a 404, as if there were none: `POST /playback/{session}/stop` stops it.
          */
         delete: operations["stop_playback"];
         options?: never;
