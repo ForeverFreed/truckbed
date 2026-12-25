@@ -1,19 +1,19 @@
-// TruckBed plugin interface, version 1.1.
+// TruckBed plugin interface, version 1.0.
 //
 // A TruckBed plugin is a WebAssembly component (WASI 0.2) that targets the `truckbed-plugin`
 // world below. The server instantiates it in a sandbox: it can only reach the outside world
 // through the `host` interface, and only as far as the capabilities its manifest asks for
 // and an admin approved (network hosts, storage, the events it sees).
 //
-// Compatibility: everything in `truckbed:plugin@1.x` stays as it is. Later 1.x versions only
-// add new interfaces and functions; a server keeps loading plugins built for any 1.x it
-// knows. Events travel as JSON with a kind name, so new events and new event fields never
-// change these types.
+// Compatibility: from the first release on, everything in `truckbed:plugin@1.x` stays as it
+// is. Later 1.x versions only add new interfaces and functions, and a server keeps loading
+// plugins built for an earlier 1.x. Events travel as JSON with a kind name, so new events and
+// new event fields never change these types.
 //
 // License: MIT OR Apache-2.0 (plugin-api/LICENSE-MIT, plugin-api/LICENSE-APACHE), so plugins
 // may use any license. The server itself is GPL-3.0-or-later.
 
-package truckbed:plugin@1.1.0;
+package truckbed:plugin@1.0.0;
 
 /// What the server offers every plugin.
 interface host {
@@ -136,7 +136,7 @@ interface metadata {
     lookup: func(query: lookup-query) -> result<option<item-metadata>, string>;
 }
 
-/// HTTP routes (`provides: ["routes"]` in the manifest), added in 1.1. The server answers
+/// HTTP routes (`provides: ["routes"]` in the manifest). The server answers
 /// `/api/v1/plugins/<id>/http/<path>` for signed-in accounts by calling `handle`, but only
 /// for the methods and paths the manifest lists, and only once the caller holds the route's
 /// permission. The plugin never sees cookies or tokens.

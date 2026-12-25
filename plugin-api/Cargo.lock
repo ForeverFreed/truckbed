@@ -183,13 +183,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "truckbed-plugin-legacy"
-version = "1.0.0"
-dependencies = [
- "wit-bindgen",
-]
-
-[[package]]
 name = "truckbed-plugin-probe"
 version = "1.0.0"
 dependencies = [

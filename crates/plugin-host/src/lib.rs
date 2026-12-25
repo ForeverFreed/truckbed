@@ -22,18 +22,17 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, watch};
 use truckbed_db::{Db, items, libraries, meta, plugins as db, users};
 use truckbed_events::{Event, EventBus};
-use wasmtime::component::Component;
 
 pub mod manifest;
 pub mod runtime;
 pub mod settings;
 
 pub use manifest::{Capabilities, Manifest, RouteSpec, TaskSpec, UiPage, UiScript, UiSlot, UiSpec};
-use runtime::Sandbox;
 pub use runtime::{
     CallError, Image, ImageKind, ItemMetadata, Limits, LookupQuery, MediaKind, PluginContext,
     RouteCaller, RouteRequest, RouteResponse, Runtime,
 };
+use runtime::{Linked, Sandbox};
 
 /// Largest plugin file accepted.
 pub const MAX_PLUGIN_BYTES: usize = 64 << 20;
@@ -224,12 +223,12 @@ type Queued = (String, Arc<String>);
 struct Checked {
     /// The file's stamp from before it was read.
     stamp: Stamp,
-    plugin: Result<(Manifest, Component), PluginError>,
+    plugin: Result<(Manifest, Linked), PluginError>,
 }
 
 struct Loaded {
     manifest: Manifest,
-    component: Component,
+    component: Linked,
     /// What its sandboxes may reach: the manifest's capabilities (plus the runtime's extra
     /// hosts in this crate's tests).
     capabilities: Capabilities,
@@ -886,7 +885,7 @@ impl Inner {
     ) -> Result<(), PluginError> {
         enum Found {
             Loaded(Arc<Loaded>),
-            Read(Box<Manifest>, Component),
+            Read(Box<Manifest>, Linked),
         }
         let mut loaded: BTreeMap<String, Arc<Loaded>> = BTreeMap::new();
         let mut broken = Vec::new();
@@ -998,7 +997,7 @@ impl Inner {
     }
 
     /// Reads a plugin file and compiles it.
-    async fn check(&self, path: &Path) -> Result<(Manifest, Component), PluginError> {
+    async fn check(&self, path: &Path) -> Result<(Manifest, Linked), PluginError> {
         let bytes = tokio::fs::read(path).await?;
         if bytes.len() > MAX_PLUGIN_BYTES {
             return Err(too_large());
@@ -1007,7 +1006,7 @@ impl Inner {
     }
 
     /// Compiles a file and reads its manifest in a sandbox that may do nothing.
-    async fn inspect(&self, bytes: &[u8]) -> Result<(Manifest, Component), PluginError> {
+    async fn inspect(&self, bytes: &[u8]) -> Result<(Manifest, Linked), PluginError> {
         let runtime = self.runtime.clone();
         let owned = bytes.to_vec();
         let component = tokio::task::spawn_blocking(move || runtime.compile(&owned))
@@ -1024,12 +1023,6 @@ impl Inner {
         let mut sandbox = self.runtime.instantiate(&component, ctx).await?;
         let json = sandbox.manifest().await?;
         let manifest = Manifest::parse(&json).map_err(PluginError::Invalid)?;
-        if manifest.provides("routes") && !sandbox.has_routes() {
-            return Err(PluginError::Invalid(
-                "the manifest lists routes, but the plugin doesn't export `routes` (interface 1.1)"
-                    .into(),
-            ));
-        }
         Ok((manifest, component))
     }
 
@@ -1040,7 +1033,7 @@ impl Inner {
         path: &Path,
         stamp: Stamp,
         manifest: Manifest,
-        component: Component,
+        component: Linked,
     ) -> Result<Arc<Loaded>, PluginError> {
         let row = self.row(&manifest).await?;
         let settings = self.resolve_settings(&manifest).await;

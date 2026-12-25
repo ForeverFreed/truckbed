@@ -1,5 +1,5 @@
 //! The plugin host against real plugins: `plugin-api/testing/probe`, and
-//! `plugin-api/testing/legacy` (built against interface 1.0), built for `wasm32-wasip2` by
+//! `plugin-api/examples/webhook` where a second one is needed, built for `wasm32-wasip2` by
 //! `dev/scripts/plugins.sh`. `TRUCKBED_TEST_PLUGINS` points at the folder with
 //! the built `.wasm` files. The tests are ignored by default; `dev/truckbed check` runs them.
 
@@ -52,7 +52,7 @@ async fn fixture(limits: Limits) -> Fixture {
         dir.path().join("plugins"),
         limits,
         Arc::new(move |id| {
-            assert!(id == "probe" || id == "legacy", "{id}");
+            assert!(id == "probe" || id == "webhook", "{id}");
             let held = hold.lock().unwrap().take_if(|h| h.id == id);
             if let Some(held) = held {
                 held.began.send(()).unwrap();
@@ -238,25 +238,25 @@ async fn install_approve_enable_and_remove() {
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn a_switch_during_a_rescan_stays() {
     let f = fixture(Limits::default()).await;
-    // Files load in name order: the probe is done when the rescan is held at `legacy`.
+    // Files load in name order: the probe is done when the rescan is held at `webhook`.
     std::fs::write(f.host.dir().join("a-probe.wasm"), plugin("probe")).unwrap();
-    std::fs::write(f.host.dir().join("legacy.wasm"), plugin("legacy")).unwrap();
+    std::fs::write(f.host.dir().join("webhook.wasm"), plugin("webhook")).unwrap();
     f.host.rescan().await.unwrap();
     let state = async || {
         let on = db::get(&f.db, "probe").await.unwrap().unwrap().enabled;
         (f.host.info("probe").await.unwrap().state, on)
     };
 
-    let info = during_a_rescan(&f, "legacy", f.host.enable("probe", asked())).await;
+    let info = during_a_rescan(&f, "webhook", f.host.enable("probe", asked())).await;
     assert_eq!(info.unwrap().state, PluginState::Enabled);
     assert_eq!(state().await, (PluginState::Enabled, true), "turned on");
 
-    let info = during_a_rescan(&f, "legacy", f.host.disable("probe")).await;
+    let info = during_a_rescan(&f, "webhook", f.host.disable("probe")).await;
     assert_eq!(info.unwrap().state, PluginState::Disabled);
     assert_eq!(state().await, (PluginState::Disabled, false), "turned off");
 
     f.host.enable("probe", asked()).await.unwrap();
-    during_a_rescan(&f, "legacy", async {
+    during_a_rescan(&f, "webhook", async {
         for _ in 0..3 {
             f.host.run_task("probe", "panic").await.unwrap_err();
         }
@@ -298,6 +298,61 @@ async fn files_that_are_not_plugins_are_reported() {
     assert!(!f.host.dir().join("b-probe.wasm").exists());
     assert_eq!(f.host.list().await[0].file, "probe.wasm");
     assert_eq!(f.host.broken().len(), 1);
+}
+
+/// A WebAssembly component that isn't a plugin (here one with nothing in it) is refused like
+/// any other file.
+#[tokio::test]
+async fn a_component_that_is_not_a_plugin_is_refused() {
+    let f = fixture(Limits::default()).await;
+    let err = f.host.install(b"\0asm\x0d\0\x01\0".to_vec()).await;
+    let err = err.unwrap_err().to_string();
+    assert!(err.starts_with("not a plugin: "), "{err}");
+}
+
+/// The test plugin `name` without the interface's export `export`: it's there under another
+/// name (of the same length).
+fn without_export(name: &str, export: &str) -> Vec<u8> {
+    let from = format!("truckbed:plugin/{export}@1.0.0").into_bytes();
+    let last = from.len() - "@1.0.0".len() - 1;
+    let mut bytes = plugin(name);
+    let mut renamed = 0;
+    for at in 0..bytes.len() - from.len() {
+        if bytes[at..].starts_with(&from) {
+            bytes[at + last] = b'x';
+            renamed += 1;
+        }
+    }
+    assert!(renamed > 0, "{name} exports `{export}`");
+    bytes
+}
+
+/// Every export of the interface has to be there, also one the manifest makes no use of.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_component_that_lacks_an_export_is_refused() {
+    let f = fixture(Limits::default()).await;
+    for (name, export) in [
+        ("probe", "plugin"),
+        ("probe", "metadata"),
+        ("probe", "routes"),
+        ("webhook", "routes"),
+    ] {
+        let missing =
+            format!("not a plugin: no exported instance named `truckbed:plugin/{export}@1.0.0`");
+        let bytes = without_export(name, export);
+        let err = f.host.install(bytes.clone()).await.unwrap_err();
+        assert_eq!(err.to_string(), missing, "{name}");
+        std::fs::write(f.host.dir().join("dropped.wasm"), bytes).unwrap();
+        f.host.rescan().await.unwrap();
+        let broken = f.host.broken();
+        assert_eq!(broken.len(), 1, "{broken:?}");
+        assert_eq!(
+            (broken[0].file.as_str(), broken[0].error.as_str()),
+            ("dropped.wasm", missing.as_str())
+        );
+        assert!(f.host.list().await.is_empty());
+    }
 }
 
 /// `/away` on `server` redirects to the same server under a name the probe wasn't approved
@@ -545,16 +600,16 @@ async fn changing_one_plugin_leaves_the_others_running() {
     let call = server.asked().await;
     f.bus.publish(scan_finished());
 
-    let info = f.host.install(plugin("legacy")).await.unwrap();
+    let info = f.host.install(plugin("webhook")).await.unwrap();
     assert_eq!(info.manifest.version, "1.0.0");
     let info = f
         .host
-        .install(updated("legacy", "1.0.0", "1.0.1"))
+        .install(updated("webhook", "1.0.0", "1.0.1"))
         .await
         .unwrap();
     assert_eq!(info.manifest.version, "1.0.1");
     f.host.rescan().await.unwrap();
-    f.host.remove("legacy").await.unwrap();
+    f.host.remove("webhook").await.unwrap();
     assert_eq!(f.host.list().await.len(), 1);
 
     call.answer().await;
@@ -734,9 +789,9 @@ async fn a_dropped_call_leaves_the_plugin_usable() {
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn an_upload_replaces_what_its_file_held() {
     let f = fixture(Limits::default()).await;
-    std::fs::write(f.host.dir().join("probe.wasm"), plugin("legacy")).unwrap();
+    std::fs::write(f.host.dir().join("probe.wasm"), plugin("webhook")).unwrap();
     f.host.rescan().await.unwrap();
-    assert_eq!(f.host.list().await[0].manifest.id, "legacy");
+    assert_eq!(f.host.list().await[0].manifest.id, "webhook");
     f.host.install(plugin("probe")).await.unwrap();
     let list = f.host.list().await;
     assert_eq!(list.len(), 1);
@@ -1180,36 +1235,32 @@ async fn a_busy_plugin_turns_route_calls_away() {
     assert_eq!(answer.status, 200);
 }
 
-/// A plugin built against interface 1.0 (no `routes` export) loads and runs.
+/// A plugin whose manifest lists no routes has none to call. It runs beside one that has some.
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
-async fn plugins_built_for_interface_1_0_keep_working() {
+async fn a_plugin_without_routes_serves_none() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/hook"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
     let f = fixture(Limits::default()).await;
-    let info = f.host.install(plugin("legacy")).await.unwrap();
-    assert_eq!(info.manifest.id, "legacy");
-    assert!(info.manifest.routes.is_empty() && !info.manifest.capabilities.routes);
-    let caps = Capabilities {
-        storage: true,
-        ..Capabilities::default()
-    };
-    f.host.enable("legacy", caps).await.unwrap();
-    f.host.run_task("legacy", "store").await.unwrap();
-    let ran = db::storage_get(&f.db, "legacy", "ran").await.unwrap();
-    assert_eq!(ran.as_deref(), Some(&b"1.0"[..]));
-    // It has no routes to call.
-    assert_eq!(f.host.routes("legacy").unwrap().0, vec![]);
-    let err = f.host.handle_http("legacy", request("GET", "/echo")).await;
-    assert_eq!(err.err(), Some(RouteError::NotFound("legacy".into())));
-    // Both kinds side by side.
+    let hook = Value::String(format!("{}/hook", server.uri()));
+    (f.settings.lock().unwrap()).insert("url".into(), hook);
+    let manifest = f.host.install(plugin("webhook")).await.unwrap().manifest;
+    assert!(manifest.routes.is_empty() && !manifest.capabilities.routes);
+    let info = f.host.enable("webhook", manifest.capabilities).await;
+    assert_eq!(info.unwrap().state, PluginState::Enabled);
+    assert_eq!(f.host.routes("webhook").unwrap().0, vec![]);
+    let err = f.host.handle_http("webhook", request("GET", "/echo")).await;
+    assert_eq!(err.err(), Some(RouteError::NotFound("webhook".into())));
+
     f.host.install(plugin("probe")).await.unwrap();
     f.host.enable("probe", asked()).await.unwrap();
-    f.host.run_task("legacy", "store").await.unwrap();
-    assert_eq!(
-        f.host
-            .handle_http("probe", request("GET", "/echo"))
-            .await
-            .unwrap()
-            .status,
-        200
-    );
+    let answer = f.host.handle_http("probe", request("GET", "/echo")).await;
+    assert_eq!(answer.unwrap().status, 200);
+    f.host.run_task("webhook", "test").await.unwrap();
+    server.verify().await;
 }
