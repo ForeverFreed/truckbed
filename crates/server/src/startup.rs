@@ -230,16 +230,11 @@ pub async fn start(
         truckbed_transcode::TranscodeConfig {
             ffmpeg_path: transcoding.ffmpeg_path.clone(),
             work_dir: transcode_dir(&transcoding, dirs),
-            segment_secs: transcoding.segment_seconds,
-            throttle_ahead: Duration::from_secs(transcoding.throttle_seconds.into()),
-            idle_timeout: Duration::from_secs(transcoding.idle_timeout_seconds.into()),
             max_cpu_transcodes: transcoding.max_cpu_transcodes as usize,
             max_gpu_transcodes: transcoding.max_gpu_transcodes as usize,
             max_transcodes_per_user: transcoding.max_transcodes_per_user as usize,
-            segment_wait: Duration::from_secs(30),
             abr_renditions: transcoding.abr_renditions as usize,
-            rendition_idle: Duration::from_secs(30),
-            keep_behind: Duration::from_secs(180),
+            ..Default::default()
         },
         encoder,
         fallback,

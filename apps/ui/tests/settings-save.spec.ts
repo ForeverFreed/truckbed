@@ -11,7 +11,7 @@ import { settled } from "./wait";
 const bar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
 const save = (page: Page) => bar(page).getByRole("button", { name: "Save changes" }).click();
 const advanced = (page: Page) => page.getByRole("main").getByRole("button", { name: "Advanced", exact: true });
-const segment = (page: Page) => page.getByLabel("Segment length");
+const qualities = (page: Page) => page.getByLabel("Qualities per playback");
 const NEEDS_FIXING = "1 value needs fixing before you can save.";
 
 /** Server → Transcoding with Advanced closed; every save the page sends. */
@@ -36,25 +36,25 @@ async function openTranscoding(page: Page) {
 test("an invalid value inside the closed Advanced section is shown and focused", async ({ page }) => {
   const saves = await openTranscoding(page);
   await advanced(page).click();
-  await segment(page).fill("0");
+  await qualities(page).fill("0");
   await advanced(page).click();
-  await expect(segment(page)).toHaveCount(0);
+  await expect(qualities(page)).toHaveCount(0);
 
   await save(page);
-  await expect(segment(page)).toBeFocused();
-  await expect(segment(page)).toHaveAttribute("aria-invalid", "true");
-  await expect(segment(page)).toBeInViewport();
+  await expect(qualities(page)).toBeFocused();
+  await expect(qualities(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(qualities(page)).toBeInViewport();
   await expect(advanced(page)).toHaveAttribute("aria-expanded", "true");
   await expect(bar(page)).toContainText(NEEDS_FIXING);
 
   // Closed again, Save leads there again.
   await advanced(page).click();
-  await expect(segment(page)).toHaveCount(0);
+  await expect(qualities(page)).toHaveCount(0);
   await save(page);
-  await expect(segment(page)).toBeFocused();
+  await expect(qualities(page)).toBeFocused();
 
   // Fixed: the save bar has nothing more to say.
-  await segment(page).fill("5");
+  await qualities(page).fill("5");
   await expect(bar(page)).not.toContainText("fixing");
   await bar(page).getByRole("button", { name: "Discard" }).click();
   await expect(bar(page)).toHaveCount(0);
@@ -64,7 +64,7 @@ test("an invalid value inside the closed Advanced section is shown and focused",
 test("the first invalid field on the page gets focus, not the first one edited", async ({ page }) => {
   const saves = await openTranscoding(page);
   await advanced(page).click();
-  await segment(page).fill("0");
+  await qualities(page).fill("0");
   const conversions = page.getByLabel("Conversions at once on the processor");
   await conversions.fill("0");
   await save(page);

@@ -3,7 +3,7 @@
 //!
 //! A [`Probe`] reads CPU, memory and GPU use ([`SystemProbe`] on a real machine), and
 //! [`ByteCounters`] count the HTTP bodies the server receives and sends. The sampler task
-//! ([`Metrics::start`]) takes a sample every `metrics.sample_seconds`, keeps the newest ones in
+//! ([`Metrics::start`]) takes a sample every 10 seconds, keeps the newest ones in
 //! memory and writes them to the database about once a minute and when the server stops. It
 //! also averages samples older than a day into 5-minute points and deletes what is older
 //! than the retention, so the database stays small.
@@ -28,7 +28,11 @@ pub use bandwidth::ByteCounters;
 pub use probe::{Probe, Reading, SystemProbe};
 pub use sampler::Sampler;
 
-/// The `[metrics]` settings the sampler runs with.
+/// Time between samples: short enough for the graph of the last hour to follow what the server
+/// does. Samples of one day are kept as they are, so a shorter one makes the database bigger.
+const SAMPLE_EVERY: Duration = Duration::from_secs(10);
+
+/// What the sampler runs with: the `[metrics]` settings and its own times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MetricsConfig {
     /// Take samples. Off: nothing new is recorded, and what is stored still ages out.
@@ -54,7 +58,7 @@ impl Default for MetricsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            sample_every: Duration::from_secs(10),
+            sample_every: SAMPLE_EVERY,
             retention_days: 30,
             flush_every: Duration::from_secs(60),
         }

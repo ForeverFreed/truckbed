@@ -48,8 +48,8 @@ pub struct PlaybackSettings {
     /// End playback paused for longer than
     ///
     /// Minutes a playback may stay paused before the server ends it. The viewer is told why
-    /// and can carry on. A video that is converted keeps its place among the conversions at
-    /// once while it is paused. 0: no limit.
+    /// and can carry on. A video being converted keeps its conversion slot while it is
+    /// paused. 0: no limit.
     pub paused_timeout_minutes: u32,
     /// Message when the server stops
     ///
@@ -143,11 +143,6 @@ pub struct MetricsSettings {
     /// once it's older than the time it is kept for.
     #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#system-metrics"))]
     pub enabled: bool,
-    /// Measure every
-    ///
-    /// Seconds between two measurements.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 5, max = 300))]
-    pub sample_seconds: u32,
     /// Keep metrics for
     ///
     /// Days measurements are kept. After a day they are averaged over 5 minutes.
@@ -160,7 +155,6 @@ impl Default for MetricsSettings {
         let config = truckbed_metrics::MetricsConfig::default();
         Self {
             enabled: config.enabled,
-            sample_seconds: config.sample_seconds(),
             retention_days: config.retention_days,
         }
     }
@@ -173,9 +167,6 @@ impl SettingsSection for MetricsSettings {
     const CATEGORY: &'static str = "metrics";
 
     fn validate(&self) -> Result<(), String> {
-        if !(5..=300).contains(&self.sample_seconds) {
-            return Err("sample_seconds must be between 5 and 300".into());
-        }
         if !(1..=365).contains(&self.retention_days) {
             return Err("retention_days must be between 1 and 365".into());
         }
@@ -188,7 +179,6 @@ impl MetricsSettings {
     pub fn config(&self) -> truckbed_metrics::MetricsConfig {
         truckbed_metrics::MetricsConfig {
             enabled: self.enabled,
-            sample_every: Duration::from_secs(self.sample_seconds.into()),
             retention_days: self.retention_days,
             ..truckbed_metrics::MetricsConfig::default()
         }
@@ -1038,22 +1028,6 @@ pub struct TranscodingSettings {
     /// limit per person.
     #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"))]
     pub max_transcodes_per_user: u32,
-    /// Segment length
-    ///
-    /// Seconds of video per streaming segment.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 2, max = 10))]
-    pub segment_seconds: u32,
-    /// Convert ahead by
-    ///
-    /// Pause converting when this many seconds are ready ahead of the player.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
-    pub throttle_seconds: u32,
-    /// End idle playback after
-    ///
-    /// Seconds without requests before a converted playback is ended because its player has
-    /// gone. A paused player that is still open keeps its playback.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 30))]
-    pub idle_timeout_seconds: u32,
     /// Conversion folder
     ///
     /// Where converted video is written while it plays. A fast SSD or a RAM disk is ideal.
@@ -1149,9 +1123,6 @@ impl Default for TranscodingSettings {
             max_cpu_transcodes: 4,
             max_gpu_transcodes: 4,
             max_transcodes_per_user: 3,
-            segment_seconds: 6,
-            throttle_seconds: 90,
-            idle_timeout_seconds: 300,
             transcode_dir: None,
             abr_renditions: 4,
         }
@@ -1181,9 +1152,6 @@ impl SettingsSection for TranscodingSettings {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if !(2..=10).contains(&self.segment_seconds) {
-            return Err("segment_seconds must be between 2 and 10".into());
-        }
         if self.max_cpu_transcodes == 0 {
             return Err("max_cpu_transcodes must be at least 1".into());
         }
@@ -1192,12 +1160,6 @@ impl SettingsSection for TranscodingSettings {
         }
         if self.max_height.is_some_and(|h| h < 144) {
             return Err("max_height must be at least 144".into());
-        }
-        if self.throttle_seconds < 2 * self.segment_seconds {
-            return Err("throttle_seconds must be at least twice segment_seconds".into());
-        }
-        if self.idle_timeout_seconds < 30 {
-            return Err("idle_timeout_seconds must be at least 30".into());
         }
         if !(1..=5).contains(&self.abr_renditions) {
             return Err("abr_renditions must be between 1 and 5".into());
@@ -1685,9 +1647,8 @@ mod metrics_tests {
         assert!(MetricsSettings::default().validate().is_ok());
         let config = MetricsSettings::default().config();
         assert_eq!(config, truckbed_metrics::MetricsConfig::default());
-        for (sample_seconds, retention_days) in [(4, 30), (301, 30), (10, 0), (10, 366)] {
+        for retention_days in [0, 366] {
             let bad = MetricsSettings {
-                sample_seconds,
                 retention_days,
                 ..Default::default()
             };
@@ -1699,16 +1660,12 @@ mod metrics_tests {
         let save = |values: serde_json::Value| {
             registry().save_section(&file, "metrics", values.as_object().unwrap())
         };
-        let loaded = save(serde_json::json!({
-            "enabled": false, "sample_seconds": 30, "retention_days": 7,
-        }))
-        .unwrap();
+        let loaded = save(serde_json::json!({ "enabled": false, "retention_days": 7 })).unwrap();
         let config = loaded.settings.get::<MetricsSettings>().config();
         assert!(!config.enabled);
-        assert_eq!(config.sample_seconds(), 30);
         assert_eq!(config.retention_days, 7);
-        let e = save(serde_json::json!({ "sample_seconds": 1 })).unwrap_err();
-        assert!(e.to_string().contains("sample_seconds"), "{e}");
+        let e = save(serde_json::json!({ "retention_days": 0 })).unwrap_err();
+        assert!(e.to_string().contains("retention_days"), "{e}");
     }
 }
 

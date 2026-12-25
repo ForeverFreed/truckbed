@@ -3945,7 +3945,7 @@ export interface components {
             retentionDays: number;
             /**
              * Format: int32
-             * @description Seconds between samples (`metrics.sample_seconds`): new figures arrive this often.
+             * @description Seconds between samples: new figures arrive this often.
              */
             sampleSeconds: number;
             /** @description What this server measures. */

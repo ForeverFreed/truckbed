@@ -640,8 +640,14 @@ fn a_variable_that_names_no_setting_is_left_out() {
     unknown_keys_are_refused(&server, dir.path());
 }
 
-/// Settings that earlier versions had, as `section.key` with a value they took.
-const REMOVED: [(&str, &str); 1] = [("transcoding.hardware_encode_off", "[\"h264\"]")];
+/// Settings that earlier versions had, as `section.key` with a value they took, sorted.
+const REMOVED: [(&str, &str); 5] = [
+    ("metrics.sample_seconds", "30"),
+    ("transcoding.hardware_encode_off", "[\"h264\"]"),
+    ("transcoding.idle_timeout_seconds", "60"),
+    ("transcoding.segment_seconds", "4"),
+    ("transcoding.throttle_seconds", "120"),
+];
 
 /// A server whose file, or environment, still sets removed settings starts without them.
 #[test]

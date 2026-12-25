@@ -14375,7 +14375,7 @@
           "sampleSeconds": {
             "type": "integer",
             "format": "int32",
-            "description": "Seconds between samples (`metrics.sample_seconds`): new figures arrive this often.",
+            "description": "Seconds between samples: new figures arrive this often.",
             "minimum": 0
           },
           "sources": {

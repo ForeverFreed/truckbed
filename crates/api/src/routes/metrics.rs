@@ -60,7 +60,7 @@ pub struct MetricsReport {
     pub step_seconds: i64,
     /// The running server takes samples (`metrics.enabled`).
     pub enabled: bool,
-    /// Seconds between samples (`metrics.sample_seconds`): new figures arrive this often.
+    /// Seconds between samples: new figures arrive this often.
     pub sample_seconds: u32,
     /// Days samples are kept (`metrics.retention_days`).
     pub retention_days: u32,

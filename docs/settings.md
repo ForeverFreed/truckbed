@@ -124,7 +124,7 @@ conversion back when that encoder stops, and needs a free one to go on in that q
 `playback.paused_timeout_minutes` (default 0, no limit) ends playbacks paused for longer; the
 viewer is told why and can carry on. Nothing else ends a paused playback while its player is
 open. When the player has gone (a crashed browser, a lost connection), the playback ends by
-itself within a few minutes and its conversion is free again.
+itself after about five minutes and its conversion is free again.
 
 An older `truckbed.toml` with `max_transcodes` still works: it sets both caps (each one the
 file doesn't set), the server log says so at startup, and the next save of the transcoding
@@ -148,19 +148,18 @@ folder (`/cache/transcodes` in the container image).
 Every playback that is converted or repackaged writes its video here, in a folder of its own
 (`session-…`), while it plays. That folder is deleted when the playback ends: when the player
 or an admin stops it, when it was [paused for too long](#conversions-at-once), or when its
-player has gone. The server takes a player for gone after `idle_timeout_seconds` (default 300)
-without a request; a paused one asks for nothing, so it must also have stopped reporting for
-90 seconds. At startup the server deletes the `session-…` folders a previous run left behind;
-nothing else in the folder is touched.
+player has gone. The server takes a player for gone after five minutes without a request; a
+paused one asks for nothing, so it must also have stopped reporting for 90 seconds. At startup
+the server deletes the `session-…` folders a previous run left behind; nothing else in the
+folder is touched.
 
 The folder is checked when you save it: it must be possible to create it and write to it. If
 it can't be used at startup (a disk that is gone, a hand-edited `truckbed.toml`), the server
 starts with the default folder and the dashboard says so.
 
-How much space it needs: a playback keeps the video from 3 minutes behind the player to
-`throttle_seconds` (default 90) ahead of it, where the encoder pauses, and deletes the rest as
-it goes. That is about 4.5 minutes of video however long it plays, at the bitrate of each
-quality being made:
+How much space it needs: a playback keeps the video from 3 minutes behind the player to 90
+seconds ahead of it, where the encoder pauses, and deletes the rest as it goes. That is about
+4.5 minutes of video however long it plays, at the bitrate of each quality being made:
 
 | Quality | Bitrate, at most about | Space per playback |
 |---|---|---|
@@ -412,12 +411,11 @@ says so.
 
 ## System metrics
 
-`metrics.enabled`: default on. `metrics.sample_seconds`: default 10 (5–300).
-`metrics.retention_days`: default 30 (1–365). All three apply after a restart.
+`metrics.enabled`: default on. `metrics.retention_days`: default 30 (1–365). Both apply after
+a restart.
 
-The server measures its processor, memory, graphics card and network use every
-`sample_seconds` for the graphs on Server → Metrics. What it measures is what its environment
-shows it:
+The server measures its processor, memory, graphics card and network use every 10 seconds for
+the graphs on Server → Metrics. What it measures is what its environment shows it:
 
 - **Processor and memory:** in a container, the container's own share (its cgroup), and the
   memory total is the container's limit when one is set (`--memory`, `mem_limit`), otherwise
