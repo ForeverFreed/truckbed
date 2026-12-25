@@ -66,7 +66,7 @@ What works today:
 
 **Dashboard**
 - Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
-- **Themes:** eleven built in (dark, light and three animated ones), plus custom themes made in a configurator with a live preview. The server has a theme, and a role decides whether its users pick their own.
+- **Themes:** four built in (two dark, one light and an animated one), plus custom themes made in a configurator with a live preview. The server has a theme, and a role decides whether its users pick their own.
 - **Branding:** the app, the sign-in page and the browser tab show the server's name, and an uploaded logo (PNG, JPEG or WebP) in place of TruckBed's mark.
 - Notifications to Discord, ntfy, Telegram, email or any webhook when someone starts watching, titles are added, someone signs up or something fails, each destination with its own events.
 - Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins. Admins can message someone watching (or everyone), stop a stream with a message, end playbacks left paused, and leave a message for players when the server restarts. Graphs show the server's processor, memory, graphics card and network use over the last hour up to 30 days.
@@ -198,16 +198,20 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 |---|---|
 | Library and metadata: movies and TV, scanning, local files and TMDB, watch state | ✅ Done |
 | Playback: direct play, remux, transcoding in software and on AMD/Intel (VAAPI) and NVIDIA (NVENC) GPUs | ✅ Done |
-| Adaptive bitrate streaming | ✅ Done |
+| Adaptive bitrate streaming | 🧪 Built, untried |
 | Accounts: sign-up, invites, email, two-step sign-in, passkeys, quick connect | ✅ Done |
 | Dashboard and settings | ✅ Done |
-| One UI for desktop, tablet, phone and TV | ✅ Done |
+| Notifications: Discord, ntfy, Telegram, email, webhooks | 🧪 Built, untried |
+| One UI for desktop, tablet and phone | ✅ Done |
+| 10-foot TV mode | 🧪 Built, untried |
 | WebAssembly plugins | ✅ Done |
 | Intel QSV conversion | Next, waiting on test hardware |
 | Android TV app | Next: a trial on real devices |
 | Desktop and mobile apps | Planned |
 | webOS and Tizen apps | On hold until a TV is available to test on |
 | Later: intro/credit markers, trickplay, offline downloads, watch-together, music, books | Planned |
+
+🧪 **Built, untried:** it works in the tests, but nobody has tried it in its real setting (a slow network, a TV, the real services).
 
 The detailed status, what's next and open questions are in [`docs/roadmap.md`](docs/roadmap.md); every decision and the reasons behind it are in [`docs/decisions.md`](docs/decisions.md).
 

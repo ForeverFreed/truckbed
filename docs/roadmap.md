@@ -16,18 +16,14 @@ When work changes the status of an area, update this file in the same commit.
 
 ## Audit: medium findings *(planned)*
 
-What is left of a plan. An audit in December 2026 left medium findings open, of which this plan still holds 14; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
+What is left of a plan. An audit in December 2026 left medium findings open, of which this plan still holds 6; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
 
 **Wave 2: what is left of it**
 - **The bulk bar after the whole list** (`apps/ui/src/components/BulkBar.tsx`): after selecting a title, a keyboard user tabs through every other card to reach "Mark watched". It waits for a decision on whether a list is one tab stop. UICOMP-021.
 
 **Wave 4: cuts, simplifications and docs** (each cut is its own commit)
-- **Four themes** ([decision](decisions.md#themes)): TruckBed Dark, Light, Midnight and Aurora. SCOPE-007.
-- **The Android shell out of the tree** ([decision](decisions.md#android-shell)): tagged, removed, and its open problems (stuck on a server with no way back to the picker, Connect anyway after a redirect, the dev server without sample media, the build that fails without a message) written under [Desktop and mobile apps](#desktop-and-mobile-apps) for when it returns. SCOPE-013, TSLOGIC-024, TSLOGIC-025, E2EBUILD-014.
-- **Settings** ([an owner's choice](decisions.md#a-setting-is-an-owners-choice)): `hardware_encode_off` removed, four engine values made constants, and only the paused timeout ends a paused playback. SCOPE-017, SCOPE-018, SCOPE-019.
-- **Leftovers from before a release** ([policy](decisions.md#api-and-bridge-compatibility-policy)): the old account and role fields, the retired settings key and the old sort name removed; the policy says when it starts. SCOPE-002.
+- **Settings** ([an owner's choice](decisions.md#a-setting-is-an-owners-choice)): `hardware_encode_off` removed, four engine values made constants, and the retired settings key removed. SCOPE-002, SCOPE-017, SCOPE-019.
 - **`crates/db/src/items.rs` split** into files, images and filter modules, with no change in behavior. SCOPE-030.
-- **`DESIGN.md` cut** to principles, tokens, component contracts and rules that span screens, about a third of its length; what it describes that isn't built moves here. SCOPE-034, DOCS-004.
 - **Docs:** "built, untried" as a status in the README. SCOPE-011.
 
 **After each wave:** the full check on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
@@ -45,7 +41,7 @@ What is left of a plan. An audit in December 2026 left medium findings open, of 
 | [Web UI, TV mode and touch](#web-ui-tv-mode-and-touch) | Done |
 | [Plugins](#plugins) | v1 done |
 | [Player and platform interfaces](#player-and-platform-interfaces) | Done |
-| [Desktop and mobile apps](#desktop-and-mobile-apps) | Android shell started; desktop and iOS next |
+| [Desktop and mobile apps](#desktop-and-mobile-apps) | Planned, after the first release |
 | [TV apps](#tv-apps) | Android TV spike next; webOS and Tizen on hold |
 | [API compatibility](#api-compatibility) | Policy decided; tooling planned |
 | [Later](#later) | Planned |
@@ -98,7 +94,7 @@ What is left of a plan. An audit in December 2026 left medium findings open, of 
 
 **Open:**
 - The Auto fallback hasn't been tried on a real slow network.
-- Players that map media time themselves (Safari's own HLS player, mpv, AVPlay) are untested with the 10 s media time offset: when each is first built, check that playback position still starts at 0. Media3 does, in the Android shell on an emulator.
+- Players that map media time themselves (Safari's own HLS player, mpv, AVPlay) are untested with the 10 s media time offset: when each is first built, check that playback position still starts at 0. Media3 does: checked on an emulator with the shell at the tag `archive/android-shell`.
 - Seen once each, not reproduced: a "Couldn't start playback" before the quality menu appeared, and an end-to-end run where one sample movie was missing from the library. Treat a repeat as a real bug; `dev/scripts/ui-e2e.sh` keeps the server log of a failed run in `dev/state/e2e-server-failed.log`.
 
 ### Dashboard and settings
@@ -117,6 +113,22 @@ What is left of a plan. An audit in December 2026 left medium findings open, of 
 - Real-TV profiling of the 10-foot UI.
 - On a real remote, check that a held OK key's repeats don't activate the card menu's first item.
 
+**Also wanted in the UI:**
+- A Trailer action on the details page; the scanner skips trailer files *(planned)*.
+- "Open file location" on the details page, for who manages libraries *(planned)*.
+- Specials named "Special · Title" *(planned)*.
+- Absolute and anime episode numbering, chosen per series *(planned)*.
+- A credits marker that counts a title as watched *(planned)*.
+- Skip intro and Skip credits in the player, from [markers](#later) *(planned)*.
+- Chapter cards *(planned)*.
+- An Atmos badge on cards *(planned)*.
+- A Density setting; the server stores the preference and nothing reads it *(planned)*.
+- An ambient tint from the backdrop on the details page *(planned)*.
+- A "You're all caught up" state *(planned)*.
+- A user setting for ignoring leading articles when sorting; the server drops the English ones for everyone *(planned)*.
+- Parental controls *(planned)*.
+- Gamepad input *(planned)*.
+
 ### Plugins
 
 **Done:** the WebAssembly plugin host with event hooks, metadata providers, scheduled tasks and settings; capability approval; install by upload or plugins folder; the Rust SDK; example plugins (webhook, Wikidata, TheTVDB); the Server → Plugins pages. Reference: [`docs/plugins.md`](plugins.md).
@@ -129,7 +141,6 @@ What is left of a plan. An audit in December 2026 left medium findings open, of 
 - No end-to-end test loads a real plugin's script or draws a real plugin's search section; both run against faked answers, and the server's side has API tests.
 - On a TV the arrows can't leave a plugin page; Back does.
 - Other open clients see a plugin's new extensions at their next load or return to the app.
-- The Android shell is untested with plugin pages and scripts.
 
 **Later:** auth providers (LDAP, OIDC), and installing from repositories with signing.
 
@@ -141,23 +152,24 @@ What is left of a plan. An audit in December 2026 left medium findings open, of 
 
 **Done:** spikes that settled the stack: [Capacitor for mobile](decisions.md#mobile-shell-capacitor), [Tauri with the web player for desktop](decisions.md#desktop-shell-tauri-with-the-web-player), both loading the UI from the server.
 
-**Android shell** ([`apps/capacitor`](../apps/capacitor/README.md), [decision](decisions.md#android-shell)), built and run on an emulator, with a first look on one phone:
-- **Done:** the server picker (finds the server, warns before plain http:// to a public address, says when the server can't be reached), Switch server, Media3 behind `Player` for original files and adaptive streams (quality switching in place, WebVTT subtitles, stream tokens), the media notification with title and artwork, playback in the background, picture in picture, full screen (the bars hide, the picture fills the screen under the camera cutout, the controls keep clear of it; on a phone it follows how the phone is held, and the button turns the screen), system Back, the video decoder's name in Playback info, the phone tab bar as a native view (it stays put while the page is pulled, with Android's ripple and a haptic tick), and `dev/android` to build and run it.
-- **Not yet:**
-  - A real device: one phone has had a first look (navigation, the player's controls, full screen), nothing more. Hardware decode, HDR, audio focus and Bluetooth, picture-in-picture gestures, rotation and battery use are all unchecked.
-  - Release builds: signing and the application ID. The app icon (the logo's fox) hasn't been looked at on a device, nor as a themed icon. The minified release build compiles but hasn't been run.
-  - CI doesn't build the APK, and Dependabot doesn't cover the Gradle dependencies.
-  - The http:// warning was tested through the picker's unit tests only, not on screen.
-  - Surround sound (the app reports stereo, so the server mixes down), subtitle timing for subtitles the player draws, and subtitle styling that follows My settings.
-  - Edge-to-edge drawing outside full screen, translations of the picker, a tablet check.
-  - Full screen: zooming a picture narrower than the screen to fill it. Turning the screen with the button and then by hand is checked on the emulator only, whose sensors report less often than a phone's.
-  - A changed HDMI or audio output isn't reported to the UI (`capabilities` event).
-  - The native tab bar: its labels are in the system's typeface, not the UI's, and it appears a moment after the first page of a launch (the page asks for it), which moves the page's bottom edge once.
+**Android shell** ([decision](decisions.md#android-shell)): out of the tree at the tag `archive/android-shell`, to return after the first release. It has a server picker and Media3 playback, runs on an emulator and has had a first look on one phone.
 
-**Next:** the Android items above, the desktop shell, store work (signing, listings, review requirements, update channels).
+To settle when it returns:
+- **Stuck on a server:** when the stored address answers with something else, the app can be left with no way back to the server picker.
+- **Connect anyway** never connects when the server was found through a redirect.
+- **Its dev server** starts without sample media and leaves a half-made setup behind.
+- **Its build fails without a message** when the host's pnpm made `node_modules`: the container's `pnpm install` wants to remove the folder and has no terminal to ask on.
+- **A real device:** hardware decode, HDR, audio focus and Bluetooth, picture-in-picture gestures, rotation and battery use are unchecked.
+- **Release builds:** signing, the application ID, the app icon on a device (themed too) and a run of the minified build.
+- **CI** doesn't build the APK, and Dependabot doesn't cover the Gradle dependencies.
+- **The http:// warning** is tested through the picker's unit tests only, not on screen.
+- **Playback:** surround sound (the app reports stereo), timing and styling for subtitles the player draws, and a report when the HDMI or audio output changes (`capabilities` event).
+- **Screens:** edge-to-edge outside full screen, zooming a narrower picture to fill the screen, turning by button and then by hand on a real phone, and a tablet check.
+- **The app's own views:** translations of the picker, the tab bar's system typeface and late first appearance, and surfaces that stay dark in every theme.
+
+**Next,** after the first release: the Android app, the desktop shell, store work (signing, listings, review requirements, update channels).
 
 **Open:**
-- Mobile was tested on an Android emulator only: hardware decode, HDR, real audio and picture-in-picture need a real phone.
 - iOS is untested (no Mac).
 - Desktop was tested on Linux only; Windows (WebView2) is untested.
 - libmpv as an optional desktop engine for a "play the original" mode.
@@ -203,15 +215,14 @@ What is still open in features that are built: paths nobody has tried, known lim
 
 [Decision](decisions.md#every-playback-is-a-session).
 
-- Not tried in the Android shell: its native engine's `play`, `pause` and `ready` events drive the reports.
 - With the real hls.js engine, the reports are covered only through the fake engine's tests.
-- A direct play paused at 0:00 sends no reports, so its session ends after 90 seconds and a new one starts at the next play.
+- A playback paused at 0:00 sends no reports, so a direct play's session ends after 90 seconds and a converted one's after about five minutes. A new one starts at the next play.
 
 ### Themes
 
 [Decision](decisions.md#themes), `DESIGN.md` §4.2.
 
-- No theme has been looked at on a real TV or in the Android shell. The shell's own surfaces (splash, server picker, native tab bar) keep their dark colors.
+- No theme has been looked at on a real TV.
 - Pixel baselines cover TruckBed Dark only. The other themes rely on the contrast lint and the accessibility sweep in a light and an animated theme.
 - The contrast lint checks token pairs, not every place a color is used: a component that puts text on an unusual surface can still fall short in one theme.
 - A user's own choice reaches their other devices at the next load, not live.
@@ -242,7 +253,7 @@ Decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.m
 - The bitrate is what the server meant to send (the file's bitrate, or the encoder's targets for the best rendition), not what the player pulled: a player that switched to a lower rendition counts at the top one.
 - A history cleared while a playback runs doesn't get that playback back: its entry stays removed.
 - No end-to-end test plays long enough for the default threshold: the e2e server sets it to 0 (`dev/scripts/ui-e2e.sh`). The API tests cover the threshold with a test clock.
-- Not tried in the Android shell or on a TV.
+- Not tried on a TV.
 
 ### Default audio and subtitle languages
 
@@ -252,18 +263,16 @@ Decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.m
 - The subtitle mode "only when the audio isn't in the subtitle language" is decided once, at the start: changing the audio in the player doesn't turn subtitles on or off.
 - The player test covers one sample (German audio, Spanish sidecar subtitles); the samples have no forced or hearing-impaired tracks, so those rules are covered by the unit tests only.
 - An account's own change reaches its other open devices at their next load, not live.
-- Not tried in the Android shell's native player.
 - A change to a role's default languages reaches its accounts' open clients at their next load or reconnect, not live: the client doesn't refetch the account on `role_updated`.
 
 ### Session control and messages
 
 [Decision](decisions.md#messages-to-players), `DESIGN.md` §8, §10.
 
-- On HLS, `transcoding.idle_timeout_seconds` (5 minutes by default) still ends a paused playback when it's shorter than the paused timeout. That end is silent: the player carries on at the next play, without the "paused for a long time" notice.
 - Messages live in memory with the playback: a restart drops the ones not delivered yet.
 - The player opens a live feed of its own (the app shell's isn't mounted under it). A message sent while that feed reconnects comes with the next timed report, up to 10 seconds later.
 - No end-to-end test messages everyone watching or saves the two settings: the specs share one server. The API tests cover them; the e2e spec fakes the paused-timeout answer and the server's last event.
-- Not tried in the Android shell or on a TV with a remote.
+- Not tried on a TV with a remote.
 
 ### Playlists
 
@@ -317,7 +326,6 @@ Decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.m
 
 - The page's built-in title shows "TruckBed" until the app has loaded.
 - No end-to-end test uploads a real logo; the upload is covered by the API tests and the UI by faked answers.
-- The Android shell is untested with a logo.
 - TruckBed's own mark (`DESIGN.md` §5.1) has been looked at in TruckBed Dark only: not in a light or an animated theme, where the truck's white fills and black outlines sit on other backgrounds.
 - First-run setup hasn't been looked at with the whole mark, and no pixel baseline covers it or the signed-out pages; the branding spec checks the mark's size and shape on one signed-out page.
 - The README's logo is one file for light and dark pages: its name is white letters with a black outline, where the drawing has plain black letters. The letters are outlines made from Adwaita Sans, compared with the drawing by eye.
@@ -326,7 +334,7 @@ Decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.m
 
 Decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their title](decisions.md#slot-results-name-the-title-they-are). [Reference](plugins.md#example-plugins).
 
-- Tried in a desktop browser with the dark theme only: the Requests page hasn't been looked at in a light theme, on a phone, in 10-foot mode or in the Android shell.
+- Tried in a desktop browser with the dark theme only: the Requests page hasn't been looked at in a light theme, on a phone or in 10-foot mode.
 - The plugin's texts are English; it gets the viewer's language and uses it only for Seerr's titles.
 - A request can't be cancelled from the Requests page, and the page has no posters (a plugin approved for any host gets no picture hosts in a page).
 - 4K requests and picking seasons aren't offered.
@@ -337,7 +345,7 @@ Decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their titl
 
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
-- **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.
+- **Android application ID.** It must be chosen before the app's first published build and can't change after it ([decision](decisions.md#android-shell)): a domain the project owns, or the GitHub-based form.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
 
 ## Maintainer tasks
@@ -363,6 +371,10 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **RUST-075** (`crates/transcode`). Reported while fixing, not re-checked: when a file's last frame can't be read within 5 s the playlist may list a last segment that is never made; a repackaged MPEG-TS file can have sound up to 0.5 s before the picture after a seek; HEVC with parameter sets inside the stream is tagged `hvc1` without removing them; in a file with very close keyframes, segments made by different jobs can differ by one frame at the join. Try each on a real file before changing anything.
 - **RUST-076** (`crates/plugin-host/src/lib.rs`). Reported while fixing, not re-checked: the plugin host puts whole URLs into its error messages, and a URL can carry a key. A plugin setting that pairs an address with a key keeps the key when the address changes, as notification destinations did. If an admin's connection drops while a plugin is switched on or off, the handler can stop between the database write and the change in memory.
 - **RUST-077** (`crates/settings/src/lib.rs`, `crates/server/src/startup.rs`). Reported while fixing, not re-checked: a plugin's text setting that looks like a number still arrives from the environment as a number; two servers that share only a custom `transcoding.transcode_dir` aren't noticed; the keyframe pass of the library index runs outside the shared ffprobe limit; the sign-in throttle keeps a typed name of any length for a minute.
+- **RUST-082** (`crates/api/src/playbacks.rs`). A finished title left open reports itself paused, so a converted one keeps its conversion slot until the paused timeout, or for as long as the page stays open when that is 0.
+- **RUST-083** (`crates/api/src/dto.rs`, `crates/api/src/routes/invites.rs`). `POST /users`, `PATCH /users/{id}` and `POST /invites` ignore fields they don't know, so a script that sends `allLibraries: false` with a new account gets one that sees all of its role's libraries. Decide before the first tag whether requests refuse unknown fields.
+- **RUST-084** (`crates/api/src/routes/users.rs`, `KEPT_WHEN_LEFT_OUT`). `PUT /me/preferences` keeps three language fields when a request leaves them out, for clients from before they existed.
+- **RUST-085** (`crates/db/src/items.rs`). `DESIGN.md` §15 asks for locale-aware sorting; the server sorts by a key with accents removed and only English articles dropped.
 
 ### Web UI logic (API hooks, player, platform, tooling)
 
@@ -382,6 +394,9 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-068** (`apps/ui/tests/verify-email.spec.ts`). Reported while fixing, not re-checked: the confirmation page's Try again test fails about one run in eighty (the heading "Email address confirmed" doesn't show), with and without the changes to the look. Read a failing run's trace before changing the test.
 - **UI-066** (`apps/ui/src/components/AddToPlaylist.tsx`, `apps/ui/src/App.tsx`, `apps/ui/src/components/SignInMethods.tsx`). Reported while fixing, not re-checked: when the answer to "create playlist" itself is lost, Create and add tried again still makes a second playlist; it needs one request that creates and fills, or a key the server recognizes a repeat by. The screen stays blank while the player's own code loads. Two calls in the sign-in methods and the test email put their messages in per-call `mutate` callbacks, which are dropped when the page is left.
 - **UI-033** (`apps/ui/src/routes/Player.tsx`). `PlayerView` (about 800 lines) still holds session start, the progress reports, the ended-session handling, keys and subtitle timing; the menus, overlays, engine and reconnect handling are their own modules. A reports hook needs an Effect Event across the hook boundary, which `react-hooks/rules-of-hooks` refuses: find a shape that passes the lint without mirrored refs, then extract the session and report logic.
+- **UI-069** (`apps/ui/index.html`, `apps/ui/vite.config.ts`). `DESIGN.md` §16 says fonts are preloaded; neither file preloads one.
+- **UI-070** (`apps/ui/src/api/client.ts`). `DESIGN.md` §17 asks that an action interrupted by an expired session is kept and resumed after signing in again; nothing resumes it.
+- **UI-071** (`apps/ui/src/components/Dialog.tsx`). `DESIGN.md` §6.7 asks for a typed confirmation before irreversible server-wide actions; no dialog uses one.
 
 **Polish**
 - **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter, so mis-indented blocks and uneven wrapping come back. Choose one (and its line width: the code wraps at about 170 columns today), reformat once, and run its check in the UI lint.
@@ -391,9 +406,10 @@ Problems found by a review of the whole repository in December 2026 and still pr
 **Smaller**
 - **TB-027** (`apps/ui/scripts/check-budget.mjs`). The header of `check-budget.mjs` still calls the account JS class "PROPOSED, pending a decision" although the script reports it like the others; settle the open question in `docs/roadmap.md` and drop the wording.
 - **TB-045** (`crates/api/src/routes/items.rs`, `apps/ui/tests/power.spec.ts`). Marking many titles at once (`POST /items/bulk/played`) writes them one transaction at a time; 260 titles took 5 s on a loaded machine, and the multi-select test then fails waiting for its toast in a narrowed run (5 s; the full run allows 15 s). Write them in one transaction.
-- **TB-046** (`apps/ui/playwright.config.ts`). The pixel comparison's threshold of 0.01 was measured on one machine: a hosted runner that draws slightly differently would show it on its first run. `maxDiffPixelRatio: 0.002` still lets a wrong color pass on a small area, and a wrong accent on Home isn't caught. The wait for the sample libraries (60 s) failed once on a loaded machine.
+- **TB-046** (`apps/ui/playwright.config.ts`). The pixel comparison's threshold of 0.01 was measured on one machine: a hosted runner that draws slightly differently would show it on its first run. `maxDiffPixelRatio: 0.002` still lets a wrong color pass on a small area, and a wrong accent on Home isn't caught.
+- **TB-047** (`apps/ui/tests/roles.ts`). The history, languages, notifications, playlists and users specs name what they create by the millisecond, so two workers can pick the same name. Use `unique` from `roles.ts`, which adds the worker's index.
+- **TB-048** (`dev/scripts/ui-e2e.sh`). The browser tests' setup gives the sample libraries 60 seconds to be scanned and indexed, which runs out on a heavily loaded machine.
 - **TB-044** (`dev/truckbed`). Reported while fixing, not re-checked: `dev/truckbed server` started right after `dev/truckbed check host` serves a UI build without the server's license notices, so About's link to them is broken until `dev/truckbed ui` has run. Add the notices as the browser tests do. The CI changes of December 2026 (the docs-only job, the queue of pushes, what publishing waits for) are proven only by the first push that carries them.
-- **TB-043** (`apps/capacitor/build.sh`). `dev/android build` fails without a message when the host's pnpm made `node_modules`: the container's `pnpm install` wants to remove the folder, has no terminal to ask on, and its output is thrown away. Show pnpm's errors, and settle how the host and the container share `node_modules` (the same pnpm on both sides, or the container's own folder). Until then, run Gradle directly: `dev/android sh 'cd apps/capacitor/android && ./gradlew --no-daemon assembleDebug'`.
 - **TB-036** (`.github/workflows/ci.yml`). The `image` job pushes the multi-arch image on a `v*` tag, but asks for no SBOM, provenance or signature, and nothing creates a GitHub release. Turn on provenance and SBOM and add the release step, once the tag scheme and signing are decided. Its `docker/metadata-action` tags and labels haven't run yet: check them on the first tag push.
 
 **Tooling to consider**

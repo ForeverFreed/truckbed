@@ -352,9 +352,9 @@ const withMark = <T extends ItemSummary>(item: T, mark: { played: boolean; unpla
 const marksTitle = (variables: unknown, id: number) => typeof variables === "object" && variables !== null && "id" in variables && variables.id === id;
 
 /**
- * Mark watched/unwatched. Optimistic (DESIGN.md §1.2): the title shows the change at once
- * everywhere, and goes back if the server says no. A series or season marked unwatched waits for
- * the refetch: how many episodes that leaves unwatched is the server's to say. Marks are saved one
+ * Mark watched/unwatched. Optimistic (DESIGN.md §1, principle 2): the title shows the change at
+ * once everywhere, and goes back if the server says no. A series or season marked unwatched waits
+ * for the refetch: how many episodes that leaves unwatched is the server's to say. Marks are saved one
  * at a time while all of them show: one that fails takes back only its own title, and only when no
  * later mark of it waits (Undo), and everything about titles is refetched after the last. The
  * caller offers Undo (§6.7).
@@ -407,7 +407,7 @@ const BULK_CHUNK = 1000;
 
 /**
  * Runs a bulk action over any number of items, 1000 per request, carrying on past failures
- * (DESIGN.md §17: "Marked 497 of 500. 3 failed."). `onProgress` gets the count done so far.
+ * (DESIGN.md §17: "Done for 497 of 500. 3 failed"). `onProgress` gets the count done so far.
  */
 async function inChunks(ids: number[], run: (chunk: number[]) => Promise<BulkResult>, onProgress?: (done: number) => void): Promise<BulkResult> {
   const total: BulkResult = { succeeded: [], failed: [] };
