@@ -575,6 +575,53 @@ async fn the_last_segment_listed_is_the_last_one_made() {
     }
 }
 
+/// The same file when reading where its video ends takes too long, as on a disk that has to
+/// spin up: the playlist still lists only what is made.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn the_last_segment_exists_when_the_videos_end_is_unknown() {
+    let path = sample("conversion/long-sound.mkv");
+    let (file, streams, keyframes) = probe(&path).await;
+    // An ffprobe that doesn't answer; the clock goes on to when the reader gives up.
+    let stuck = Prober::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/idle-ffmpeg.sh"
+    ));
+    tokio::time::pause();
+    let last = tail::last_frame_ms(&stuck, &path, file.duration_ms.unwrap()).await;
+    tokio::time::resume();
+    assert_eq!(last, None);
+
+    let req = Request {
+        force_transcode: true,
+        ..Default::default()
+    };
+    let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+    let mut sp = spec(&file, &streams, keyframes, d);
+    sp.last_frame_ms = last;
+    let work = tempfile::tempdir().unwrap();
+    let m = deleting_manager_with(work.path(), Duration::from_secs(60), 6).await;
+    let s = m.create(sp).await.unwrap();
+    for r in [s.top().clone(), s.renditions()[1].clone()] {
+        let last = r.plan.len() - 1;
+        // Asked for first, as after a seek to the end, and after a run from the start.
+        for i in [last, 0, last] {
+            let segment = r
+                .segment(i)
+                .await
+                .unwrap_or_else(|e| panic!("{}, segment {i} of {:?}: {e}", r.id, r.plan));
+            let init = r.init_segment().await.unwrap();
+            assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+            if i == last {
+                let end = last_audio_pts(&init, &segment) - MEDIA_TIME_OFFSET_MS as f64 / 1000.0;
+                assert!((13.8..14.1).contains(&end), "{}: sound to {end} s", r.id);
+            }
+        }
+    }
+    m.stop_all().await;
+}
+
 /// ABR on top of a remux: lower renditions are re-encoded with keyframes on the source's,
 /// so every rendition's segment N covers the same time and players can switch anywhere.
 #[tokio::test]

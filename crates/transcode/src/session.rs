@@ -171,7 +171,7 @@ pub struct SessionSpec {
     pub start_ms: i64,
     pub duration_ms: i64,
     /// When the video's last frame is shown, if known ([`crate::tail`]): the sound can go on
-    /// for longer, and a converted video has no segments after it.
+    /// for longer, and a converted video has no segments after it ([`SegmentPlan::fixed`]).
     pub last_frame_ms: Option<i64>,
     /// Source keyframes (ms), required when video is copied.
     pub keyframes_ms: Option<Vec<i64>>,

@@ -25,17 +25,20 @@ const GROUPED_MS: i64 = 2_000;
 impl SegmentPlan {
     /// Equal segments (the last may be shorter or longer): used when video is re-encoded with
     /// keyframes forced at every boundary. A segment starts with a video frame, so none starts
-    /// after `last_frame_ms`, the time of the video's last frame where it's known: sound or
-    /// subtitles that go on after the video are part of the last segment.
+    /// after `last_frame_ms`, the time of the video's last frame: sound or subtitles that go
+    /// on after the video are part of the last segment. Where that time isn't known, the last
+    /// segment is a whole one plus what is left, so the video may end up to a segment's length
+    /// before the file does.
     pub fn fixed(duration_ms: i64, segment_ms: i64, last_frame_ms: Option<i64>) -> Self {
         /// Frames are timed anew at a constant rate, which can move the last one a little.
         const MARGIN_MS: i64 = 100;
         let duration_ms = duration_ms.max(1);
         let segment_ms = segment_ms.max(1);
-        let mut count = (duration_ms + segment_ms - 1) / segment_ms;
-        if let Some(last) = last_frame_ms {
-            count = count.min((last - MARGIN_MS).max(0) / segment_ms + 1);
-        }
+        let count = match last_frame_ms {
+            Some(last) => ((duration_ms + segment_ms - 1) / segment_ms)
+                .min((last - MARGIN_MS).max(0) / segment_ms + 1),
+            None => (duration_ms / segment_ms).max(1),
+        };
         Self {
             starts: (0..count).map(|i| i * segment_ms).collect(),
             duration_ms,
@@ -175,7 +178,7 @@ mod tests {
 
     #[test]
     fn fixed_plan() {
-        let p = SegmentPlan::fixed(75_055, 6_000, None);
+        let p = SegmentPlan::fixed(75_055, 6_000, Some(75_000));
         assert_eq!(p.len(), 13);
         assert_eq!(p.start_ms(12), 72_000);
         assert_eq!(p.segment_duration_ms(12), 3_055);
@@ -228,6 +231,17 @@ mod tests {
     }
 
     #[test]
+    fn without_the_videos_end_the_last_segment_takes_the_rest() {
+        let starts = |duration| SegmentPlan::fixed(duration, 6_000, None).starts;
+        // Sound to 14 s, which the video may not reach.
+        assert_eq!(starts(14_021), [0, 6_000]);
+        assert_eq!(starts(17_999), [0, 6_000]);
+        assert_eq!(starts(18_000), [0, 6_000, 12_000]);
+        assert_eq!(starts(5_000), [0]);
+        assert_eq!(starts(0), [0]);
+    }
+
+    #[test]
     fn keyframe_plan() {
         let kf = [21, 10_448, 20_875, 31_302, 80_000];
         let p = SegmentPlan::from_keyframes(&kf, 75_055).unwrap();
@@ -241,7 +255,7 @@ mod tests {
 
     #[test]
     fn playlists() {
-        let p = SegmentPlan::fixed(13_000, 6_000, None);
+        let p = SegmentPlan::fixed(13_000, 6_000, Some(12_960));
         let m = media_playlist(&p);
         assert!(m.contains("#EXT-X-TARGETDURATION:6\n"));
         assert!(m.contains("#EXTINF:6.000,\n0.m4s\n"));
