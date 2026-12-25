@@ -15,7 +15,7 @@ use truckbed_events::EventBus;
 use truckbed_library::{LibraryManager, LibraryWatcher, ScanOptions};
 use truckbed_metadata::tmdb::TmdbClient;
 use truckbed_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
-use truckbed_settings::Settings;
+use truckbed_settings::{Settings, UnknownKey};
 
 use crate::config::{
     AuthSettings, Dirs, LibrarySettings, MetadataSettings, MetricsSettings, PluginsSettings,
@@ -382,6 +382,18 @@ pub(crate) fn setting_fallback(setting: &str, reason: String) -> Problem {
     Problem::new("setting_fallback", Severity::Warning)
         .param("setting", setting)
         .detail(reason)
+}
+
+/// Reports a key that names no setting, which the server started without: a warning in the
+/// log and a problem for the dashboard.
+pub fn setting_unknown(unknown: &UnknownKey) -> Problem {
+    let UnknownKey { key, place } = unknown;
+    tracing::warn!(
+        "{key} (from {place}) names no setting, so it's ignored: correct it, or remove it there"
+    );
+    Problem::new("setting_unknown", Severity::Warning)
+        .param("setting", key)
+        .param("place", place)
 }
 
 /// Unsets `transcoding.transcode_dir` when that folder can't be created or written, so

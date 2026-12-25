@@ -15529,7 +15529,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`library_folders_overlap`, `scan_failures`, `library_titles_missing`,\n`errors_logged`, `restart_required`, `email_links_unavailable`, `plugins_unavailable`,\n`plugin_needs_approval`, `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,\n`notification_failing`, `setting_fallback` (the server started with a setting's\ndefault). New codes may be added; show a generic text for unknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`library_folders_overlap`, `scan_failures`, `library_titles_missing`,\n`errors_logged`, `restart_required`, `email_links_unavailable`, `plugins_unavailable`,\n`plugin_needs_approval`, `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,\n`notification_failing`, `setting_fallback` (the server started with a setting's\ndefault), `setting_unknown` (it started without a key that names no setting; `place` is\nthe file or the environment variable it is in). New codes may be added; show a generic\ntext for unknown ones."
           },
           "detail": {
             "type": [

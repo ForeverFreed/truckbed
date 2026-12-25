@@ -4,8 +4,10 @@
 //! struct, and registered here. From that single declaration we get:
 //!
 //! * **layered loading**: built-in defaults < `truckbed.toml` < `TRUCKBED__SECTION__KEY` env vars;
-//! * **validation**: unknown keys and bad values are errors that name the offending key, and a
-//!   section can check more when a value is saved ([`SettingsSection::check_save`]);
+//! * **validation**: a bad value is an error that names its key, and so is a key no section has
+//!   when it comes with a save or an import. In the config file or the environment such a key
+//!   is left out and listed ([`UnknownKey`]). A section can check more when a value is saved
+//!   ([`SettingsSection::check_save`]);
 //! * **a JSON Schema** of all sections, which the dashboard renders forms from (so a new
 //!   setting appears in the UI without frontend work) and which is committed as
 //!   `settings.schema.json` so changes show up in review.
@@ -70,7 +72,7 @@ pub const MASK: &str = "********";
 /// A group of related settings, stored under `[KEY]` in `truckbed.toml`.
 ///
 /// Sections should use `#[serde(default, deny_unknown_fields)]`, so a partial section in the
-/// file is filled from defaults and typos are reported instead of silently ignored.
+/// file is filled from defaults and a save or an import with a mistyped key is refused.
 pub trait SettingsSection:
     Serialize + DeserializeOwned + JsonSchema + Default + Send + Sync + 'static
 {
@@ -185,6 +187,13 @@ struct Entry {
     upgrade: Upgrade,
 }
 
+impl Entry {
+    /// Whether the section has this key.
+    fn has(&self, field: &str) -> bool {
+        self.schema["properties"].get(field).is_some() || self.retired.contains(&field)
+    }
+}
+
 /// The name of the provider the built-in defaults come from, so a value from the config file
 /// or the environment can be told from a default (see [`SettingsSection::upgrade`]).
 const DEFAULTS: &str = "TruckBed's defaults";
@@ -249,6 +258,56 @@ impl figment::Provider for Environment<'_> {
     }
 }
 
+/// What another figment provider gives, without the keys that name no setting of their
+/// section. A section nothing registered stays.
+struct Known {
+    metadata: figment::Metadata,
+    data: Result<figment::value::Map<figment::Profile, figment::value::Dict>, figment::Error>,
+    /// The keys left out, as `section.key`.
+    left_out: Vec<String>,
+}
+
+impl Known {
+    /// Looks only at `sections`; any other one is given as it is.
+    fn new<'a>(
+        provider: &impl figment::Provider,
+        sections: impl Iterator<Item = (&'a &'static str, &'a Entry)>,
+    ) -> Self {
+        let mut data = provider.data();
+        let mut left_out = Vec::new();
+        for (section, entry) in sections {
+            for values in data.iter_mut().flat_map(|profiles| profiles.values_mut()) {
+                if let Some(figment::value::Value::Dict(_, fields)) = values.get_mut(*section) {
+                    fields.retain(|field, _| {
+                        let known = entry.has(field);
+                        if !known {
+                            left_out.push(format!("{section}.{field}"));
+                        }
+                        known
+                    });
+                }
+            }
+        }
+        Self {
+            metadata: provider.metadata(),
+            data,
+            left_out,
+        }
+    }
+}
+
+impl figment::Provider for Known {
+    fn metadata(&self) -> figment::Metadata {
+        self.metadata.clone()
+    }
+
+    fn data(
+        &self,
+    ) -> Result<figment::value::Map<figment::Profile, figment::value::Dict>, figment::Error> {
+        self.data.clone()
+    }
+}
+
 /// All known settings sections. Build it once at startup, then [`load`](Self::load).
 #[derive(Default)]
 pub struct SettingsRegistry {
@@ -263,6 +322,18 @@ pub struct SettingsRegistry {
 pub struct Loaded {
     pub settings: Settings,
     pub warnings: Vec<String>,
+    /// Keys left out because they name no setting. Only [`SettingsRegistry::load`] lists them.
+    pub unknown: Vec<UnknownKey>,
+}
+
+/// A key of a registered section that names no setting: one an earlier version had, or a
+/// mistyped one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownKey {
+    /// `section.key`.
+    pub key: String,
+    /// What sets it: the config file's path, or the environment variable's name.
+    pub place: String,
 }
 
 /// Validated settings values, one JSON value per registered section.
@@ -335,15 +406,6 @@ impl SettingsRegistry {
         self.sections.get(key).map(|entry| entry.area)
     }
 
-    /// Defaults < config file (if it exists) < environment.
-    pub fn layered(&self, config_file: Option<&Path>) -> Figment {
-        let mut figment = self.defaults();
-        if let Some(path) = config_file.filter(|p| p.is_file()) {
-            figment = figment.merge(Toml::file_exact(path));
-        }
-        figment.merge(Environment(&self.sections))
-    }
-
     /// Only the built-in defaults; merge further providers onto this.
     pub fn defaults(&self) -> Figment {
         let defaults: Map<String, Value> = self
@@ -354,12 +416,61 @@ impl SettingsRegistry {
         Figment::from(Defaults(Value::Object(defaults)))
     }
 
-    /// Loads defaults, the config file and env vars, and validates every section.
+    /// Loads defaults < config file (if it exists) < environment, and validates every section.
+    /// A key of the file or the environment that names no setting is left out and listed in
+    /// [`Loaded::unknown`].
     pub fn load(&self, config_file: Option<&Path>) -> Result<Loaded, SettingsError> {
-        self.load_from(&self.layered(config_file))
+        let mut figment = self.defaults();
+        let mut unknown = Vec::new();
+        if let Some(path) = config_file.filter(|p| p.is_file()) {
+            let mut file = self.known(&Toml::file_exact(path));
+            let place = path.display().to_string();
+            unknown.extend(file.left_out.drain(..).map(|key| UnknownKey {
+                key,
+                place: place.clone(),
+            }));
+            figment = figment.merge(file);
+        }
+        unknown.extend(self.unknown_variables());
+        let loaded = self.load_from(&figment.merge(self.environment()))?;
+        Ok(Loaded { unknown, ..loaded })
     }
 
-    /// Validates every registered section from an already-layered figment.
+    /// What `provider` gives, without the keys that name no setting.
+    fn known(&self, provider: &impl figment::Provider) -> Known {
+        Known::new(provider, self.sections.iter())
+    }
+
+    /// The settings environment variables set.
+    fn environment(&self) -> Known {
+        self.known(&Environment(&self.sections))
+    }
+
+    /// The environment variables that name a registered section and no setting of it.
+    fn unknown_variables(&self) -> Vec<UnknownKey> {
+        let mut unknown: Vec<UnknownKey> = Environment::variables()
+            .iter()
+            .filter_map(|(key, _)| {
+                let key = key.as_str();
+                let (section, field) = key.split_once('.')?;
+                // `MAX__HEIGHT` is `height` in `max`.
+                let field = field.split('.').next()?;
+                let entry = self.sections.get(section)?;
+                (!entry.has(field)).then(|| UnknownKey {
+                    key: key.to_owned(),
+                    place: format!(
+                        "{ENV_PREFIX}{}",
+                        key.to_uppercase().replace('.', ENV_SEPARATOR)
+                    ),
+                })
+            })
+            .collect();
+        unknown.sort_by(|a, b| a.key.cmp(&b.key));
+        unknown
+    }
+
+    /// Validates every registered section from an already-layered figment. A key in it that
+    /// names no setting is an error.
     pub fn load_from(&self, figment: &Figment) -> Result<Loaded, SettingsError> {
         let mut values = BTreeMap::new();
         let mut warnings = Vec::new();
@@ -382,6 +493,7 @@ impl SettingsRegistry {
         Ok(Loaded {
             settings: Settings { values },
             warnings,
+            unknown: Vec::new(),
         })
     }
 
@@ -422,7 +534,8 @@ impl SettingsRegistry {
                     ));
                 }
                 self.sections
-                    .contains_key(section.as_str())
+                    .get(section.as_str())
+                    .is_some_and(|entry| entry.has(&key.to_lowercase()))
                     .then(|| format!("{section}.{}", key.to_lowercase()))
             })
             .collect();
@@ -432,7 +545,8 @@ impl SettingsRegistry {
 
     /// Writes section `key` of the config file: each field in `values` is set, and `null`
     /// removes it (back to the default). Other sections, fields and comments in the file are
-    /// kept. A secret sent back as [`MASK`] keeps its saved value.
+    /// kept; keys of the section that name no setting go. A secret sent back as [`MASK`]
+    /// keeps its saved value.
     ///
     /// The result is validated before anything is written, with environment variables on top
     /// and as the file alone, and the section's [`check_save`](SettingsSection::check_save)
@@ -511,6 +625,11 @@ impl SettingsRegistry {
                 .remove(key)
                 .and_then(|section| section.as_object().cloned())
                 .unwrap_or_default();
+            // Keys that name no setting go, unless the save itself brings one: that is refused
+            // below.
+            for field in saved.keys().filter(|field| !entry.has(field)) {
+                values.entry(field.clone()).or_insert(Value::Null);
+            }
             // Retired keys: their values move onto the keys that replaced them, then go.
             if entry.retired.iter().any(|old| saved.contains_key(*old)) {
                 let before = saved.clone();
@@ -529,12 +648,18 @@ impl SettingsRegistry {
                 is_secret(&entry.schema, field)
             })?;
         }
+        // The sections this saves are read as they are, so a key the save brings that names no
+        // setting is refused. One an unsaved section has in the file is no reason to.
+        let unsaved = self
+            .sections
+            .iter()
+            .filter(|(key, _)| !sections.contains_key(**key));
         let figment = self
             .defaults()
-            .merge(Toml::string(&new_text))
-            .merge(Environment(&self.sections));
+            .merge(Known::new(&Toml::string(&new_text), unsaved))
+            .merge(self.environment());
         let loaded = self.load_from(&figment)?;
-        let alone = |text: &str| self.defaults().merge(Toml::string(text));
+        let alone = |text: &str| self.defaults().merge(self.known(&Toml::string(text)));
         let (before, after) = (alone(&old_text), alone(&new_text));
         for (key, fields) in sections {
             if let Some(entry) = self.sections.get(key.as_str())
@@ -638,7 +763,8 @@ impl SettingsRegistry {
     /// The config file's settings as a `truckbed.toml` document, for backups: what an admin
     /// set, not the effective values. Defaults stay out (so a later version's better defaults
     /// still apply after an import), and so do settings that come from environment variables
-    /// (they belong to the deployment) and secrets (so an export is safe to share).
+    /// (they belong to the deployment), secrets (so an export is safe to share) and keys that
+    /// name no setting (an import refuses them).
     ///
     /// Only the sections `include` takes are in it. `[plugin.<id>]` tables are exported too,
     /// without the fields `secret(id, field)` says are secret.
@@ -663,7 +789,10 @@ impl SettingsRegistry {
             };
             let mut table = toml_edit::Table::new();
             for (field, value) in values {
-                if is_secret(&entry.schema, field) || env.contains(&format!("{key}.{field}")) {
+                if !entry.has(field)
+                    || is_secret(&entry.schema, field)
+                    || env.contains(&format!("{key}.{field}"))
+                {
                     continue;
                 }
                 if let Some(item) = toml_item(value) {
@@ -1635,11 +1764,112 @@ mod tests {
     }
 
     #[test]
-    fn unknown_field_is_an_error_naming_the_key() {
+    fn unknown_keys_are_left_out_and_listed_with_their_place() {
         Jail::expect_with(|jail| {
+            let path = jail.directory().join("truckbed.toml");
+            let unknown = |key: &str, place: &str| UnknownKey {
+                key: key.into(),
+                place: place.into(),
+            };
+            let file = path.display().to_string();
+            for text in [
+                "[demo]\nport = 9000\nprot = 1\n",
+                "demo = { prot = 1, port = 9000 }\n",
+                "demo.prot = 1\ndemo.port = 9000\n",
+                "[demo]\nport = 9000\n[demo.prot]\nx = 1\n",
+            ] {
+                std::fs::write(&path, text).unwrap();
+                let loaded = registry().load(Some(&path)).unwrap();
+                assert_eq!(loaded.settings.get::<Demo>().port, 9000, "{text}");
+                assert_eq!(loaded.unknown, [unknown("demo.prot", &file)], "{text}");
+                assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+            }
+
+            // The same key in both places is listed for both.
             jail.set_env("TRUCKBED__DEMO__PROT", "1");
-            let err = registry().load(None).unwrap_err().to_string();
-            assert!(err.contains("prot"), "{err}");
+            jail.set_env("TRUCKBED__DEMO__NAME", "env");
+            jail.set_env("TRUCKBED__NOPE__X", "1");
+            let loaded = registry().load(Some(&path)).unwrap();
+            assert_eq!(loaded.settings.get::<Demo>().name, "env");
+            assert_eq!(
+                loaded.unknown,
+                [
+                    unknown("demo.prot", &file),
+                    unknown("demo.prot", "TRUCKBED__DEMO__PROT")
+                ]
+            );
+            assert_eq!(registry().env_overrides(), ["demo.name"]);
+
+            // A value the setting can't take still is an error.
+            std::fs::write(&path, "[demo]\nprot = 1\nport = \"high\"\n").unwrap();
+            let error = registry().load(Some(&path)).unwrap_err().to_string();
+            assert!(error.contains("demo.port"), "{error}");
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn a_save_drops_the_unknown_keys_of_its_section_only() {
+        Jail::expect_with(|jail| {
+            let path = jail.directory().join("truckbed.toml");
+            let reg = both();
+            let set = |v: Value| v.as_object().unwrap().clone();
+            let read = || std::fs::read_to_string(&path).unwrap();
+            // The environment's own don't keep a section from being saved.
+            jail.set_env("TRUCKBED__DEMO__OLD", "1");
+            for (before, after) in [
+                (
+                    "[demo]\n# old\nprot = 1 # one\nport = 1\n\n[extras]\nsped = 3\n",
+                    "[demo]\n# old\nport = 2\n\n[extras]\nsped = 3\n",
+                ),
+                (
+                    "demo = { prot = 1, port = 1 } # inline\nextras.sped = 3\n",
+                    "demo = { port = 2 } # inline\nextras.sped = 3\n",
+                ),
+                ("demo.prot = [\n  1,\n]\ndemo.port = 1\n", "demo.port = 2\n"),
+            ] {
+                std::fs::write(&path, before).unwrap();
+                let saved = reg.save_section(&path, "demo", &set(json!({"port": 2})));
+                assert_eq!(saved.unwrap().settings.get::<Demo>().port, 2);
+                assert_eq!(read(), after);
+            }
+
+            // One the save brings is refused, whether or not the file or environment has it.
+            let text = "[demo]\nprot = 1\n";
+            std::fs::write(&path, text).unwrap();
+            for key in ["prot", "old", "new"] {
+                let import = format!("[demo]\nport = 3\n{key} = 1\n");
+                for error in [
+                    reg.save_section(&path, "demo", &set(json!({"port": 3, key: 1}))),
+                    reg.import_toml(&path, &import),
+                ] {
+                    let error = error.unwrap_err().to_string();
+                    assert!(
+                        error.contains(&format!("unknown field: found `{key}`")),
+                        "{error}"
+                    );
+                    assert_eq!(read(), text);
+                }
+            }
+
+            // An export leaves them out, so it can be imported.
+            std::fs::write(&path, "[demo]\nprot = 1\nport = 3\n").unwrap();
+            let exported = reg.export_toml(&path, &|_, _| false).unwrap();
+            assert_eq!(exported, "[demo]\nport = 3\n");
+            Ok(())
+        });
+    }
+
+    /// The file still has to load without the environment when an unknown key is in it.
+    #[test]
+    fn an_unknown_key_hides_no_need_for_the_environment() {
+        Jail::expect_with(|jail| {
+            let path = jail.directory().join("truckbed.toml");
+            jail.set_env("TRUCKBED__DEMO__PORT", "9000");
+            std::fs::write(&path, "[demo]\nprot = 1\n").unwrap();
+            let needs = json!({"name": "needs 9000"}).as_object().unwrap().clone();
+            let saved = registry().save_section(&path, "demo", &needs);
+            assert!(matches!(saved, Err(SettingsError::NeedsEnvironment(_))));
             Ok(())
         });
     }

@@ -17,6 +17,20 @@ in twelve areas (Server, Sign-in, Email, Library, Metadata, Transcoding, Playbac
 Metrics, Logs, Notifications, Appearance) and marks the four that reach further than their own
 settings. The built-in Admin role holds all of them.
 
+### Settings TruckBed doesn't know
+
+A key in `truckbed.toml`, or a `TRUCKBED__<SECTION>__<KEY>` variable, may name a setting that
+doesn't exist: it is mistyped, or another version of TruckBed has it. The server starts without
+it. The log and the dashboard's list of server problems name it and the file or variable it
+comes from.
+
+- **In the file:** the next save of that section in the dashboard removes it, or remove the
+  line yourself.
+- **In the environment:** correct or remove the variable.
+- The list of problems is made at startup, so the entry goes with the next restart.
+
+A settings file with such a key can't be imported: the import names the key and changes nothing.
+
 ## Graphics card
 
 `transcoding.hardware_acceleration`: `auto` (default), `none`, `vaapi` or `nvenc`.
@@ -545,5 +559,5 @@ copy starts, its size and how long it took.
 4. Start the version of TruckBed you had before. The newer one would upgrade the copy again,
    and an older one doesn't start with a database a newer one has changed.
 
-What happened after the upgrade (watched titles, new accounts) isn't in the copy. If the older
-version stops at a setting it doesn't know, remove that line from `truckbed.toml`.
+What happened after the upgrade (watched titles, new accounts) isn't in the copy. Settings only
+the newer version has are [ignored](#settings-truckbed-doesnt-know) by the older one.
