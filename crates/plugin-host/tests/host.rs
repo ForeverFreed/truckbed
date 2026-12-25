@@ -300,6 +300,61 @@ async fn files_that_are_not_plugins_are_reported() {
     assert_eq!(f.host.broken().len(), 1);
 }
 
+/// A WebAssembly component that isn't a plugin (here one with nothing in it) is refused like
+/// any other file.
+#[tokio::test]
+async fn a_component_that_is_not_a_plugin_is_refused() {
+    let f = fixture(Limits::default()).await;
+    let err = f.host.install(b"\0asm\x0d\0\x01\0".to_vec()).await;
+    let err = err.unwrap_err().to_string();
+    assert!(err.starts_with("not a plugin: "), "{err}");
+}
+
+/// The test plugin `name` without the interface's export `export`: it's there under another
+/// name (of the same length).
+fn without_export(name: &str, export: &str) -> Vec<u8> {
+    let from = format!("truckbed:plugin/{export}@1.0.0").into_bytes();
+    let last = from.len() - "@1.0.0".len() - 1;
+    let mut bytes = plugin(name);
+    let mut renamed = 0;
+    for at in 0..bytes.len() - from.len() {
+        if bytes[at..].starts_with(&from) {
+            bytes[at + last] = b'x';
+            renamed += 1;
+        }
+    }
+    assert!(renamed > 0, "{name} exports `{export}`");
+    bytes
+}
+
+/// Every export of the interface has to be there, also one the manifest makes no use of.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_component_that_lacks_an_export_is_refused() {
+    let f = fixture(Limits::default()).await;
+    for (name, export) in [
+        ("probe", "plugin"),
+        ("probe", "metadata"),
+        ("probe", "routes"),
+        ("webhook", "routes"),
+    ] {
+        let missing =
+            format!("not a plugin: no exported instance named `truckbed:plugin/{export}@1.0.0`");
+        let bytes = without_export(name, export);
+        let err = f.host.install(bytes.clone()).await.unwrap_err();
+        assert_eq!(err.to_string(), missing, "{name}");
+        std::fs::write(f.host.dir().join("dropped.wasm"), bytes).unwrap();
+        f.host.rescan().await.unwrap();
+        let broken = f.host.broken();
+        assert_eq!(broken.len(), 1, "{broken:?}");
+        assert_eq!(
+            (broken[0].file.as_str(), broken[0].error.as_str()),
+            ("dropped.wasm", missing.as_str())
+        );
+        assert!(f.host.list().await.is_empty());
+    }
+}
+
 /// `/away` on `server` redirects to the same server under a name the probe wasn't approved
 /// for. That address answers, and [`MockServer::verify`] fails once anything asked it.
 async fn mock_redirect_to_localhost(server: &MockServer) {
