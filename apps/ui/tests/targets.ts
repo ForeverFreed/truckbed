@@ -91,10 +91,15 @@ export function touchTargetTests() {
     expect(await smallOnPage(page)).toEqual([]);
   });
 
-  test("touch targets ≥ 44×44: a file's details, with its path to copy", async ({ page }) => {
+  test("touch targets ≥ 44×44: a file's details, with its path to copy", async ({ page }, info) => {
     await signIn(page);
-    await page.goto(`/item/${await sample(page, "Test Pattern One", "movie")}`);
-    await page.getByRole("button", { name: "Technical details" }).tap();
+    const movie = await sample(page, "Test Pattern One", "movie");
+    // Whether the panel is open is remembered with the account: this one is the test's own.
+    await signInAs(page, `targets-details-${info.project.name}-${info.repeatEachIndex}`);
+    await page.goto(`/item/${movie}`);
+    const details = page.getByRole("button", { name: "Technical details" });
+    await expect(details).toBeVisible();
+    if ((await details.getAttribute("aria-expanded")) === "false") await details.tap();
     await expect(page.getByRole("button", { name: /^Copy / }).first()).toBeVisible();
     await settled(page);
     expect(await smallOnPage(page)).toEqual([]);
