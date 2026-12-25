@@ -7,7 +7,7 @@
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, Transaction};
 use truckbed_core::language::LanguageDefaults;
 use truckbed_core::model::{
-    BuiltinRole, LibraryAccess, Permissions, SettingsArea, SettingsAreas, SubtitleMode,
+    BuiltinRole, LibraryAccess, Permission, Permissions, SettingsArea, SettingsAreas, SubtitleMode,
 };
 use truckbed_core::theme::{ThemeId, ThemePolicy};
 
@@ -112,9 +112,9 @@ pub struct RoleUpdate {
     pub all_libraries: Option<bool>,
     pub library_ids: Option<Vec<i64>>,
     pub file_details: Option<bool>,
-    /// Replaces the role's permissions, its settings areas included.
-    pub permissions: Option<Permissions>,
-    /// Replaces the role's settings areas alone; it wins over those in `permissions`.
+    /// Replaces the role's permissions; its settings areas stay.
+    pub permissions: Option<Vec<Permission>>,
+    /// Replaces the role's settings areas; its permissions stay.
     pub settings_areas: Option<SettingsAreas>,
     /// Replaces the whole theme policy, its list included.
     pub themes: Option<ThemePolicy>,
@@ -557,10 +557,13 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     if builtin == Some(BuiltinRole::Admin) && update.changes_access() {
         return Err(Refusal::AdminRoleFixed.into());
     }
-    let mut permissions = update.permissions.unwrap_or(held);
-    if let Some(areas) = update.settings_areas {
-        permissions.settings = areas;
-    }
+    let permissions = Permissions {
+        settings: update.settings_areas.unwrap_or(held.settings),
+        ..update
+            .permissions
+            .as_deref()
+            .map_or(held, Permissions::from_list)
+    };
     if !cap.covers(permissions) {
         return Err(Refusal::Escalation(
             "you can't give a role a permission or settings area your own role doesn't have",
@@ -670,7 +673,7 @@ pub async fn delete(db: &Db, id: i64, cap: Permissions) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::test_support;
-    use truckbed_core::model::{LibraryKind, Permission};
+    use truckbed_core::model::LibraryKind;
 
     fn refusal(e: DbError) -> Refusal {
         match e {
@@ -702,15 +705,11 @@ mod tests {
                 .await
                 .unwrap();
         for permission in Permission::ALL {
-            // `manage_settings` stands for every settings area, which have a table.
-            assert_eq!(
-                columns.iter().any(|c| c == permission.as_str()),
-                *permission != Permission::ManageSettings,
-                "`{permission}`: {columns:?}"
-            );
+            let found = columns.iter().any(|c| c == permission.as_str());
+            assert!(found, "`{permission}`: {columns:?}");
         }
         let manage = columns.iter().filter(|c| c.starts_with("manage_")).count();
-        assert_eq!(manage, Permission::ALL.len() - 1, "{columns:?}");
+        assert_eq!(manage, Permission::ALL.len(), "{columns:?}");
     }
 
     #[tokio::test]
@@ -790,7 +789,7 @@ mod tests {
                 &RoleUpdate {
                     name: Some("Children".into()),
                     library_ids: Some(vec![]),
-                    permissions: Some(Permissions::from_list(&[Permission::ManagePlugins])),
+                    permissions: Some(vec![Permission::ManagePlugins]),
                     ..Default::default()
                 },
                 Permissions::ALL,
@@ -1042,7 +1041,7 @@ mod tests {
         );
         for change in [
             RoleUpdate {
-                permissions: Some(Permissions::NONE),
+                permissions: Some(vec![]),
                 ..Default::default()
             },
             RoleUpdate {
@@ -1107,7 +1106,10 @@ mod tests {
     async fn a_cap_stops_roles_beyond_it() {
         let db = test_support::db().await;
         let users_only = Permissions::from_list(&[Permission::ManageUsers]);
-        let settings = Permissions::from_list(&[Permission::ManageSettings]);
+        let settings = Permissions {
+            settings: SettingsAreas::ALL,
+            ..Permissions::NONE
+        };
 
         let e = create(&db, &new_role("Ops", settings), users_only)
             .await
@@ -1127,7 +1129,7 @@ mod tests {
                 ..Default::default()
             },
             RoleUpdate {
-                permissions: Some(Permissions::NONE),
+                permissions: Some(vec![]),
                 ..Default::default()
             },
         ] {
@@ -1141,7 +1143,7 @@ mod tests {
             &db,
             helpers,
             &RoleUpdate {
-                permissions: Some(Permissions::ALL),
+                permissions: Some(Permission::ALL.to_vec()),
                 ..Default::default()
             },
             users_only,
@@ -1196,7 +1198,7 @@ mod tests {
         assert_eq!(get(&db, beyond).await.unwrap().unwrap().permissions, both);
         assert_eq!(get(&db, within).await.unwrap().unwrap().permissions, email);
 
-        // The areas alone, then with the permissions: the list of areas wins.
+        // The areas alone, the permissions alone: each leaves the other as it is.
         assert!(
             update(&db, within, &areas(both.settings), both)
                 .await
@@ -1204,15 +1206,25 @@ mod tests {
         );
         assert_eq!(get(&db, within).await.unwrap().unwrap().permissions, both);
         let change = RoleUpdate {
-            permissions: Some(Permissions::from_list(&[Permission::ManageSettings])),
-            ..areas(email.settings)
+            permissions: Some(vec![Permission::ManageUsers]),
+            ..Default::default()
         };
         assert!(
             update(&db, within, &change, Permissions::ALL)
                 .await
                 .unwrap()
         );
-        assert_eq!(get(&db, within).await.unwrap().unwrap().permissions, email);
+        let role = get(&db, within).await.unwrap().unwrap();
+        assert_eq!(role.permissions.list(), [Permission::ManageUsers]);
+        assert_eq!(role.permissions.settings, both.settings);
+        assert!(
+            update(&db, within, &areas(email.settings), Permissions::ALL)
+                .await
+                .unwrap()
+        );
+        let role = get(&db, within).await.unwrap().unwrap();
+        assert_eq!(role.permissions.list(), [Permission::ManageUsers]);
+        assert_eq!(role.permissions.settings, email.settings);
     }
 
     /// Someone who holds one area sets a role's list while an admin adds another to it. In

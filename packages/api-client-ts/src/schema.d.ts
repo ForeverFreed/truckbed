@@ -2929,10 +2929,7 @@ export interface components {
             libraryIds?: number[];
             /** @description 1-64 characters, unique whatever the case. */
             name: string;
-            /**
-             * @description Default: none. `manage_settings` stands for every settings area, and means nothing when
-             *     `settingsAreas` is sent.
-             */
+            /** @description What its accounts may manage, beside the settings. Default: nothing. */
             permissions?: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Default: true. */
             playlists?: boolean;
@@ -2942,11 +2939,8 @@ export interface components {
              *     no limit.
              */
             remoteStreams?: number;
-            /**
-             * @description The parts of the server's settings it may see and change. Left out: every one with
-             *     `manage_settings` in `permissions`, none without.
-             */
-            settingsAreas?: components["schemas"]["SettingsArea"][] | null;
+            /** @description The parts of the server's settings its accounts may see and change. Default: none. */
+            settingsAreas?: components["schemas"]["SettingsArea"][];
             /** @description The themes they may pick, for `allThemes: false`. */
             themeIds?: string[];
         };
@@ -4104,10 +4098,11 @@ export interface components {
             password: string;
         };
         /**
-         * @description A part of running the server that a role can be allowed to do.
+         * @description A part of running the server that a role can be allowed to do. The server's settings
+         *     aren't one: they are granted by area (`SettingsArea`).
          * @enum {string}
          */
-        Permission: "manage_users" | "manage_libraries" | "manage_settings" | "manage_plugins";
+        Permission: "manage_users" | "manage_libraries" | "manage_plugins";
         /** @description Plays and playing time of one play method. */
         PlayMethodStat: {
             playMethod: components["schemas"]["PlayMode"];
@@ -4568,10 +4563,7 @@ export interface components {
             libraryIds: number[];
             /** @description Unique, whatever the case. */
             name: string;
-            /**
-             * @description What the role's accounts may manage. `manage_settings` is listed exactly when the role
-             *     holds every settings area: read `settingsAreas` instead.
-             */
+            /** @description What the role's accounts may manage, beside the settings. */
             permissions: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Turning it off hides them without deleting them. */
             playlists: boolean;
@@ -5151,10 +5143,7 @@ export interface components {
             /** @description Replaces the role's library list. */
             libraryIds?: number[] | null;
             name?: string | null;
-            /**
-             * @description Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings
-             *     areas too: `manage_settings` in it gives every area, and without it the role has none.
-             */
+            /** @description Replaces the role's permissions. Its settings areas stay as they are. */
             permissions?: components["schemas"]["Permission"][] | null;
             playlists?: boolean | null;
             /**
@@ -5162,10 +5151,7 @@ export interface components {
              * @description Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.
              */
             remoteStreams?: number | null;
-            /**
-             * @description Replaces the role's settings areas, whatever `permissions` says about
-             *     `manage_settings`.
-             */
+            /** @description Replaces the role's settings areas. Its permissions stay as they are. */
             settingsAreas?: components["schemas"]["SettingsArea"][] | null;
             /** @description Replaces the role's theme list. */
             themeIds?: string[] | null;
@@ -5262,11 +5248,7 @@ export interface components {
              * @description Registered passkeys.
              */
             passkeys: number;
-            /**
-             * @description What the role lets the account manage. `manage_settings` is listed exactly when the
-             *     role holds every settings area: read `settingsAreas` instead. Both lists are empty for
-             *     a role that only watches.
-             */
+            /** @description What the role lets the account manage, beside the settings. */
             permissions: components["schemas"]["Permission"][];
             /**
              * @description The role gives the account playlists. When `false`, the playlist routes answer 403
@@ -5280,7 +5262,10 @@ export interface components {
             roleId: number;
             roleLanguageDefaults?: components["schemas"]["LanguageDefaults"] | null;
             roleName: string;
-            /** @description The parts of the server's settings the role lets the account see and change. */
+            /**
+             * @description The parts of the server's settings the role lets the account see and change. This list
+             *     and `permissions` are both empty for a role that only watches.
+             */
             settingsAreas: components["schemas"]["SettingsArea"][];
             /** @description An authenticator app is set up. */
             totpEnabled: boolean;

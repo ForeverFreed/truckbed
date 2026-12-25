@@ -11580,7 +11580,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "Default: none. `manage_settings` stands for every settings area, and means nothing when\n`settingsAreas` is sent."
+            "description": "What its accounts may manage, beside the settings. Default: nothing."
           },
           "playlists": {
             "type": "boolean",
@@ -11594,14 +11594,11 @@
             "minimum": 0
           },
           "settingsAreas": {
-            "type": [
-              "array",
-              "null"
-            ],
+            "type": "array",
             "items": {
               "$ref": "#/components/schemas/SettingsArea"
             },
-            "description": "The parts of the server's settings it may see and change. Left out: every one with\n`manage_settings` in `permissions`, none without."
+            "description": "The parts of the server's settings its accounts may see and change. Default: none."
           },
           "themeIds": {
             "type": "array",
@@ -14794,11 +14791,10 @@
       },
       "Permission": {
         "type": "string",
-        "description": "A part of running the server that a role can be allowed to do.",
+        "description": "A part of running the server that a role can be allowed to do. The server's settings\naren't one: they are granted by area (`SettingsArea`).",
         "enum": [
           "manage_users",
           "manage_libraries",
-          "manage_settings",
           "manage_plugins"
         ]
       },
@@ -15916,7 +15912,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "What the role's accounts may manage. `manage_settings` is listed exactly when the role\nholds every settings area: read `settingsAreas` instead."
+            "description": "What the role's accounts may manage, beside the settings."
           },
           "playlists": {
             "type": "boolean",
@@ -17373,7 +17369,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings\nareas too: `manage_settings` in it gives every area, and without it the role has none."
+            "description": "Replaces the role's permissions. Its settings areas stay as they are."
           },
           "playlists": {
             "type": [
@@ -17399,7 +17395,7 @@
             "items": {
               "$ref": "#/components/schemas/SettingsArea"
             },
-            "description": "Replaces the role's settings areas, whatever `permissions` says about\n`manage_settings`."
+            "description": "Replaces the role's settings areas. Its permissions stay as they are."
           },
           "themeIds": {
             "type": [
@@ -17644,7 +17640,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "What the role lets the account manage. `manage_settings` is listed exactly when the\nrole holds every settings area: read `settingsAreas` instead. Both lists are empty for\na role that only watches."
+            "description": "What the role lets the account manage, beside the settings."
           },
           "playlists": {
             "type": "boolean",
@@ -17674,7 +17670,7 @@
             "items": {
               "$ref": "#/components/schemas/SettingsArea"
             },
-            "description": "The parts of the server's settings the role lets the account see and change."
+            "description": "The parts of the server's settings the role lets the account see and change. This list\nand `permissions` are both empty for a role that only watches."
           },
           "totpEnabled": {
             "type": "boolean",

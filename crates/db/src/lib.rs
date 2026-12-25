@@ -1349,10 +1349,11 @@ mod tests {
         old.close().await;
 
         let db = Db::open(&path).await.unwrap();
-        let ops = Permissions::from_list(&[Permission::ManageUsers, Permission::ManageSettings]);
-        assert_eq!(ops.settings.list(), SettingsArea::ALL);
+        let ops = Permissions {
+            settings: SettingsAreas::ALL,
+            ..Permissions::from_list(&[Permission::ManageUsers])
+        };
         let helpers = Permissions::from_list(&[Permission::ManageUsers, Permission::ManagePlugins]);
-        assert_eq!(helpers.settings, SettingsAreas::NONE);
         let wanted = [
             (1, "ada", Permissions::ALL),
             (2, "bob", Permissions::NONE),

@@ -5,7 +5,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
-use truckbed_core::model::{BuiltinRole, Permission, Permissions, SettingsArea, SettingsAreas};
+use truckbed_core::model::{BuiltinRole, Permissions, SettingsAreas};
 use truckbed_core::theme::{ThemeId, ThemePolicy};
 use truckbed_db::roles::{self, NewRole, Role, RoleRef, RoleUpdate};
 
@@ -36,16 +36,6 @@ fn check_library_scope(permissions: Permissions, all_libraries: bool) -> ApiResu
         ));
     }
     Ok(())
-}
-
-/// What a request's `permissions` and `settingsAreas` ask for. `manage_settings` stands for
-/// every area, for clients that don't send the list.
-fn requested(permissions: &[Permission], areas: Option<&[SettingsArea]>) -> Permissions {
-    let mut permissions = Permissions::from_list(permissions);
-    if let Some(areas) = areas {
-        permissions.settings = SettingsAreas::from_list(areas);
-    }
-    permissions
 }
 
 /// The most remote playbacks a role can allow per account.
@@ -118,7 +108,10 @@ pub async fn create_role(
     ManageUsers(actor): ManageUsers,
     Json(req): Json<CreateRoleRequest>,
 ) -> ApiResult<(StatusCode, Json<RoleDto>)> {
-    let permissions = requested(&req.permissions, req.settings_areas.as_deref());
+    let permissions = Permissions {
+        settings: SettingsAreas::from_list(&req.settings_areas),
+        ..Permissions::from_list(&req.permissions)
+    };
     check_library_scope(permissions, req.all_libraries)?;
     let id = roles::create(
         &state.db,
@@ -175,12 +168,12 @@ pub async fn update_role(
         Some(name) => Some(role_name(&name)?).filter(|n| *n != existing.name),
         None => None,
     };
-    let areas = req.settings_areas.as_deref();
     let permissions = req
         .permissions
-        .map(|list| requested(&list, areas))
-        .filter(|p| *p != existing.permissions);
-    let settings_areas = areas
+        .filter(|list| Permissions::from_list(list).list() != existing.permissions.list());
+    let settings_areas = req
+        .settings_areas
+        .as_deref()
         .map(SettingsAreas::from_list)
         .filter(|a| *a != existing.permissions.settings);
     let all_libraries = req.all_libraries.filter(|a| *a != existing.all_libraries);
@@ -193,7 +186,9 @@ pub async fn update_role(
     // The built-in Admin role answers for itself: anything but a new name is a 409.
     if existing.builtin != Some(BuiltinRole::Admin) {
         check_library_scope(
-            permissions.unwrap_or(existing.permissions),
+            permissions
+                .as_deref()
+                .map_or(existing.permissions, Permissions::from_list),
             all_libraries.unwrap_or(existing.all_libraries),
         )?;
     }

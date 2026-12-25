@@ -28,11 +28,10 @@ pub struct UserDto {
     /// The account's role (`GET /roles`).
     pub role_id: i64,
     pub role_name: String,
-    /// What the role lets the account manage. `manage_settings` is listed exactly when the
-    /// role holds every settings area: read `settingsAreas` instead. Both lists are empty for
-    /// a role that only watches.
+    /// What the role lets the account manage, beside the settings.
     pub permissions: Vec<Permission>,
-    /// The parts of the server's settings the role lets the account see and change.
+    /// The parts of the server's settings the role lets the account see and change. This list
+    /// and `permissions` are both empty for a role that only watches.
     pub settings_areas: Vec<SettingsArea>,
     /// The role shows file details (size, bitrate, codecs). When `false`, the server leaves
     /// them out of what it sends this account and refuses sorting and filtering by them.
@@ -136,8 +135,7 @@ pub struct RoleDto {
     /// The role's accounts see file details (size, bitrate, codecs) in the library and on
     /// details pages.
     pub file_details: bool,
-    /// What the role's accounts may manage. `manage_settings` is listed exactly when the role
-    /// holds every settings area: read `settingsAreas` instead.
+    /// What the role's accounts may manage, beside the settings.
     pub permissions: Vec<Permission>,
     /// The parts of the server's settings the role's accounts may see and change. Always every
     /// one for the `admin` role, ones added later included.
@@ -200,13 +198,12 @@ pub struct CreateRoleRequest {
     /// Show file details (size, bitrate, codecs). Default: true.
     #[serde(default = "default_true")]
     pub file_details: bool,
-    /// Default: none. `manage_settings` stands for every settings area, and means nothing when
-    /// `settingsAreas` is sent.
+    /// What its accounts may manage, beside the settings. Default: nothing.
     #[serde(default)]
     pub permissions: Vec<Permission>,
-    /// The parts of the server's settings it may see and change. Left out: every one with
-    /// `manage_settings` in `permissions`, none without.
-    pub settings_areas: Option<Vec<SettingsArea>>,
+    /// The parts of the server's settings its accounts may see and change. Default: none.
+    #[serde(default)]
+    pub settings_areas: Vec<SettingsArea>,
     /// The role's accounts choose their own theme. Default: true.
     #[serde(default = "default_true")]
     pub choose_theme: bool,
@@ -242,11 +239,9 @@ pub struct UpdateRoleRequest {
     /// Replaces the role's library list.
     pub library_ids: Option<Vec<i64>>,
     pub file_details: Option<bool>,
-    /// Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings
-    /// areas too: `manage_settings` in it gives every area, and without it the role has none.
+    /// Replaces the role's permissions. Its settings areas stay as they are.
     pub permissions: Option<Vec<Permission>>,
-    /// Replaces the role's settings areas, whatever `permissions` says about
-    /// `manage_settings`.
+    /// Replaces the role's settings areas. Its permissions stay as they are.
     pub settings_areas: Option<Vec<SettingsArea>>,
     pub choose_theme: Option<bool>,
     pub all_themes: Option<bool>,
