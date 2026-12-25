@@ -15,7 +15,8 @@
 #                                       Playwright arguments narrow it, e.g. tests/player.spec.ts
 #   dev/truckbed codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
 #   dev/truckbed ui                  -> build the web UI (apps/ui/dist), with the third-party license notices
-#   dev/truckbed server [args]       -> run truckbed-server on 127.0.0.1:8420, serving apps/ui/dist
+#   dev/truckbed server [args]       -> run truckbed-server on 127.0.0.1:8420, serving apps/ui/dist; adds the
+#                                       server's license notices to a UI build that has none
 #   dev/truckbed ui-dev              -> Vite dev server on 127.0.0.1:5173 (proxies /api to the server)
 #   dev/truckbed gen-media           -> generate sample clips into dev/state/media
 #   dev/truckbed <any command>       -> in the container, e.g. dev/truckbed cargo test -p truckbed-settings
@@ -127,11 +128,18 @@ case "${1:-}" in
         # bind to loopback, or it would be reachable from the LAN.
         bind=0.0.0.0:8420
         [[ "${TRUCKBED_DEV_HOSTNET:-0}" == "1" ]] && bind=127.0.0.1:8420
+        # A UI build on the host empties dist and writes only the npm packages' license notices; About
+        # links to the server's too, so they are written here when missing, as ui-e2e.sh does.
+        # shellcheck disable=SC2016 # expanded in the container
+        start='if [ -f apps/ui/dist/index.html ] && [ ! -f apps/ui/dist/licenses/third-party-server.html ]; then
+                dev/scripts/notices.sh
+            fi
+            exec cargo run -p truckbed-server -- \
+                --config-dir /state/config --data-dir /state/data --cache-dir /state/cache "$@"'
         run --name truckbed-dev-server -p 127.0.0.1:8420:8420 \
             -e TRUCKBED__SERVER__BIND="$bind" \
             -e TRUCKBED__SERVER__WEB_DIR=/src/apps/ui/dist \
-            "$IMAGE" cargo run -p truckbed-server -- \
-            --config-dir /state/config --data-dir /state/data --cache-dir /state/cache "$@"
+            "$IMAGE" sh -ec "$start" server "$@"
         ;;
     ui-dev)
         shift
