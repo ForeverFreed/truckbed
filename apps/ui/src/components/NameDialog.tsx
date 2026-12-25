@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAfterPress } from "@/lib/afterPress";
 import { errorText } from "@/lib/errors";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
@@ -40,6 +41,7 @@ export function NameDialog({
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const check = useAfterPress(() => setError(name.trim() ? null : requiredText));
 
   const submit = () => {
     // Enter in the field submits too, and the button's busy state doesn't stop that.
@@ -87,7 +89,7 @@ export function NameDialog({
               value={name}
               maxLength={maxLength}
               onChange={(e) => setName(e.target.value)}
-              onBlur={() => setError(name.trim() ? null : requiredText)}
+              onBlur={check}
             />
           )}
         </Field>

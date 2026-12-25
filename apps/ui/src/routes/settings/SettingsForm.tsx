@@ -17,6 +17,8 @@ import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Switch } from "@/components/Toggle";
 import { i18n } from "@/i18n";
+import { useAfterPress } from "@/lib/afterPress";
+import { useClearOfBar } from "@/lib/clearOfBar";
 import { cx } from "@/lib/cx";
 import { errorDetail, errorText } from "@/lib/errors";
 import { useAccess } from "@/lib/session";
@@ -241,14 +243,16 @@ export function SchemaForm({
     return null;
   };
 
-  const blur = (f: SettingField) => {
+  const blur = useAfterPress((f: SettingField) => {
     if (!(f.id in draft)) return;
     const err = validate(f, draft[f.id]);
     if (err) setErrors((e) => ({ ...e, [f.id]: err }));
-  };
+  });
 
   // Each refused save leads to the first field to fix, once Advanced is open if that's where it is.
   const formRef = useRef<HTMLFormElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useClearOfBar(formRef, barRef, dirty);
   const [refused, setRefused] = useState(0);
   useEffect(() => {
     if (refused) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -361,7 +365,7 @@ export function SchemaForm({
   return (
     <form
       ref={formRef}
-      className={s.form}
+      className={cx(s.form, dirty && s.withBar)}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -382,7 +386,7 @@ export function SchemaForm({
         </Disclosure>
       )}
       {dirty && (
-        <div className={s.saveBar} role="region" aria-label={t("settings.unsavedRegion")}>
+        <div ref={barRef} className={s.saveBar} role="region" aria-label={t("settings.unsavedRegion")}>
           <div className={s.saveText}>
             <span className={s.saveCount} role="status">
               {t("settings.unsaved", { count: dirtyIds.length })}

@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.64.
+> **Status:** Living document. Version 0.65.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -371,11 +371,12 @@ Header (title + primary action + view controls) → optional toolbar (filters, s
 - **A switch** that is off is a ring with a thumb in `--text-2`; on, it is filled in `--accent`. A picked **radio** has its ring and dot in `--accent-text`. A **checkbox**'s box is `--text-2`.
 - A search field has one clear button, the app's own: the keyboard and a remote reach it, and it puts focus back in the field.
 - Validate on blur and on submit, not on every keystroke (except for format hints).
+- **MUST:** Nothing moves under a press. What a field shows or clears because it lost the focus shows at once when keys or a remote moved the focus. When a press did, it waits until the press has ended and its click has been delivered (`lib/afterPress.ts`).
 - **MUST:** A submit that finds a field wrong, in the form or on the server, moves focus to the first such field. When focus is there already, the error is announced (§13). `Form` does all of it.
 - **MUST:** When the server refuses what was entered, say its reason, at the field it is about, else as the form's error. A generic "didn't work" is only for failures nobody explains. A rule the form can check is its helper text and is checked before sending.
 - **MUST:** Preserve user input on any error. Never clear a form on failure.
 - **MUST:** *User preferences auto-save* with a visible "Saved"; *server settings use explicit save*. Text a user types about themselves (a name, an address) has its own save button.
-- **Sticky save bar** (`SchemaForm`): there only while the page has unsaved changes, on `--edge-bottom`, with what is unsaved, Discard and Save changes (the page's one primary action). Saving a value that isn't valid leads to its field, inside a closed Advanced section too.
+- **Sticky save bar** (`SchemaForm`): there only while the page has unsaved changes, on `--edge-bottom`, with what is unsaved, Discard and Save changes (the page's one primary action). Saving a value that isn't valid leads to its field, inside a closed Advanced section too. The bar never covers the control that has the focus (§13).
 - **Leaving with unsaved changes** asks first: in-app links, browser Back, and closing or reloading the tab.
 - **Someone else saved meanwhile:** a dialog names what changed and offers their version or saving over it.
 - **Secrets** (passwords, tokens, webhook URLs) are password inputs that never show the saved value, only that there is one.
@@ -595,8 +596,9 @@ No hover-dependent UI. Swipe for rows, long-press for a card's menu.
 - **Forced colors** (`forced-colors: active`): the tokens become system colors. What only a fill showed is a fill in `Highlight` or an edge, and what is on, current or picked keeps its mark. Pictures of a theme, logo previews and QR codes keep their own colors.
 - **MUST:** A new mark drawn by a fill, a shadow or a gradient gets its forced-colors form in the same change, and a new panel set apart by tone gets `border: var(--tone-edge)`. `tests/look-contrast-modes.spec.ts` checks both modes. Chromium 85 ignores both queries.
 - Respect `prefers-reduced-motion` and OS font scaling. Layout survives 200% zoom without horizontal scrolling (except tables).
+- **MUST:** A sticky bar never covers the control that has the focus, nor its error: not when the focus moves there, when the bar appears or when it grows. The page scrolls by just what is needed, to the nearest edge (`lib/clearOfBar.ts`).
 - **Subtitles** follow the viewer's size (`--text-cue*`, which scales with the viewport), color (`--cue-yellow`, `--cue-cyan`, `--cue-green`, or `--text-1`), background (`--scrim`) and letter edges (the other `--cue-*`), through `::cue`. Burned-in ones keep the file's own look.
-- **Tested:** axe's WCAG 2.0, 2.1 and 2.2 A/AA rules run on every main screen at every tier (`apps/ui/tests/axe.ts`). Criteria axe can't judge (focus not hidden by sticky bars, sign-in without a memory test) have no automated test.
+- **Tested:** axe's WCAG 2.0, 2.1 and 2.2 A/AA rules run on every main screen at every tier (`apps/ui/tests/axe.ts`). Of the criteria axe can't judge, focus not hidden by a sticky bar is tested for the save bar (`tests/save-bar-focus.spec.ts`), not for the selection bar (§10), which can cover the focused card. Sign-in without a memory test has no automated test.
 
 ---
 
@@ -765,3 +767,4 @@ A change to a UI rule bumps the version at the top and adds a row: date, what ch
 | 2026-12-24 | v0.58: §11 a new email address asks for the current password | A stolen session could move an account's address, and with it its password resets |
 | 2026-12-24 | v0.59–0.60: §6.4 selecting, widths and row actions without a drag or a letter key; §6.5 focus on the first wrong field; §6.7 focus on close | Focus was lost after dialogs, a field's error was never read out, and Stop was off the right edge of most screens |
 | 2026-12-25 | v0.64: the document holds principles, tokens, component contracts and rules that span screens | It had grown into a second implementation: a copy change touched four files, and a stale sentence outranked the code |
+| 2026-12-25 | v0.65: §6.5 nothing moves under a press; §13 a sticky bar never covers the control that has the focus | An error shown on blur moved the button that was being pressed, and the click was lost; the save bar hid the field being edited |

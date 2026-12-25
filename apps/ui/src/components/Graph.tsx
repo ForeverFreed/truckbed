@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useAfterPress } from "@/lib/afterPress";
 import s from "./Graph.module.css";
 import "@/i18n/admin";
 
@@ -63,6 +64,8 @@ export function Graph({
   const { t } = useTranslation();
   const measured = points.filter((p): p is { at: number; value: number } => p.value !== null);
   const [cursor, setCursor] = useState<number | null>(null);
+  // The readout can go from two lines back to one, which moves what is below the graph.
+  const leave = useAfterPress(() => setCursor(null));
   const { now, average, peak } = summarize(points);
   const shown = cursor === null ? null : (measured[Math.min(cursor, measured.length - 1)] ?? null);
   const scale = max > 0 ? max : 1;
@@ -146,7 +149,7 @@ export function Graph({
         aria-valuenow={Math.max(0, cursor ?? last)}
         aria-valuetext={shown ? t("metrics.pointText", { time: formatTime(shown.at), value: format(shown.value) }) : summary}
         onKeyDown={move}
-        onBlur={() => setCursor(null)}
+        onBlur={leave}
         onPointerMove={hover}
         onPointerLeave={() => setCursor(null)}
       >
