@@ -21,9 +21,12 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 pub mod accounts;
 pub mod audit;
 mod file;
+pub mod filter;
 pub mod history;
+pub mod images;
 pub mod items;
 pub mod libraries;
+pub mod media;
 pub mod meta;
 pub mod metrics;
 pub mod notifications;
@@ -299,7 +302,10 @@ fn to_json_list(values: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use truckbed_core::model::{BuiltinRole, LibraryAccess, LibraryKind};
+    use crate::filter::ListQuery;
+    use crate::items::{ScannedItem, list_top_level, upsert_scanned};
+    use crate::media::{MediaStream, ProbeResult, set_probe, upsert_file};
+    use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind, StreamKind};
 
     pub async fn db() -> Db {
         Db::in_memory().await.unwrap()
@@ -336,6 +342,97 @@ pub(crate) mod test_support {
         libraries::create(db, "Lib", kind, &["/media".into()])
             .await
             .unwrap()
+    }
+
+    pub fn scanned<'a>(
+        lib: i64,
+        kind: ItemKind,
+        identity: &'a str,
+        title: &'a str,
+    ) -> ScannedItem<'a> {
+        ScannedItem {
+            library_id: lib,
+            parent_id: None,
+            kind,
+            identity,
+            title,
+            year: None,
+            index_number: None,
+            index_number_end: None,
+            path: None,
+        }
+    }
+
+    pub async fn movie_with_video(
+        db: &Db,
+        lib: i64,
+        title: &str,
+        size: i64,
+        (width, height, codec, hdr): (i64, i64, &str, Option<&str>),
+    ) -> i64 {
+        let identity = format!("movie:{title}");
+        let (id, _) = upsert_scanned(db, &scanned(lib, ItemKind::Movie, &identity, title))
+            .await
+            .unwrap();
+        let (file, _) = upsert_file(db, id, &format!("/m/{title}.mkv"), size, 1)
+            .await
+            .unwrap();
+        set_probe(
+            db,
+            file,
+            &ProbeResult {
+                container: Some("matroska".into()),
+                duration_ms: Some(60_000),
+                bitrate: None,
+                streams: vec![MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some(codec.into()),
+                    width: Some(width as i32),
+                    height: Some(height as i32),
+                    hdr: hdr.map(Into::into),
+                    ..Default::default()
+                }],
+                chapters: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        id
+    }
+
+    /// Adds a file with one video stream of this size to an item.
+    pub async fn add_video(db: &Db, item: i64, path: &str, (width, height): (i32, i32)) {
+        let (file, _) = upsert_file(db, item, path, 1_000, 1).await.unwrap();
+        set_probe(
+            db,
+            file,
+            &ProbeResult {
+                container: Some("matroska".into()),
+                duration_ms: Some(60_000),
+                bitrate: None,
+                streams: vec![MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some("h264".into()),
+                    width: Some(width),
+                    height: Some(height),
+                    ..Default::default()
+                }],
+                chapters: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Titles of a library view, in its order.
+    pub async fn titles(db: &Db, lib: i64, user: i64, q: ListQuery) -> Vec<String> {
+        let (rows, total) = list_top_level(db, lib, user, &ListQuery { limit: 50, ..q })
+            .await
+            .unwrap();
+        assert_eq!(rows.len() as i64, total);
+        rows.into_iter().map(|r| r.title).collect()
     }
 }
 
@@ -460,12 +557,12 @@ mod tests {
         let library = libraries::get(&db, 1).await.unwrap().unwrap();
         assert_eq!(library.paths, vec!["/media/films".to_owned()]);
         assert_eq!(items::get(&db, 1).await.unwrap().unwrap().title, "Alien");
-        let file = items::file(&db, 1).await.unwrap().unwrap();
+        let file = media::file(&db, 1).await.unwrap().unwrap();
         assert_eq!(file.size, 100);
-        let streams = items::streams(&db, 1).await.unwrap();
+        let streams = media::streams(&db, 1).await.unwrap();
         assert_eq!(streams.len(), 1);
         assert!(!streams[0].is_commentary);
-        assert_eq!(items::external_subtitles(&db, 1).await.unwrap().len(), 1);
+        assert_eq!(media::external_subtitles(&db, 1).await.unwrap().len(), 1);
         let (position, played): (i64, bool) = sqlx::query_as(
             "SELECT position_ms, played FROM user_item_data WHERE user_id = 1 AND item_id = 1",
         )
@@ -1031,7 +1128,7 @@ mod tests {
                 (3, None, None, None)
             ]
         );
-        let waiting = items::files_needing_probe(&db, 1).await.unwrap();
+        let waiting = media::files_needing_probe(&db, 1).await.unwrap();
         assert_eq!(waiting.iter().map(|f| f.id).collect::<Vec<_>>(), [2, 3]);
         db.close().await;
     }

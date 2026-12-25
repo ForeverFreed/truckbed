@@ -1729,7 +1729,7 @@ async fn required_two_step_sign_in_covers_every_managing_role() {
 #[tokio::test]
 async fn file_details_off_hides_them_everywhere() {
     use truckbed_core::model::StreamKind;
-    use truckbed_db::items::{self, MediaStream, ProbeResult};
+    use truckbed_db::media::{self, MediaStream, ProbeResult};
     use truckbed_db::sqlx;
 
     let h = Harness::new().await;
@@ -1775,7 +1775,7 @@ async fn file_details_off_hides_them_everywhere() {
         .fetch_one(db)
         .await
         .unwrap();
-        items::set_probe(
+        media::set_probe(
             &h.state.db,
             file,
             &ProbeResult {

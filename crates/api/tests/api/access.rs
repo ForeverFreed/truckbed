@@ -10,7 +10,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use truckbed_api::playbacks::{NewPlayback, Playbacks};
 use truckbed_core::model::{ImageKind, PlayMode};
-use truckbed_db::{items, playlists, sqlx, views};
+use truckbed_db::{images, items, playlists, sqlx, views};
 use truckbed_transcode::subtitles::{self, SubtitleKey};
 
 use crate::common::{Harness, direct, movie, series, start, user};
@@ -519,7 +519,7 @@ async fn world() -> World {
             .unwrap();
     let poster = h.media.path().join("poster.png");
     image::RgbImage::new(4, 4).save(&poster).unwrap();
-    items::set_image(
+    images::set_image(
         db,
         theirs,
         ImageKind::Poster,

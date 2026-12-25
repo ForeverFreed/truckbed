@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use truckbed_core::model::StreamKind;
-use truckbed_db::items::{MediaFile, MediaStream};
+use truckbed_db::media::{MediaFile, MediaStream};
 use utoipa::ToSchema;
 
 use crate::ladder::{MIN_VIDEO_BITRATE, RUNG_HEIGHTS};

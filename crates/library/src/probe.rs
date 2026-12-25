@@ -8,7 +8,7 @@ use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use truckbed_core::model::StreamKind;
-use truckbed_db::items::{Chapter, MediaStream, ProbeResult};
+use truckbed_db::media::{Chapter, MediaStream, ProbeResult};
 
 /// Input option for every ffmpeg and ffprobe run that opens a library file: only local files
 /// and pipes may be opened. A file that is really a playlist, or another format that names

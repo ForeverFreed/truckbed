@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind};
-use truckbed_db::items::{self, ItemSummary, ListQuery};
+use truckbed_db::filter::ListQuery;
+use truckbed_db::items::{self, ItemSummary};
 use truckbed_db::user_data::{self, UserItemData};
-use truckbed_db::{Db, libraries, playlists, sqlx, users};
+use truckbed_db::{Db, libraries, media, playlists, sqlx, users};
 use truckbed_events::EventBus;
 
 use crate::scan::{self, Found, FoundFile, Plan, PlannedMovie, ScanReport};
@@ -72,11 +73,11 @@ impl Fixture {
     /// `(files waiting to be analyzed, files that ffprobe refused)`.
     async fn analysis(&self) -> (usize, u64) {
         (
-            items::files_needing_probe(&self.db, self.library)
+            media::files_needing_probe(&self.db, self.library)
                 .await
                 .unwrap()
                 .len(),
-            items::probe_error_count(&self.db, self.library)
+            media::probe_error_count(&self.db, self.library)
                 .await
                 .unwrap(),
         )
@@ -459,7 +460,7 @@ async fn a_better_copy_of_an_episode_is_the_same_episode() {
     assert_eq!(changes(&events), (vec![], vec![]));
     assert!(f.file_missing(old).await && !f.file_missing(new).await);
     assert_eq!(f.missing().await, Vec::<i64>::new());
-    let files = items::files_for_item(&f.db, episode).await.unwrap();
+    let files = media::files_for_item(&f.db, episode).await.unwrap();
     assert_eq!(files.len(), 1, "the old copy isn't offered");
 }
 
@@ -671,7 +672,7 @@ async fn an_ffprobe_that_does_not_start_stores_nothing() {
         f.with_ffprobe(working).analyse_pending().await.unwrap();
         assert_eq!(f.analysis().await, (0, 0));
         let alien = f.item_of(ALIEN).await;
-        let files = items::files_for_item(&f.db, alien).await.unwrap();
+        let files = media::files_for_item(&f.db, alien).await.unwrap();
         assert_eq!(files[0].duration_ms, Some(60_000));
     }
 }
@@ -1171,7 +1172,7 @@ ls "$here/running" | wc -l >> "$0.log"; sleep 0.2; rm "$here/running/$$"
 echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"}],"format":{"format_name":"matroska","duration":"60.0"}}'"#,
     );
     let manager = f.with_ffprobe(ffprobe);
-    let files = items::files_needing_probe(&f.db, f.library).await.unwrap();
+    let files = media::files_needing_probe(&f.db, f.library).await.unwrap();
     assert_eq!(files.len(), 5);
     let mut viewers = tokio::task::JoinSet::new();
     for file in files.iter().flat_map(|file| std::iter::repeat_n(file, 4)) {

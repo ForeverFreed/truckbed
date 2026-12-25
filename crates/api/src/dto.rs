@@ -9,10 +9,9 @@ use truckbed_core::model::{
     Permission, SettingsArea, StreamKind,
 };
 use truckbed_core::theme::{ThemeChoice, ThemeColors, ThemeId};
-use truckbed_db::items::{
-    Chapter, ChildSummary, ExternalSubtitle, ItemSummary, MediaFile, MediaStream,
-};
+use truckbed_db::items::{ChildSummary, ItemSummary};
 use truckbed_db::libraries::Library;
+use truckbed_db::media::{Chapter, ExternalSubtitle, MediaFile, MediaStream};
 use truckbed_db::users::User;
 use utoipa::{IntoParams, ToSchema};
 
@@ -718,21 +717,21 @@ impl Resolution {
         }
     }
 
-    pub fn to_db(self) -> truckbed_db::items::Resolution {
+    pub fn to_db(self) -> truckbed_db::filter::Resolution {
         match self {
-            Self::Sd => truckbed_db::items::Resolution::Sd,
-            Self::Hd => truckbed_db::items::Resolution::Hd,
-            Self::Fhd => truckbed_db::items::Resolution::FullHd,
-            Self::Uhd => truckbed_db::items::Resolution::Uhd,
+            Self::Sd => truckbed_db::filter::Resolution::Sd,
+            Self::Hd => truckbed_db::filter::Resolution::Hd,
+            Self::Fhd => truckbed_db::filter::Resolution::FullHd,
+            Self::Uhd => truckbed_db::filter::Resolution::Uhd,
         }
     }
 
-    pub fn from_db(r: truckbed_db::items::Resolution) -> Self {
+    pub fn from_db(r: truckbed_db::filter::Resolution) -> Self {
         match r {
-            truckbed_db::items::Resolution::Sd => Self::Sd,
-            truckbed_db::items::Resolution::Hd => Self::Hd,
-            truckbed_db::items::Resolution::FullHd => Self::Fhd,
-            truckbed_db::items::Resolution::Uhd => Self::Uhd,
+            truckbed_db::filter::Resolution::Sd => Self::Sd,
+            truckbed_db::filter::Resolution::Hd => Self::Hd,
+            truckbed_db::filter::Resolution::FullHd => Self::Fhd,
+            truckbed_db::filter::Resolution::Uhd => Self::Uhd,
         }
     }
 }
@@ -1654,7 +1653,7 @@ impl FilterGroup {
     }
 
     /// Checks the rules and turns them into the database's filter (a message on bad input).
-    pub fn to_db(&self) -> Result<truckbed_db::items::FilterExpr, String> {
+    pub fn to_db(&self) -> Result<truckbed_db::filter::FilterExpr, String> {
         let mut rules = 0;
         self.convert(1, &mut rules)
     }
@@ -1663,8 +1662,8 @@ impl FilterGroup {
         &self,
         depth: usize,
         rules: &mut usize,
-    ) -> Result<truckbed_db::items::FilterExpr, String> {
-        use truckbed_db::items::FilterExpr;
+    ) -> Result<truckbed_db::filter::FilterExpr, String> {
+        use truckbed_db::filter::FilterExpr;
         if depth > MAX_FILTER_DEPTH {
             return Err(format!(
                 "filter groups nest at most {MAX_FILTER_DEPTH} deep"
@@ -1690,8 +1689,8 @@ impl FilterGroup {
 }
 
 impl FilterRule {
-    fn to_db(&self) -> Result<truckbed_db::items::FilterRule, String> {
-        use truckbed_db::items::{Cmp, FilterRule as R};
+    fn to_db(&self) -> Result<truckbed_db::filter::FilterRule, String> {
+        use truckbed_db::filter::{Cmp, FilterRule as R};
         let field = serde_json::to_value(self.field).unwrap_or_default();
         let field = field.as_str().unwrap_or("?");
         let bad_op = || format!("{field} can't use {:?}", self.op);

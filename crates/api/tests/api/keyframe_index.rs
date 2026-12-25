@@ -2,7 +2,7 @@
 //! time (migration 0028).
 
 use crate::common::{Harness, movie};
-use truckbed_db::{items, sqlx};
+use truckbed_db::{media, sqlx};
 
 #[tokio::test]
 async fn indexes_that_may_be_off_are_made_again_and_the_others_kept() {
@@ -21,17 +21,17 @@ async fn indexes_that_may_be_off_are_made_again_and_the_others_kept() {
     let mut files = Vec::new();
     for (title, keyframes, _) in &cases {
         let (_, item) = movie(&h, title).await;
-        let file = items::files_for_item(db, item).await.unwrap()[0].id;
-        items::set_keyframes(db, file, keyframes).await.unwrap();
+        let file = media::files_for_item(db, item).await.unwrap()[0].id;
+        media::set_keyframes(db, file, keyframes).await.unwrap();
         files.push(file);
     }
     let migration = include_str!("../../../db/migrations/0028_keyframes_from_start.sql");
     sqlx::raw_sql(migration).execute(db.pool()).await.unwrap();
     for ((title, keyframes, kept), file) in cases.iter().zip(files) {
-        let stored = items::keyframes(db, file).await.unwrap();
+        let stored = media::keyframes(db, file).await.unwrap();
         let expected = kept.then(|| keyframes.to_vec());
         assert_eq!(stored, expected, "{title}");
-        let at = items::file(db, file).await.unwrap().unwrap().keyframes_at;
+        let at = media::file(db, file).await.unwrap().unwrap().keyframes_at;
         assert_eq!(at.is_some(), *kept, "{title}: waits for the index");
     }
 }

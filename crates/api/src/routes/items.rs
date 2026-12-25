@@ -10,7 +10,10 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind, PlayMode};
-use truckbed_db::items::{self, GenreSection, ListQuery, SortBy};
+use truckbed_db::filter::{GenreSection, ListQuery, SortBy};
+use truckbed_db::images;
+use truckbed_db::items;
+use truckbed_db::media;
 use truckbed_db::user_data;
 
 use crate::dto::{
@@ -308,10 +311,10 @@ pub async fn get_item(
         .ok_or_else(|| ApiError::not_found("item"))?;
     let data = user_data::get(&state.db, current.user.id, id).await?;
     let mut files = Vec::new();
-    for file in items::files_for_item(&state.db, id).await? {
-        let streams = items::streams(&state.db, file.id).await?;
-        let subs = items::external_subtitles(&state.db, file.id).await?;
-        let chapters = items::chapters(&state.db, file.id).await?;
+    for file in media::files_for_item(&state.db, id).await? {
+        let streams = media::streams(&state.db, file.id).await?;
+        let subs = media::external_subtitles(&state.db, file.id).await?;
+        let chapters = media::chapters(&state.db, file.id).await?;
         files.push(MediaFileDto::new(
             file,
             streams,
@@ -566,7 +569,7 @@ pub async fn image(
     request: Request<Body>,
 ) -> ApiResult<Response> {
     visible_item(&state, &current, id).await?;
-    let image = items::image(&state.db, id, kind)
+    let image = images::image(&state.db, id, kind)
         .await?
         .ok_or_else(|| ApiError::not_found("image"))?;
     let source = PathBuf::from(&image.path);
@@ -701,7 +704,7 @@ pub async fn stream(
         .filter(|p| params.file_id.is_none_or(|file_id| file_id == p.file_id))
         .filter(|p| state.playbacks.touch(&p.id, current.user.id, id))
         .ok_or_else(|| ApiError::not_found("playback session"))?;
-    let file = items::files_for_item(&state.db, id)
+    let file = media::files_for_item(&state.db, id)
         .await?
         .into_iter()
         .find(|f| f.id == playback.file_id)

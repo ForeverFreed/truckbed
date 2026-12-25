@@ -119,14 +119,14 @@ async fn series_next_episode_and_user_track_preferences() {
 #[tokio::test]
 async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
     use truckbed_core::model::StreamKind;
-    use truckbed_db::items::{self, Chapter, MediaStream, ProbeResult};
+    use truckbed_db::media::{self, Chapter, MediaStream, ProbeResult};
     let h = Harness::new().await;
     let admin = h.admin().await;
     let db = h.state.db.pool();
     let lib: i64 = sqlx::query_scalar("INSERT INTO libraries (name, kind, created_at, updated_at) VALUES ('Movies', 'movies', 0, 0) RETURNING id").fetch_one(db).await.unwrap();
     let item: i64 = sqlx::query_scalar("INSERT INTO items (library_id, kind, identity, title, sort_title, created_at, updated_at) VALUES (?, 'movie', 'chapter-test', 'Movie', 'movie', 0, 0) RETURNING id").bind(lib).fetch_one(db).await.unwrap();
     let file: i64 = sqlx::query_scalar("INSERT INTO media_files (item_id, path, size, mtime_ms, created_at, updated_at) VALUES (?, '/chapter.mp4', 1, 0, 0, 0) RETURNING id").bind(item).fetch_one(db).await.unwrap();
-    items::set_probe(
+    media::set_probe(
         &h.state.db,
         file,
         &ProbeResult {
@@ -535,7 +535,7 @@ async fn images_are_resized_and_cached() {
             .unwrap()[0]
             .id;
     // NoMetadata is used here, so register the local poster directly.
-    truckbed_db::items::set_image(
+    truckbed_db::images::set_image(
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,
@@ -553,7 +553,7 @@ async fn images_are_resized_and_cached() {
         summary["images"][0].get("color").is_none(),
         "no color until computed"
     );
-    truckbed_db::items::set_image_color(
+    truckbed_db::images::set_image_color(
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,
@@ -566,7 +566,7 @@ async fn images_are_resized_and_cached() {
         .await
         .json_ok();
     assert_eq!(summary["images"][0]["color"], "#6d28d9");
-    truckbed_db::items::set_image_color(
+    truckbed_db::images::set_image_color(
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,
@@ -648,7 +648,7 @@ impl Samples {
         .await
         .unwrap()
         {
-            for f in truckbed_db::items::files_for_item(&h.state.db, item.id)
+            for f in truckbed_db::media::files_for_item(&h.state.db, item.id)
                 .await
                 .unwrap()
             {
@@ -656,7 +656,7 @@ impl Samples {
                     .keyframes(std::path::Path::new(&f.path), Duration::from_secs(60))
                     .await
                     .unwrap();
-                truckbed_db::items::set_keyframes(&h.state.db, f.id, &kf)
+                truckbed_db::media::set_keyframes(&h.state.db, f.id, &kf)
                     .await
                     .unwrap();
             }
@@ -1523,7 +1523,7 @@ async fn a_file_that_cannot_be_analyzed_now_is_not_the_files_fault() {
                 .await
                 .json_at(status);
             assert_eq!(answer["code"], code, "{attempt}: {answer}");
-            let refused = truckbed_db::items::probe_error_count(&h.state.db, library)
+            let refused = truckbed_db::media::probe_error_count(&h.state.db, library)
                 .await
                 .unwrap();
             assert_eq!(refused, stored, "{attempt}: {ffprobe}");

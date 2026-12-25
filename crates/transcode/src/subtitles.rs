@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::process::Command;
 use truckbed_core::model::StreamKind;
-use truckbed_db::items::{ExternalSubtitle, MediaStream};
+use truckbed_db::media::{ExternalSubtitle, MediaStream};
 use truckbed_library::probe::INPUT_PROTOCOLS;
 use utoipa::ToSchema;
 
