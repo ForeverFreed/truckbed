@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
-import { openPlayer, setUp, signIn } from "./fixtures";
+import { openPlayer, setUp, showControls, signIn } from "./fixtures";
 import { touchTargetTests } from "./targets";
 import { idle, opened, settled } from "./wait";
 
@@ -239,6 +239,7 @@ test("a tap on the picture plays and pauses nothing; a mouse click on it does", 
   const playing = async () => !(await engine(page)).paused;
 
   // A panel over the picture takes its own taps.
+  await showControls(page);
   await page.getByRole("button", { name: "Playback information" }).tap();
   const panel = page.getByRole("complementary", { name: "Playback information" });
   await touch(page, await center(panel));

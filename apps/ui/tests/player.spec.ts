@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, installFakeShell, leavePlayer, playDirect, sessionOf } from "./fakePlayer";
-import { openPlayer, setUp } from "./fixtures";
+import { openPlayer, setUp, showControls } from "./fixtures";
 import { hold, refuse } from "./hold";
 import { idle } from "./wait";
 
@@ -38,6 +38,7 @@ test("a shell's player drives the player screen", async ({ page }) => {
   const pause = page.getByRole("button", { name: "Pause", exact: true });
   await expect(pause).toBeVisible();
   await expect(page.getByText("0:00 / 1:00")).toBeVisible();
+  await showControls(page);
   await pause.click();
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __fakePlayer: { paused: boolean } }).__fakePlayer.paused)).toBe(true);
@@ -124,6 +125,7 @@ test("hovering the scrub bar shows the time a click would seek to", async ({ pag
   const preview = bar.locator("[data-slider-preview]");
   await expect(preview).toHaveCount(0);
   const box = (await bar.boundingBox())!;
+  await showControls(page);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(preview).toContainText("0:10");
   await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
@@ -147,6 +149,7 @@ test("a click on the scrub bar moves it there once, without flashing back", asyn
   });
   const bar = thumb.locator("xpath=ancestor::*[@data-orientation][last()]");
   const box = (await bar.boundingBox())!;
+  await showControls(page);
   await page.mouse.click(box.x + box.width * 0.75, box.y + box.height / 2);
   // The seek lands (15 s of 20) and playback or the paused frame settles there.
   await expect.poll(() => page.evaluate(() => { const v = document.querySelector("video")!; return v.seeking ? 0 : v.currentTime; }), { timeout: 15_000 }).toBeGreaterThan(14);
@@ -415,6 +418,7 @@ test("a viewer's default languages pick the audio and subtitles a title starts w
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
   expect(bodies.map((b) => b.audioStreamIndex)).toEqual([german!.index]);
 
+  await showControls(page);
   await page.getByRole("button", { name: "Subtitles" }).click();
   await expect(page.getByRole("menuitemradio", { name: /^Spanish/ })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
@@ -689,6 +693,7 @@ test("without renditions, the quality menu offers resolutions below the source's
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
 
   // The sample is 1080p: Auto plays that, so 1080p isn't offered again. Labels are resolutions.
+  await showControls(page);
   await page.getByRole("button", { name: "Quality" }).click();
   // Auto names what it plays: the source's own picture (the sample is remuxed), nothing to switch to yet.
   await expect(page.getByRole("menuitemradio")).toHaveText(["Source", "720p", "480p", "360p"]);
@@ -724,6 +729,7 @@ test("a lower quality after a failure is a fixed pick among the renditions, and 
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(3);
   // The capped session's best rendition under 480p is held (the fake offers 360/720/1080).
   await expect.poll(async () => (await fakeLog(page)).levels).toEqual([0]);
+  await showControls(page);
   await page.getByRole("button", { name: "Quality" }).click();
   await expect(page.getByRole("menuitemradio", { name: "360p", exact: true })).toHaveAttribute("aria-checked", "true");
   // Auto under a capped session starts an uncapped one, rather than adapting under the cap.
@@ -785,6 +791,7 @@ test("the admin sees a direct play while it plays, and its state follows a pause
   expect(row).toMatchObject({ mode: "direct", username: "player-direct-listed", itemId: movie, client: "playwright", positionMs: 12_000 });
   expect(Math.abs(Date.now() - row.startedAt)).toBeLessThan(120_000);
 
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect.poll(state).toBe("paused");
   await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -804,6 +811,7 @@ test("progress reports name the session and say what the player is doing, also w
 
   await expect.poll(() => sent("playing"), { message: `a report while playing: ${JSON.stringify(reports)}` }).toBeGreaterThan(0);
   // A pause is said at once, at the position already reported.
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect.poll(() => sent("paused"), { message: `a report of the pause: ${JSON.stringify(reports)}` }).toBeGreaterThan(0);
   // And again by the 10 s timer, while still paused.
@@ -1114,6 +1122,7 @@ test("a title paused at its very start is reported like any other, and kept out 
   const state = async () => (await playing(admin)).find((x) => x.id === session)?.state ?? "not listed";
   const at = (reported: string) => sent.reports.filter((r) => r.state === reported && r.positionMs === 0 && r.sessionId === session).length;
 
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect.poll(() => at("paused"), "the pause is said at once").toBe(1);
   await expect.poll(state).toBe("paused");
@@ -1122,6 +1131,7 @@ test("a title paused at its very start is reported like any other, and kept out 
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => at("playing")).toBe(1);
   await expect.poll(state).toBe("playing");
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect.poll(state).toBe("paused");
   await leavePlayer(page);
@@ -1146,6 +1156,7 @@ test("a title paused for too long at 0:00 says so, and Try again starts it there
   await page.goto(`/item/${movie}`);
   await page.goto(`/play/${movie}?t=8`);
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await page.keyboard.press("0");
   await expect(page.getByText("0:00 / 1:00")).toBeVisible();
@@ -1242,13 +1253,10 @@ test("the Activity table shows a direct play's state and device, and its address
     }).toPass({ timeout: 10_000 });
     await expect(row).toContainText("Playing");
     await expect(row).toContainText("Direct");
-    // The viewer's controls have hidden themselves while the admin looked, or are about to, and
-    // hidden controls take no clicks. Moving the mouse shows them again.
+    // The viewer's controls have hidden themselves while the admin looked, or are about to.
     const pause = page.getByRole("button", { name: "Pause", exact: true });
     await expect(pause).toHaveCSS("pointer-events", "none");
-    const view = page.viewportSize()!;
-    await page.mouse.move(view.width / 2, view.height / 2);
-    await page.mouse.move(view.width / 2 + 20, view.height / 2 + 20);
+    await showControls(page);
     await pause.click();
     await expect(row).toContainText("Paused");
 

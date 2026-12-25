@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
-import { openPlayer, signIn, signInAs } from "./fixtures";
+import { openPlayer, showControls, signIn, signInAs } from "./fixtures";
 import { opened, settled } from "./wait";
 
 /**
@@ -22,6 +22,7 @@ test("the player's panels, menus and tooltips are as wide as designed", async ({
   await installDirectShell(page);
   await openPlayer(page, episode, { orResume: true });
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
 
   const details = page.getByRole("button", { name: "Playback information" });

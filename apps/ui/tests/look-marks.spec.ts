@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
-import { openPlayer, signIn, signInAs } from "./fixtures";
+import { openPlayer, showControls, signIn, signInAs } from "./fixtures";
 import { contrast, drawn, expectContrast, MARK, paint, themed, token, type Rgb } from "./look";
 import { settled } from "./wait";
 
@@ -107,6 +107,7 @@ test("Subtitles and Playback info have a bar under the icon when they are on, ov
   await openPlayer(page, movie, { orResume: true });
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
   // Paused, the controls stay.
+  await showControls(page);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   const subtitles = page.getByRole("button", { name: "Subtitles", exact: true });
   const details = page.getByRole("button", { name: "Playback information" });

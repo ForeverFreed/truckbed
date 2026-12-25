@@ -5,7 +5,7 @@ import { settled } from "./wait";
 
 /**
  * What many specs share: signing in through the API, the users a test makes for itself, the
- * screen checks (`audit`, `trackErrors`) and opening the player.
+ * screen checks (`audit`, `trackErrors`), opening the player and reaching its controls.
  */
 
 /** The admin's password; the accounts that tests make for themselves use it too. */
@@ -87,4 +87,17 @@ export async function openPlayer(page: Page, item: number, { orResume = false } 
     : page.getByRole("link", { name: "Play", exact: true });
   await play.click();
   await expect(page).toHaveURL(/\/play\/\d+/);
+}
+
+/**
+ * Has the player show its controls, by moving the mouse. For a click on one that comes after a wait
+ * while the title plays: they hide 3 s after the last input and then take no clicks, and
+ * Playwright's own click doesn't move the mouse while the picture is in the way.
+ */
+export async function showControls(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  // Two moves: the mouse may be where the first one goes.
+  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.move(width / 2 + 20, height / 2 + 20);
+  await expect(page.getByRole("slider", { name: "Seek" })).not.toHaveCSS("pointer-events", "none");
 }
