@@ -1,3 +1,4 @@
+/* Its edge is the shared one (`shared.edge`), inside the padding. */
 .trigger {
   display: inline-flex;
   align-items: center;
@@ -5,9 +6,8 @@
   gap: var(--space-2);
   inline-size: 100%;
   min-block-size: var(--control-md);
-  padding-inline-start: var(--space-3);
-  padding-inline-end: var(--space-2);
-  border: 0;
+  padding-inline-start: calc(var(--space-3) - var(--hairline));
+  padding-inline-end: calc(var(--space-2) - var(--hairline));
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-1);

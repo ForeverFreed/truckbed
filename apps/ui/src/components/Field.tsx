@@ -55,12 +55,12 @@ export function Field({
 
 /** Text input (also password, number, search). */
 export function TextInput({ className, mono, ...props }: ComponentProps<"input"> & { mono?: boolean }) {
-  return <input className={cx(s.input, mono && s.mono, className)} {...props} />;
+  return <input className={cx(s.input, shared.edge, mono && s.mono, className)} {...props} />;
 }
 
 /** Multi-line text (e.g. a list, one entry per line). */
 export function TextArea({ className, mono, ...props }: ComponentProps<"textarea"> & { mono?: boolean }) {
-  return <textarea className={cx(s.input, s.textarea, mono && s.mono, className)} {...props} />;
+  return <textarea className={cx(s.input, shared.edge, s.textarea, mono && s.mono, className)} {...props} />;
 }
 
 /**

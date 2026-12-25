@@ -48,21 +48,15 @@
   margin-block-start: var(--hairline);
 }
 
+/* Its edge is the shared one (`shared.edge`). */
 .input {
   inline-size: 100%;
   min-block-size: var(--control-md);
   padding-inline-start: var(--space-3);
   padding-inline-end: var(--space-3);
-  border: var(--hairline) solid transparent;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-1);
-}
-
-/* The hover edge is for a field at rest. A focused field shows only the global ring
-   (base.css) and an invalid one keeps its danger border, with or without the pointer on it. */
-.input:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
-  border-color: var(--border);
 }
 
 /* A search field's clear button is the app's own (routes/ClearSearch.tsx): the browser's can't be
@@ -79,11 +73,6 @@
 .input:disabled {
   cursor: not-allowed;
   opacity: 0.6;
-}
-
-/* An invalid field keeps its danger border while focused; the ring sits outside it. */
-.input[aria-invalid="true"] {
-  border-color: var(--danger);
 }
 
 .mono {

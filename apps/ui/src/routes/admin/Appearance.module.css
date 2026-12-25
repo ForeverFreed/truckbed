@@ -136,13 +136,12 @@
   gap: var(--space-2);
 }
 
-/* The browser's color picker, shown as a square of the color. */
+/* The browser's color picker, shown as a square of the color with a field's edge (`shared.edge`). */
 .well {
   flex: none;
   inline-size: var(--control-md);
   block-size: var(--control-md);
   padding: 0;
-  border: var(--hairline) solid var(--border);
   border-radius: var(--radius-sm);
   background: none;
   cursor: pointer;

@@ -2,6 +2,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { Select as S } from "radix-ui";
 import { useContext } from "react";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import { Icon } from "./Icon";
 import { InDialog, usePortalContainer } from "./portal";
 import s from "./Select.module.css";
@@ -34,7 +35,7 @@ export function Select({
   const inDialog = useContext(InDialog);
   return (
     <S.Root value={value} onValueChange={onValueChange} disabled={disabled}>
-      <S.Trigger className={s.trigger} id={id} aria-label={ariaLabel} aria-describedby={describedBy}>
+      <S.Trigger className={cx(s.trigger, shared.edge)} id={id} aria-label={ariaLabel} aria-describedby={describedBy}>
         <S.Value />
         <S.Icon className={s.chevron}>
           <Icon icon={ChevronDown} size="sm" />
