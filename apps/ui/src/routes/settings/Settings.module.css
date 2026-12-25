@@ -336,6 +336,13 @@
   gap: var(--space-2);
 }
 
+/* While the bar shows, what gets the focus above it scrolls clear of it (`lib/clearOfBar.ts`, which
+   measures the bar). Not a scroll padding of the page: that scrolls it for what is stuck there too,
+   the bar's own buttons and the sub-nav. */
+.withBar > :not(.saveBar) * {
+  scroll-margin-block-end: calc(var(--edge-bottom) + var(--save-bar-h, 0px) + var(--space-3));
+}
+
 /* ---- notices ---- */
 .areaNotice {
   margin: var(--space-5) var(--page-gutter) 0;

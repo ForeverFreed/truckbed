@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { NEEDS_FIXING, openTranscoding, saveBar as bar } from "./settings";
+import { NEEDS_FIXING, openServerPage, saveBar as bar } from "./settings";
 import { settled } from "./wait";
 
 /**
@@ -12,7 +12,7 @@ const advanced = (page: Page) => page.getByRole("main").getByRole("button", { na
 const qualities = (page: Page) => page.getByLabel("Qualities per playback");
 
 test("an invalid value inside the closed Advanced section is shown and focused", async ({ page }) => {
-  const saves = await openTranscoding(page);
+  const saves = await openServerPage(page, "transcoding");
   await advanced(page).click();
   await qualities(page).fill("0");
   await advanced(page).click();
@@ -40,7 +40,7 @@ test("an invalid value inside the closed Advanced section is shown and focused",
 });
 
 test("the first invalid field on the page gets focus, not the first one edited", async ({ page }) => {
-  const saves = await openTranscoding(page);
+  const saves = await openServerPage(page, "transcoding");
   await advanced(page).click();
   await qualities(page).fill("0");
   const conversions = page.getByLabel("Conversions at once on the processor");
@@ -54,7 +54,7 @@ test("the first invalid field on the page gets focus, not the first one edited",
 });
 
 test("a valid page says nothing about fixing and leaves Advanced closed", async ({ page }) => {
-  const saves = await openTranscoding(page);
+  const saves = await openServerPage(page, "transcoding");
   await page.getByLabel("Conversions at once on the processor").fill("3");
   await expect(bar(page)).toBeVisible();
   await save(page);

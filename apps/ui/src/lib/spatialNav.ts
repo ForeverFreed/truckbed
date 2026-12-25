@@ -47,7 +47,7 @@ function usable(el: HTMLElement): boolean {
 
 const candidates = (scope: HTMLElement) => Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(usable);
 
-const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Focus `el` and bring it into view (smoothly unless reduced motion; rows scroll sideways). */
 function focusInto(el: HTMLElement, center = false) {

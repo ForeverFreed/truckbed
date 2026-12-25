@@ -1,7 +1,7 @@
-import type { components, SettingsView } from "@truckbed/api-client";
+import type { components } from "@truckbed/api-client";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { signIn, signInAs } from "./fixtures";
-import { NEEDS_FIXING, openTranscoding, saveBar } from "./settings";
+import { NEEDS_FIXING, openServerPage, saveBar, withoutDescription } from "./settings";
 import { idle, opened, settled } from "./wait";
 
 /**
@@ -46,7 +46,7 @@ for (const way of WAYS) {
     needsTouch(way, info);
     // Low enough for the page to scroll, however many rows it has.
     await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 });
-    await openTranscoding(page);
+    await openServerPage(page, "transcoding");
     await processor(page).fill("0");
     await expect(saveBar(page)).toBeVisible();
     await idle(page);
@@ -68,15 +68,8 @@ for (const way of WAYS) {
 
   test(`a ${way} on the button right below an invalid field reaches it, and the error shows after it`, async ({ page }, info) => {
     needsTouch(way, info);
-    // Without a description the error is a line of its own, which pushes what is below down.
-    await page.route("**/api/v1/settings", async (route) => {
-      const response = await route.fetch();
-      const view = (await response.json()) as SettingsView;
-      const { properties } = view.schema as { properties?: Record<string, { properties: Record<string, { description?: string }> }> };
-      delete properties!.transcoding!.properties.max_cpu_transcodes!.description;
-      return route.fulfill({ response, json: view });
-    });
-    await openTranscoding(page);
+    await withoutDescription(page, "transcoding", "max_cpu_transcodes");
+    await openServerPage(page, "transcoding");
     const reset = page.getByRole("button", { name: "Reset to default: Conversions at once on the graphics card" });
     await card(page).fill("3");
     await processor(page).fill("0");
@@ -93,7 +86,7 @@ for (const way of WAYS) {
 
   test(`a ${way} on Save changes isn't lost when the bar grows under it`, async ({ page }, info) => {
     needsTouch(way, info);
-    await openTranscoding(page);
+    await openServerPage(page, "transcoding");
     await processor(page).fill("0");
     const save = saveBar(page).getByRole("button", { name: "Save changes" });
     await press(page, way, await edge(save, "bottom"));
@@ -132,7 +125,7 @@ for (const way of WAYS) {
 }
 
 test("the error waits for the release, also of a press that ends somewhere else", async ({ page }) => {
-  await openTranscoding(page);
+  await openServerPage(page, "transcoding");
   await processor(page).fill("0");
   await toMiddle(advanced(page));
   const from = await edge(advanced(page), "top");
@@ -151,7 +144,7 @@ test("the error waits for the release, also of a press that ends somewhere else"
 
 test("the error waits for a tap's mouse events, also when they come a frame after the finger", async ({ page }, info) => {
   needsTouch("tap", info);
-  await openTranscoding(page);
+  await openServerPage(page, "transcoding");
   await processor(page).fill("0");
   await toMiddle(advanced(page));
   // On a busy device the browser draws between the finger's events and the mouse events: here it always does.
@@ -182,7 +175,7 @@ test("the error waits for a tap's mouse events, also when they come a frame afte
 });
 
 test("the error waits for a press that opens a list, which has no mouse events", async ({ page }) => {
-  await openTranscoding(page);
+  await openServerPage(page, "transcoding");
   await processor(page).fill("0");
   const select = page.getByRole("combobox", { name: "Graphics card", exact: true });
   await toMiddle(select);
@@ -200,7 +193,7 @@ test("the error waits for a press that opens a list, which has no mouse events",
 });
 
 test("a press the browser takes over, or whose release it keeps to itself, still ends", async ({ page }) => {
-  await openTranscoding(page);
+  await openServerPage(page, "transcoding");
   const learnMore = page.getByRole("link", { name: "Learn more about Conversions at once on the processor" });
   // A link that is pressed and moved is dragged: the page gets no release.
   await processor(page).fill("0");
@@ -231,7 +224,7 @@ test("a press the browser takes over, or whose release it keeps to itself, still
 });
 
 test("leaving by keys shows the error at once", async ({ page }, info) => {
-  await openTranscoding(page);
+  await openServerPage(page, "transcoding");
   // A remote leaves with its arrows.
   const tab = { key: "Tab", value: "0" };
   for (const { key, value } of info.project.name === "tv" ? [tab, { key: "ArrowDown", value: "-1" }] : [tab]) {
@@ -245,7 +238,7 @@ test("leaving by keys shows the error at once", async ({ page }, info) => {
 });
 
 test("what the press does comes before the check: Discard leaves no error", async ({ page }) => {
-  await openTranscoding(page);
+  await openServerPage(page, "transcoding");
   const before = await processor(page).inputValue();
   await processor(page).fill("0");
   await saveBar(page).getByRole("button", { name: "Discard" }).click();
