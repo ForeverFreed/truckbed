@@ -75,7 +75,8 @@ async function expectBadge(badge: Locator, status: string, what: string) {
   expectContrast(dot.fill, at.fill, MARK, `${what}: the dot`);
 }
 
-test("a status badge says its status in main text, with a dot or an icon in its color", async ({ page }, info) => {
+test("a playback's status badge is main text, with a dot or an icon in its color", async ({ page }, info) => {
+  test.skip(info.project.name === "xs", "a phone starts with two columns; the badges are in the others");
   await signIn(page);
   const inEachTheme = await themed(page);
   await page.route("**/api/v1/events*", (route) => route.fulfill({ status: 503, body: "" }));
@@ -83,21 +84,22 @@ test("a status badge says its status in main text, with a dot or an icon in its 
   await page.goto("/admin/activity");
   const table = page.getByRole("table", { name: "Playing now" });
   await expect(table.getByRole("row").filter({ hasText: "viewer-playing" })).toBeVisible();
-  // A phone starts with two columns; the badges are in the others.
-  if (info.project.name !== "xs") {
-    await settled(page);
-    const [playing, buffering] = [table.getByText("Playing", { exact: true }), table.getByText("Buffering", { exact: true })];
-    await inEachTheme(async (theme) => {
-      await expectBadge(playing, "--success", `Playing in ${theme}`);
-      await expectBadge(buffering, "--info", `Buffering in ${theme}`);
-    });
-    // The dot takes room before the words, which are whole.
-    for (const badge of [playing, buffering]) {
-      const [cell, own] = [(await badge.locator("xpath=..").boundingBox())!, (await badge.boundingBox())!];
-      expect(own.x + own.width, "the badge fits its column").toBeLessThanOrEqual(cell.x + cell.width);
-    }
+  await settled(page);
+  const [playing, buffering] = [table.getByText("Playing", { exact: true }), table.getByText("Buffering", { exact: true })];
+  await inEachTheme(async (theme) => {
+    await expectBadge(playing, "--success", `Playing in ${theme}`);
+    await expectBadge(buffering, "--info", `Buffering in ${theme}`);
+  });
+  // The dot takes room before the words, which are whole.
+  for (const badge of [playing, buffering]) {
+    const [cell, own] = [(await badge.locator("xpath=..").boundingBox())!, (await badge.boundingBox())!];
+    expect(own.x + own.width, "the badge fits its column").toBeLessThanOrEqual(cell.x + cell.width);
   }
+});
 
+test("a plugin's status badge is main text, with a dot or an icon in its color", async ({ page }) => {
+  await signIn(page);
+  const inEachTheme = await themed(page);
   const plugins = [plugin("a", "enabled", null), plugin("b", "needs_approval", null), plugin("c", "disabled", "task failed")];
   await page.route("**/api/v1/plugins", (route) => route.fulfill({ json: { enabled: true, allowScripts: false, directory: "/config/data/plugins", plugins, broken: [] } }));
   await page.goto("/admin/plugins");
@@ -109,7 +111,11 @@ test("a status badge says its status in main text, with a dot or an icon in its 
     await expectBadge(stateOf("b"), "--warning", `a plugin to approve in ${theme}`);
     await expectBadge(stateOf("c"), "--danger", `a plugin that stopped in ${theme}`);
   });
+});
 
+test("the badge of the device in use is main text, with a dot or an icon in its color", async ({ page }) => {
+  await signIn(page);
+  const inEachTheme = await themed(page);
   await page.goto("/settings/devices");
   const here = page.getByText("This device", { exact: true });
   await expect(here).toBeVisible();
