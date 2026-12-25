@@ -45,7 +45,7 @@ export function bestLevelAtMost(levels: readonly PlayerLevel[], maxHeight: numbe
   return best;
 }
 
-/** What the engine is doing, as progress reports say it. A finished title counts as paused. */
+/** What the engine is doing, as progress reports say it. The last one, of a finished title, says paused. */
 export function playbackState(p: Pick<Player, "paused" | "ended" | "loading">): PlaybackState {
   if (p.paused || p.ended) return "paused";
   return p.loading ? "buffering" : "playing";
@@ -64,6 +64,15 @@ export type SentReport = { positionMs: number; state: PlaybackState | null };
 /** Whether a report says something the last one didn't: a new state, or a position at least a second away. */
 export function reportIsNews(last: SentReport, positionMs: number, state: PlaybackState): boolean {
   return !((last.state === null || state === last.state) && Math.abs(positionMs - last.positionMs) < 1000);
+}
+
+/**
+ * Whether there is anything to report at 0:00: a pause, because the reports of a paused player are
+ * what keeps its playback, and (`saidPaused`) what follows a pause that was reported. A stream that
+ * is starting up is at 0:00 too, and says `paused` until its first frame plays: that is no pause.
+ */
+export function reportsAtStart(p: Pick<Player, "paused" | "ended" | "loading">, saidPaused: boolean): boolean {
+  return saidPaused || (playbackState(p) === "paused" && !p.loading);
 }
 
 /** Why playback stopped, as the player screen tells it (`PlayerFailure`). */

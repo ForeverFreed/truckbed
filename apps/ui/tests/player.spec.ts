@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, installFakeShell, leavePlayer, playDirect, sessionOf } from "./fakePlayer";
 import { openPlayer, setUp } from "./fixtures";
+import { hold } from "./hold";
 import { idle } from "./wait";
 
 /**
@@ -754,6 +755,287 @@ test("a session ended while paused starts again at the next play, not under the 
   const carried = sessionOf(second.url);
   expect(carried).not.toBe(session);
   await expect.poll(async () => (await playing(admin)).find((x) => x.id === carried)?.state ?? "not listed").toBe("playing");
+  await leavePlayer(page);
+});
+
+/** What the page tells the server of its playbacks, in the order sent: starts, reports and ends. */
+function recordPlaybacks(page: Page) {
+  const starts: { startMs: number }[] = [];
+  const reports: Report[] = [];
+  /** The sessions the page ended. */
+  const ends: string[] = [];
+  const order: ("start" | "report" | "end")[] = [];
+  page.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() === "POST" && /^\/api\/v1\/items\/\d+\/playback$/.test(path)) {
+      starts.push(r.postDataJSON() as { startMs: number });
+      order.push("start");
+    } else if (r.method() === "POST" && /^\/api\/v1\/items\/\d+\/progress$/.test(path)) {
+      reports.push(r.postDataJSON() as Report);
+      order.push("report");
+    } else if (r.method() === "DELETE" && path.startsWith("/api/v1/playback/")) {
+      ends.push(path.slice("/api/v1/playback/".length));
+      order.push("end");
+    }
+  });
+  return { starts, reports, ends, order };
+}
+
+type Engine = { __fakePlayer: { finish(): void; fail(kind: string): void; retry?: () => void } };
+/** The fake engine plays the title to its end. */
+const finish = (page: Page) => page.evaluate(() => (window as unknown as Engine).__fakePlayer.finish());
+/** A request made now is answered: one the page sent before it would have been seen. */
+const requestsSeen = async (page: Page) => expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
+
+/**
+ * Plays the sample movie to its end in the browser's own engine, from 0:08: not from the start, so
+ * starting over is told apart from starting where it did the first time. The stream is the
+ * repackaged original alone, which takes none of the shared server's conversion slots.
+ */
+async function playToEnd(page: Page, admin: APIRequestContext, username: string) {
+  const movie = await setUp(page, username);
+  const sent = recordPlaybacks(page);
+  const mine = async () => (await playing(admin)).filter((x) => x.username === username);
+  const video = () => page.evaluate(() => ({ at: document.querySelector("video")?.currentTime ?? 0, ended: document.querySelector("video")?.ended ?? false }));
+  await oneRendition(page);
+  await page.goto(`/item/${movie}`);
+  await page.goto(`/play/${movie}?t=8`);
+  await expect.poll(async () => (await video()).at, { timeout: 15_000 }).toBeGreaterThan(8.2);
+  const session = (await mine())[0]!.id;
+  await page.keyboard.press("9"); // 18 s of 20
+  await expect.poll(async () => (await video()).ended, { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => sent.ends, "the finished title's playback is ended").toEqual([session]);
+  await expect.poll(mine, "Activity lists it no more").toEqual([]);
+  /** Leaves the player: the playback that runs then ends too. */
+  const leave = async () => {
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(new RegExp(`/item/${movie}$`));
+    await expect.poll(mine).toEqual([]);
+    // A playlist the player asked for as it left may still be on its way.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  };
+  return { movie, session, sent, mine, video, leave };
+}
+
+test("a title played to its end ends its playback, stays watched, and Play starts it over in a new one", async ({ page, request }, info) => {
+  const { movie, session, sent, mine, video, leave } = await playToEnd(page, await asAdmin(request), `player-end-${info.repeatEachIndex}`);
+  // Its last report, at the title's full length, came first and marks it watched.
+  expect(sent.order.slice(-2)).toEqual(["report", "end"]);
+  const last = sent.reports.slice(-1)[0]!;
+  expect(last).toMatchObject({ sessionId: session, state: "paused" });
+  expect(last.positionMs).toBeGreaterThan(19_900);
+  const item = await page.request.get(`/api/v1/items/${movie}`);
+  expect(item.status()).toBe(200);
+  expect(((await item.json()) as { userData: object }).userData).toEqual({ played: true, positionMs: 0 });
+  // Nothing happens under a viewer who looks at the last frame.
+  await requestsSeen(page);
+  expect(sent.starts).toHaveLength(1);
+  expect((await video()).ended).toBe(true);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => sent.starts.map((x) => x.startMs)).toEqual([8000, 0]);
+  await expect.poll(async () => (await mine()).map((x) => x.state), { timeout: 15_000 }).toEqual(["playing"]);
+  expect((await mine())[0]!.id).not.toBe(session);
+  await expect.poll(async () => (await video()).at, { timeout: 15_000 }).toBeGreaterThan(0.5);
+  expect((await video()).at).toBeLessThan(8);
+  await leave();
+});
+
+test("going back from the end plays on from there in a new playback, in the browser's own player", async ({ page, request }, info) => {
+  const { session, sent, mine, video, leave } = await playToEnd(page, await asAdmin(request), `player-end-middle-${info.repeatEachIndex}`);
+  await page.keyboard.press("5");
+  await expect.poll(() => sent.starts.length).toBe(2);
+  expect(Math.abs(sent.starts[1]!.startMs - 10_000)).toBeLessThan(200);
+  await expect.poll(async () => (await video()).at, { timeout: 15_000 }).toBeGreaterThan(10.5);
+  await expect.poll(async () => (await mine()).map((x) => x.state)).toEqual(["playing"]);
+  expect((await mine())[0]!.id).not.toBe(session);
+  await leave();
+});
+
+test("a finished title is left alone, and steps back from its end start one new playback, after the last of them", async ({ page, request }) => {
+  const movie = await setUp(page, "player-end-back");
+  const admin = await asAdmin(request);
+  await installDirectShell(page);
+  await page.clock.install();
+  const session = await playDirect(page, movie);
+  const sent = recordPlaybacks(page);
+  await finish(page);
+  await expect.poll(() => sent.ends).toEqual([session]);
+  await expect.poll(async () => (await playing(admin)).some((x) => x.id === session)).toBe(false);
+
+  // Left open for ten minutes, the page asks and tells the server nothing about it.
+  const about: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes(session) || r.url().endsWith("/progress")) about.push(`${r.method()} ${r.url()}`);
+  });
+  await page.clock.runFor(600_000);
+  await requestsSeen(page);
+  expect(about).toEqual([]);
+
+  // The old stream has nothing more to give. The last frame stays, and nothing is said. (The
+  // engine can't carry on by itself after an error, like the browser's own player of a file.)
+  await page.evaluate(() => ((window as unknown as Engine).__fakePlayer.retry = undefined));
+  const fail = () => page.evaluate(() => (window as unknown as Engine).__fakePlayer.fail("network"));
+  const lost = page.getByRole("status").filter({ hasText: "Lost connection to the server" });
+  await fail();
+  await idle(page);
+  expect(await lost.count()).toBe(0);
+
+  // Three steps back while the new playback is being started: it starts once, after the last.
+  const start = await hold(page, "**/api/v1/items/*/playback", "POST");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => start.asked.length).toBe(1);
+  await fail();
+  await idle(page);
+  expect(await lost.count()).toBe(0);
+  start.release((route) => route.continue());
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  const second = (await fakeLog(page)).loads[1]!;
+  expect(second.startSec).toBe(30);
+  const again = sessionOf(second.url);
+  expect(again).not.toBe(session);
+  await expect.poll(async () => (await playing(admin)).find((x) => x.id === again)?.state ?? "not listed").toBe("playing");
+  expect(sent.starts).toHaveLength(1);
+  // Nothing more was said of the playback that ended.
+  expect(sent.reports.filter((r) => r.sessionId === session)).toHaveLength(1);
+  await leavePlayer(page);
+  await expect.poll(() => sent.ends).toEqual([session, again]);
+});
+
+test("a finished title's playback ends once the server has its last report, not before", async ({ page }) => {
+  const movie = await setUp(page, "player-end-lost");
+  await installDirectShell(page);
+  const session = await playDirect(page, movie);
+  const sent = recordPlaybacks(page);
+  let lose = true;
+  await page.route("**/api/v1/items/*/progress", (route) => (lose ? route.abort("connectionrefused") : route.fallback()));
+  await finish(page);
+  await expect.poll(() => sent.order).toEqual(["report"]);
+  await requestsSeen(page);
+  expect(sent.ends, "nobody has the position yet").toEqual([]);
+  lose = false;
+  // The timed report brings it.
+  await expect.poll(() => sent.order, { timeout: 15_000 }).toEqual(["report", "report", "end"]);
+  expect(sent.ends).toEqual([session]);
+  expect(sent.reports.map((r) => r.positionMs)).toEqual([sent.reports[0]!.positionMs, sent.reports[0]!.positionMs]);
+  await leavePlayer(page);
+  await requestsSeen(page);
+  expect(sent.ends, "it is ended once").toEqual([session]);
+});
+
+test("a title played again before its end has reached the server goes on in the same playback", async ({ page, request }) => {
+  const movie = await setUp(page, "player-end-again");
+  const admin = await asAdmin(request);
+  await installDirectShell(page);
+  const session = await playDirect(page, movie);
+  const sent = recordPlaybacks(page);
+  const last = await hold(page, "**/api/v1/items/*/progress", "POST");
+  await finish(page);
+  await expect.poll(() => last.asked.length).toBe(1);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.keyboard.press("2");
+  last.release((route) => route.continue());
+  // The report of playing on comes after the answer that would have ended it.
+  await expect.poll(async () => (await playing(admin)).find((x) => x.id === session)?.state ?? "not listed").toBe("playing");
+  await requestsSeen(page);
+  expect(sent.ends).toEqual([]);
+  expect(sent.starts).toEqual([]);
+  await leavePlayer(page);
+  await expect.poll(() => sent.ends).toEqual([session]);
+});
+
+test("a finished episode's playback ends under the prompt for the next one, which starts its own", async ({ page, request }, info) => {
+  const username = `player-end-episode-${info.repeatEachIndex}`;
+  await setUp(page, username);
+  const admin = await asAdmin(request);
+  const found = (await (await page.request.get("/api/v1/search?q=Test%20Pattern%20Show&limit=5")).json()) as { id: number; kind: string }[];
+  const series = found.find((i) => i.kind === "series");
+  expect(series, "the sample show (dev/scripts/gen-media.sh)").toBeTruthy();
+  const first = await page.request.get(`/api/v1/items/${series!.id}/next-episode`);
+  expect(first.status()).toBe(200);
+  const episode = ((await first.json()) as { episode: { id: number } }).episode.id;
+  await installDirectShell(page);
+  const sent = recordPlaybacks(page);
+  const mine = async () => (await playing(admin)).filter((x) => x.username === username).map((x) => x.itemId);
+  const session = await playDirect(page, episode);
+  await expect.poll(mine).toEqual([episode]);
+
+  await finish(page);
+  const prompt = page.getByRole("complementary", { name: "Up next" });
+  await expect(prompt).toBeVisible();
+  await expect.poll(() => sent.ends).toEqual([session]);
+  await expect.poll(mine).toEqual([]);
+  // Canceled, the viewer stays on the finished episode, with no playback.
+  await prompt.getByRole("button", { name: "Cancel" }).click();
+  await expect(prompt).toHaveCount(0);
+  await requestsSeen(page);
+  expect(sent.starts).toHaveLength(1);
+  expect(await mine()).toEqual([]);
+
+  await page.getByRole("button", { name: "Next episode" }).click();
+  await expect(page).not.toHaveURL(new RegExp(`/play/${episode}\\b`));
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  await expect.poll(async () => (await mine()).length).toBe(1);
+  expect(await mine()).not.toContain(episode);
+  expect(sent.ends, "the finished one isn't ended again").toEqual([session]);
+  await leavePlayer(page);
+  await expect.poll(mine).toEqual([]);
+});
+
+test("a title paused at its very start is reported like any other, and kept out of what was watched", async ({ page, request }) => {
+  const movie = await setUp(page, "player-paused-start");
+  const admin = await asAdmin(request);
+  await installDirectShell(page);
+  const sent = recordPlaybacks(page);
+  await openPlayer(page, movie);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  const session = sessionOf((await fakeLog(page)).loads[0]!.url);
+  const state = async () => (await playing(admin)).find((x) => x.id === session)?.state ?? "not listed";
+  const at = (reported: string) => sent.reports.filter((r) => r.state === reported && r.positionMs === 0 && r.sessionId === session).length;
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect.poll(() => at("paused"), "the pause is said at once").toBe(1);
+  await expect.poll(state).toBe("paused");
+  await expect.poll(() => at("paused"), { timeout: 15_000, message: "and again by the timer" }).toBeGreaterThan(1);
+  // Playing on is said at once too, though the position is still the start.
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => at("playing")).toBe(1);
+  await expect.poll(state).toBe("playing");
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect.poll(state).toBe("paused");
+  await leavePlayer(page);
+  await expect.poll(state).toBe("not listed");
+  const item = await page.request.get(`/api/v1/items/${movie}`);
+  expect(item.status()).toBe(200);
+  expect(((await item.json()) as { userData: object }).userData).toEqual({ played: false, positionMs: 0 });
+});
+
+test("a title paused for too long at 0:00 says so, and Try again starts it there", async ({ page }) => {
+  const movie = await setUp(page, "player-paused-start-long");
+  await installDirectShell(page);
+  // The server's answer once the paused timeout has ended the session. The setting is
+  // everyone's, so it isn't saved here: the API tests cover the server's side.
+  let timedOut = false;
+  await page.route("**/api/v1/items/*/progress", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as object;
+    await route.fulfill({ response, json: timedOut ? { ...body, sessionEnded: true, stopReason: "paused_timeout" } : body });
+  });
+  // In at 0:08 and taken back to the start, so "there" isn't where it first started.
+  await page.goto(`/item/${movie}`);
+  await page.goto(`/play/${movie}?t=8`);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.keyboard.press("0");
+  await expect(page.getByText("0:00 / 1:00")).toBeVisible();
+  timedOut = true;
+  const alert = page.getByRole("alert").filter({ hasText: "Playback stopped because it was paused for a long time." });
+  await expect(alert).toBeVisible({ timeout: 15_000 });
+  timedOut = false;
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  expect((await fakeLog(page)).loads[1]!.startSec).toBe(0);
   await leavePlayer(page);
 });
 

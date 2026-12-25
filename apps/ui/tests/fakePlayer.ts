@@ -55,9 +55,17 @@ export function installFakeShell(version: number) {
       emit("ready");
       fake.play();
     },
+    /** From the end it starts over, as a media element does. */
     play() {
+      const over = fake.ended;
+      if (over) {
+        fake.currentTime = 0;
+        fake.ended = false;
+      }
       fake.paused = false;
+      if (over) emit("seeking");
       emit("play");
+      if (over) emit("seeked");
       emit("state");
     },
     pause() {
@@ -67,6 +75,7 @@ export function installFakeShell(version: number) {
     },
     seek(sec: number) {
       fake.currentTime = sec;
+      fake.ended = false;
       fake.bufferedEnd = sec + 12;
       emit("seeking");
       emit("seeked");

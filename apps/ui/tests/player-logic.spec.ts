@@ -5,7 +5,7 @@ import { chapterAt, chapterTickPositions, neighborChapterStartSec } from "../src
 import { MAX_SHOWN, queueMessages } from "../src/lib/playerMessages";
 import { shouldRetry } from "../src/lib/retry";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
-import { bestLevelAtMost, canKeepPlaying, levelCap, offersCap, playbackState, reportIsNews } from "../src/player/decisions";
+import { bestLevelAtMost, canKeepPlaying, levelCap, offersCap, playbackState, reportIsNews, reportsAtStart } from "../src/player/decisions";
 import { STALL_LONG_MS, STALL_WINDOW_MS, StallWatch } from "../src/player/stalls";
 
 // Pure player logic: no page needed, so it runs once, in the `logic` project (playwright.config.ts).
@@ -121,6 +121,19 @@ test("progress reports: only a new state or a position a second away is news", (
   expect(reportIsNews(sent, 12_999, "playing")).toBe(false);
   expect(reportIsNews(sent, 12_000, "paused")).toBe(true);
   expect(reportIsNews(sent, 11_000, "playing")).toBe(true);
+});
+
+test("progress reports at 0:00: a pause and what follows it, not a stream that is starting up", () => {
+  const paused = { paused: true, ended: false, loading: false };
+  const playing = { ...paused, paused: false };
+  expect(reportsAtStart(paused, false)).toBe(true);
+  // An engine says `paused` until its first frame plays.
+  expect(reportsAtStart({ ...paused, loading: true }, false)).toBe(false);
+  expect(reportsAtStart(playing, false)).toBe(false);
+  expect(reportsAtStart({ ...playing, loading: true }, false)).toBe(false);
+  // The server holds it as paused until it is told otherwise.
+  expect(reportsAtStart(playing, true)).toBe(true);
+  expect(reportsAtStart({ ...playing, loading: true }, true)).toBe(true);
 });
 
 test("subtitle offset text and limits", () => {
