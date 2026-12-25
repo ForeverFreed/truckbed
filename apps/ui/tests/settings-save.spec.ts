@@ -37,6 +37,10 @@ test("an invalid value inside the closed Advanced section is shown and focused",
   const saves = await openTranscoding(page);
   await advanced(page).click();
   await qualities(page).fill("0");
+  // Leaving the field makes the save bar a line taller. During a click on a button right above
+  // the bar, that would cover the button before the mouse is released.
+  await qualities(page).blur();
+  await expect(bar(page)).toContainText(NEEDS_FIXING);
   await advanced(page).click();
   await expect(qualities(page)).toHaveCount(0);
 
