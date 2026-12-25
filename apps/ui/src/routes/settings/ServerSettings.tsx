@@ -152,7 +152,7 @@ function HardwarePanel({ info }: { info: HardwareInfo }) {
           <dt>{t("admin.settings.driver")}</dt>
           <dd>{info.gpu.driver}</dd>
           <dt>{t("admin.settings.toneMapping")}</dt>
-          <dd>{info.gpu.tonemap ? t("admin.settings.toneMapGpu") : gpu ? t("admin.settings.toneMapCpu") : t("admin.settings.toneMapCpuOnly")}</dd>
+          <dd>{info.gpu.tonemap ? t("admin.settings.toneMapGpu") : t("admin.settings.toneMapCpu")}</dd>
         </Facts>
       )}
       {!gpu && info.renderNodes.length === 0 && <p className={shared.mutedSmall}>{t("admin.settings.noGpuHint")}</p>}

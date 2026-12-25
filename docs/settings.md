@@ -17,6 +17,20 @@ in twelve areas (Server, Sign-in, Email, Library, Metadata, Transcoding, Playbac
 Metrics, Logs, Notifications, Appearance) and marks the four that reach further than their own
 settings. The built-in Admin role holds all of them.
 
+### Settings TruckBed doesn't know
+
+A key in `truckbed.toml`, or a `TRUCKBED__<SECTION>__<KEY>` variable, may name a setting that
+doesn't exist: it is mistyped, or another version of TruckBed has it. The server starts without
+it. The log and the dashboard's list of server problems name it and the file or variable it
+comes from.
+
+- **In the file:** the next save of that section in the dashboard removes it, or remove the
+  line yourself.
+- **In the environment:** correct or remove the variable.
+- The list of problems is made at startup, so the entry goes with the next restart.
+
+A settings file with such a key can't be imported: the import names the key and changes nothing.
+
 ## Graphics card
 
 `transcoding.hardware_acceleration`: `auto` (default), `none`, `vaapi` or `nvenc`.
@@ -62,21 +76,19 @@ is always used. Changes apply after a restart.
 
 ## Codecs on the graphics card
 
-`transcoding.hardware_decode_off` and `transcoding.hardware_encode_off`: lists of codecs, by
-their ffprobe names (`h264`, `hevc`, `av1`, `vp9`, `vp8`, `mpeg2video`, `mpeg4`, `vc1`).
-Both are empty by default: the card does everything it can.
+`transcoding.hardware_decode_off`: a list of codecs, by their ffprobe names (`h264`, `hevc`,
+`av1`, `vp9`, `vp8`, `mpeg2video`, `mpeg4`, `vc1`). Empty by default: the card decodes
+everything it can.
 
-Server → Transcoding shows them as two groups of switches, one switch per codec. A codec the
-card can't handle is listed off, with the reason; so is every codec while no card is in use.
+Server → Transcoding shows it as a group of switches, one per codec. A codec turned off is
+decoded by the processor, and the card still scales and encodes the video. Turn one off when
+the card's decoder misbehaves with it (corrupt pictures, failed conversions). A codec the card
+can't decode is listed off, with the reason; so is every codec while no card is in use.
 
-- **Decode on the graphics card:** a codec turned off is decoded by the processor, and the
-  card still scales and encodes the video. Turn one off when the card's decoder misbehaves
-  with it (corrupt pictures, failed conversions).
-- **Encode on the graphics card:** TruckBed converts video to H.264 only, so this has one
-  switch. Turned off, the processor converts video from start to end, as if there were no
-  card, and Server → Transcoding still shows what the card can do.
+Encoding has no switch: TruckBed converts video to H.264 only, so to keep it off the card, set
+the [graphics card](#graphics-card) to Processor only (`none`).
 
-The settings store what is turned off, so a new card or a codec a driver update adds starts
+The setting stores what is turned off, so a new card or a codec a driver update adds starts
 on, and a config file moved to another machine keeps its choices for codecs this card can't
 do. A name TruckBed doesn't know is refused. Changes apply after a restart.
 
@@ -104,8 +116,7 @@ When every slot of a kind is taken, the next video of that kind is refused (the 
 so and can try again), even when the other kind has room: TruckBed doesn't move a conversion
 the card would make onto the processor, which could slow every other one down. While a card
 is in use, all new conversions are the card's, so `max_cpu_transcodes` only matters without
-one (or with H.264 encoding on the card turned off). The per-person cap counts both kinds
-together.
+one. The per-person cap counts both kinds together.
 
 A paused playback keeps its conversion, though its encoder stops, so playing on never waits
 for a free one. (A repackaged file played in a lower quality is the exception: it gives its
@@ -113,11 +124,9 @@ conversion back when that encoder stops, and needs a free one to go on in that q
 `playback.paused_timeout_minutes` (default 0, no limit) ends playbacks paused for longer; the
 viewer is told why and can carry on. Nothing else ends a paused playback while its player is
 open. When the player has gone (a crashed browser, a lost connection), the playback ends by
-itself within a few minutes and its conversion is free again.
+itself after about five minutes and its conversion is free again.
 
-An older `truckbed.toml` with `max_transcodes` still works: it sets both caps (each one the
-file doesn't set), the server log says so at startup, and the next save of the transcoding
-settings writes the two new keys and drops the old one. Changes apply after a restart.
+Changes to the caps apply after a restart.
 
 ## Qualities per playback
 
@@ -137,19 +146,18 @@ folder (`/cache/transcodes` in the container image).
 Every playback that is converted or repackaged writes its video here, in a folder of its own
 (`session-…`), while it plays. That folder is deleted when the playback ends: when the player
 or an admin stops it, when it was [paused for too long](#conversions-at-once), or when its
-player has gone. The server takes a player for gone after `idle_timeout_seconds` (default 300)
-without a request; a paused one asks for nothing, so it must also have stopped reporting for
-90 seconds. At startup the server deletes the `session-…` folders a previous run left behind;
-nothing else in the folder is touched.
+player has gone. The server takes a player for gone after five minutes without a request; a
+paused one asks for nothing, so it must also have stopped reporting for 90 seconds. At startup
+the server deletes the `session-…` folders a previous run left behind; nothing else in the
+folder is touched.
 
 The folder is checked when you save it: it must be possible to create it and write to it. If
 it can't be used at startup (a disk that is gone, a hand-edited `truckbed.toml`), the server
 starts with the default folder and the dashboard says so.
 
-How much space it needs: a playback keeps the video from 3 minutes behind the player to
-`throttle_seconds` (default 90) ahead of it, where the encoder pauses, and deletes the rest as
-it goes. That is about 4.5 minutes of video however long it plays, at the bitrate of each
-quality being made:
+How much space it needs: a playback keeps the video from 3 minutes behind the player to 90
+seconds ahead of it, where the encoder pauses, and deletes the rest as it goes. That is about
+4.5 minutes of video however long it plays, at the bitrate of each quality being made:
 
 | Quality | Bitrate, at most about | Space per playback |
 |---|---|---|
@@ -401,12 +409,11 @@ says so.
 
 ## System metrics
 
-`metrics.enabled`: default on. `metrics.sample_seconds`: default 10 (5–300).
-`metrics.retention_days`: default 30 (1–365). All three apply after a restart.
+`metrics.enabled`: default on. `metrics.retention_days`: default 30 (1–365). Both apply after
+a restart.
 
-The server measures its processor, memory, graphics card and network use every
-`sample_seconds` for the graphs on Server → Metrics. What it measures is what its environment
-shows it:
+The server measures its processor, memory, graphics card and network use every 10 seconds for
+the graphs on Server → Metrics. What it measures is what its environment shows it:
 
 - **Processor and memory:** in a container, the container's own share (its cgroup), and the
   memory total is the container's limit when one is set (`--memory`, `mem_limit`), otherwise
@@ -545,5 +552,5 @@ copy starts, its size and how long it took.
 4. Start the version of TruckBed you had before. The newer one would upgrade the copy again,
    and an older one doesn't start with a database a newer one has changed.
 
-What happened after the upgrade (watched titles, new accounts) isn't in the copy. If the older
-version stops at a setting it doesn't know, remove that line from `truckbed.toml`.
+What happened after the upgrade (watched titles, new accounts) isn't in the copy. Settings only
+the newer version has are [ignored](#settings-truckbed-doesnt-know) by the older one.

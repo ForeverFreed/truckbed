@@ -588,13 +588,10 @@ export const enAdmin = {
       toneMapping: "HDR tone mapping",
       toneMapGpu: "On the graphics card",
       toneMapCpu: "On the processor, after scaling on the graphics card",
-      toneMapCpuOnly: "On the processor",
       codecsDefault: "Default: every codec on",
       codecDepth: "Up to {{depth}}-bit",
       codecNoGpu: "No graphics card is in use.",
       codecCantDecode: "This graphics card can't decode it.",
-      codecCantEncode: "This graphics card can't encode it.",
-      decodeAllOnCpu: "While encoding on the graphics card is off, the processor decodes every codec.",
     },
     plugins: {
       chooseFile: "Choose a plugin file (.wasm)",
@@ -809,6 +806,7 @@ export const enAdmin = {
   problems: {
     plugins_unavailable: "Plugins couldn't start, so none of them run: their folder {{path}} can't be used.",
     setting_fallback: "The value of {{setting}} can't be used, so the server started with the default. Change the setting, then restart the server.",
+    setting_unknown: "This server has no setting {{setting}}, so it's ignored. It comes from {{place}}: correct or remove it there, then restart the server.",
     plugin_needs_approval: "{{plugin}} asks for more than you approved, so it's paused until you approve it.",
     plugin_misconfigured: "{{plugin}} isn't running: its settings aren't valid.",
     plugin_stopped: "{{plugin}} crashed 3 times in a row, so it was turned off.",

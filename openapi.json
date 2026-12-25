@@ -11344,7 +11344,7 @@
       },
       "CodecSwitch": {
         "type": "object",
-        "description": "A codec's hardware switch: what the GPU can do with it and whether the settings turn it\noff.",
+        "description": "A codec's decoding switch: whether the GPU can decode it and whether the settings turn\nthat off.",
         "required": [
           "codec",
           "off"
@@ -11356,7 +11356,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "The highest bit depth the GPU decodes it at (decoding only).",
+            "description": "The highest bit depth the GPU decodes it at.",
             "minimum": 0
           },
           "codec": {
@@ -11365,7 +11365,7 @@
           },
           "off": {
             "type": "boolean",
-            "description": "The running server's settings turn the GPU off for it\n(`transcoding.hardware_decode_off` or `transcoding.hardware_encode_off`)."
+            "description": "The running server's settings turn the GPU off for it\n(`transcoding.hardware_decode_off`)."
           },
           "unavailable": {
             "oneOf": [
@@ -12855,8 +12855,7 @@
         "required": [
           "encoder",
           "renderNodes",
-          "decodeCodecs",
-          "encodeCodecs"
+          "decodeCodecs"
         ],
         "properties": {
           "decodeCodecs": {
@@ -12871,14 +12870,7 @@
               "string",
               "null"
             ],
-            "description": "The GPU device: a render node (VAAPI) or the card's model (NVENC). It is in use unless\n`encoder` is `software` (H.264 encoding on it turned off)."
-          },
-          "encodeCodecs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CodecSwitch"
-            },
-            "description": "An encoding switch for every codec the server encodes to (H.264)."
+            "description": "The GPU in use: a render node (VAAPI) or the card's model (NVENC)."
           },
           "encoder": {
             "type": "string",
@@ -12888,7 +12880,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/GpuCaps",
-                "description": "What that GPU can do. `tonemap` is false while the GPU doesn't encode."
+                "description": "What that GPU can do."
               },
               {
                 "type": "null"
@@ -14351,7 +14343,7 @@
           "sampleSeconds": {
             "type": "integer",
             "format": "int32",
-            "description": "Seconds between samples (`metrics.sample_seconds`): new figures arrive this often.",
+            "description": "Seconds between samples: new figures arrive this often.",
             "minimum": 0
           },
           "sources": {
@@ -15497,7 +15489,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`library_folders_overlap`, `scan_failures`, `library_titles_missing`,\n`errors_logged`, `restart_required`, `email_links_unavailable`, `plugins_unavailable`,\n`plugin_needs_approval`, `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,\n`notification_failing`, `setting_fallback` (the server started with a setting's\ndefault). New codes may be added; show a generic text for unknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`library_folders_overlap`, `scan_failures`, `library_titles_missing`,\n`errors_logged`, `restart_required`, `email_links_unavailable`, `plugins_unavailable`,\n`plugin_needs_approval`, `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,\n`notification_failing`, `setting_fallback` (the server started with a setting's\ndefault), `setting_unknown` (it started without a key that names no setting; `place` is\nthe file or the environment variable it is in). New codes may be added; show a generic\ntext for unknown ones."
           },
           "detail": {
             "type": [

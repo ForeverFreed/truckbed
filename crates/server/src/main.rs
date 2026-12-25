@@ -102,7 +102,11 @@ fn run() -> anyhow::Result<()> {
             for warning in &loaded.warnings {
                 tracing::warn!("{warning}");
             }
-            let problems = problem.into_iter().collect();
+            let unknown = loaded.unknown.iter();
+            let problems = problem
+                .into_iter()
+                .chain(unknown.map(truckbed_server::startup::setting_unknown))
+                .collect();
             let lock = truckbed_server::startup::FolderLock::take(&dirs)?;
             let restart = runtime.block_on(serve(&dirs, &loaded.settings, logs, problems))?;
             // Connections, encoders and the database are closed by now; background workers

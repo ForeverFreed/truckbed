@@ -91,14 +91,14 @@ test("search finds a setting and focuses it", async ({ page }) => {
   await signIn(page);
   // Phones search from the area's page list; wider screens from the sub-nav.
   await page.goto(isPhone(page) ? "/admin" : "/admin/general");
-  await page.getByRole("searchbox", { name: "Search Server" }).fill("segment");
-  await expect(page).toHaveURL(/q=segment/);
-  await page.getByRole("link", { name: /Segment length/ }).click();
-  await expect(page).toHaveURL(/\/admin\/transcoding\?field=transcoding\.segment_seconds/);
+  await page.getByRole("searchbox", { name: "Search Server" }).fill("qualities");
+  await expect(page).toHaveURL(/q=qualities/);
+  await page.getByRole("link", { name: /Qualities per playback/ }).click();
+  await expect(page).toHaveURL(/\/admin\/transcoding\?field=transcoding\.abr_renditions/);
   // An advanced setting: the Advanced section opened for it.
-  await expect(page.getByLabel("Segment length")).toBeFocused();
+  await expect(page.getByLabel("Qualities per playback")).toBeFocused();
   // The setting is marked by a layer behind it that fades in: only its opacity changes (DESIGN.md §4.7).
-  const setting = page.locator("#setting-transcoding\\.segment_seconds");
+  const setting = page.locator("#setting-transcoding\\.abr_renditions");
   await expect(setting).toHaveAttribute("data-highlight", "");
   const layer = () => setting.evaluate((el) => `${getComputedStyle(el, "::before").content} ${getComputedStyle(el, "::before").opacity}`);
   await expect.poll(layer).toBe('"" 1');

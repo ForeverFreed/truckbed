@@ -32,6 +32,22 @@ use crate::mp4::{self, Track};
 use crate::slots::{EncoderGuard, SessionSlot, Slots};
 use crate::subtitles;
 
+/// Seconds of video in a segment of a re-encoded playback. (A repackaged one is cut at the
+/// file's own keyframes.) A player switches quality and starts after a seek at the start of a
+/// segment, so shorter ones react sooner and longer ones make fewer requests.
+const SEGMENT_SECONDS: u32 = 6;
+
+/// How far ahead of what the player last asked for an encoder runs before it pauses. It goes
+/// on once less than half of that is left. Each playback keeps this much video on disk.
+const THROTTLE_AHEAD: Duration = Duration::from_secs(90);
+
+// Half of it holds a segment, or a player would wait for the encoder to go on.
+const _: () = assert!(THROTTLE_AHEAD.as_secs() >= 2 * SEGMENT_SECONDS as u64);
+
+/// How long a session lasts without a request before its player counts as gone. Players with a
+/// full buffer ask for nothing for a while, so it is far longer than a segment.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
 #[derive(Debug, Clone)]
 pub struct TranscodeConfig {
     pub ffmpeg_path: String,
@@ -69,10 +85,10 @@ impl Default for TranscodeConfig {
         Self {
             ffmpeg_path: "ffmpeg".into(),
             work_dir: std::env::temp_dir().join("truckbed-transcodes"),
-            segment_secs: 6,
-            throttle_ahead: Duration::from_secs(90),
+            segment_secs: SEGMENT_SECONDS,
+            throttle_ahead: THROTTLE_AHEAD,
             keep_behind: Duration::from_secs(180),
-            idle_timeout: Duration::from_secs(300),
+            idle_timeout: IDLE_TIMEOUT,
             max_cpu_transcodes: 4,
             max_gpu_transcodes: 4,
             max_transcodes_per_user: 0,

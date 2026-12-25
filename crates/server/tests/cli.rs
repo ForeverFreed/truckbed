@@ -228,13 +228,43 @@ impl Running {
 
     /// The `setting_fallback` problems the dashboard lists.
     fn fallbacks(&self) -> Vec<Value> {
+        self.problems("setting_fallback")
+    }
+
+    /// The problems with this code the dashboard lists.
+    fn problems(&self, code: &str) -> Vec<Value> {
         let (status, problems) = self.request("GET", "/system/problems", None);
         assert_eq!(status, 200, "{problems}");
         let problems = problems.as_array().unwrap().iter();
-        problems
-            .filter(|p| p["code"] == "setting_fallback")
-            .cloned()
-            .collect()
+        problems.filter(|p| p["code"] == code).cloned().collect()
+    }
+
+    /// Checks that the server started without exactly these keys, each with the place that
+    /// sets it: one warning in the log and one entry in the dashboard's list for each.
+    #[track_caller]
+    fn left_out(&self, keys: &[(&str, &str)]) {
+        let listed = self.problems("setting_unknown");
+        assert!(listed.iter().all(|p| p["severity"] == "warning"));
+        let listed: Vec<&Value> = listed.iter().map(|p| &p["params"]).collect();
+        let wanted: Vec<Value> = keys
+            .iter()
+            .map(|(key, place)| json!({"setting": key, "place": place}))
+            .collect();
+        assert_eq!(listed, wanted.iter().collect::<Vec<_>>());
+        let warnings: Vec<&str> = self
+            .log
+            .iter()
+            .filter(|line| line["level"] == "WARN")
+            .filter_map(|line| line["message"].as_str())
+            .filter(|message| message.contains("names no setting"))
+            .collect();
+        assert_eq!(warnings.len(), keys.len(), "{warnings:?}");
+        for ((key, place), warning) in keys.iter().zip(warnings) {
+            assert!(
+                warning.contains(key) && warning.contains(place),
+                "{key}, {place}: {warning}"
+            );
+        }
     }
 
     /// Whether a warning before "listening" contains `text`.
@@ -538,6 +568,157 @@ fn rust_log_wins_and_a_bad_one_falls_back() {
     let server = Running::start(dir.path(), "", &[("RUST_LOG", "info,truckbed_api=loud")]);
     assert_eq!(server.fallbacks(), [] as [Value; 0]);
     assert!(server.warned("RUST_LOG can't be used"));
+}
+
+/// A key an earlier version had, or a mistyped one: the server starts without it and says so.
+/// The next save of its section takes it out of the file, and nothing else.
+#[test]
+fn a_key_in_the_file_that_names_no_setting_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = "# Mine\n[transcoding]\n# Small screens\nmax_height = 720\n\
+                    # Why this one\nno_such_key = 5 # five\nsoftware_preset = \"fast\"\n\n\
+                    [metrics]\nno_such_key = \"s3cret\"\nretention_days = 3\n";
+    let server = Running::start(dir.path(), settings, &[]);
+    let file = dir.path().join("truckbed.toml");
+    let place = file.to_str().unwrap();
+    server.left_out(&[
+        ("metrics.no_such_key", place),
+        ("transcoding.no_such_key", place),
+    ]);
+    assert!(!server.log.iter().any(|l| l.to_string().contains("s3cret")));
+
+    // What the sections do have applies.
+    let (status, view) = server.request("GET", "/settings", None);
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["values"]["transcoding"]["max_height"], 720);
+    assert_eq!(view["values"]["metrics"]["retention_days"], 3);
+    assert!(!view.to_string().contains("no_such_key"), "{view}");
+
+    let before = std::fs::read_to_string(&file).unwrap();
+    let change = json!({"max_height": 1080});
+    let (status, view) = server.request("PUT", "/settings/transcoding", Some(change));
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        before
+            .replace("no_such_key = 5 # five\n", "")
+            .replace("max_height = 720", "max_height = 1080")
+    );
+}
+
+#[test]
+fn a_variable_that_names_no_setting_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let unknown = "TRUCKBED__TRANSCODING__NO_SUCH_KEY";
+    let split = "TRUCKBED__TRANSCODING__MAX__HEIGHT";
+    let env = [
+        (unknown, "5"),
+        (split, "1080"),
+        ("TRUCKBED__TRANSCODING__MAX_HEIGHT", "720"),
+    ];
+    let server = Running::start(dir.path(), "", &env);
+    server.left_out(&[
+        ("transcoding.max.height", split),
+        ("transcoding.no_such_key", unknown),
+    ]);
+    let (status, view) = server.request("GET", "/settings", None);
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["values"]["transcoding"]["max_height"], 720);
+    assert_eq!(
+        view["envOverrides"],
+        json!([
+            "transcoding.hardware_acceleration",
+            "transcoding.max_height"
+        ])
+    );
+
+    // The section can still be saved. A key a request brings is refused as ever, also when
+    // the environment has the same one.
+    let change = json!({"software_preset": "fast"});
+    let (status, view) = server.request("PUT", "/settings/transcoding", Some(change));
+    assert_eq!(status, 200, "{view}");
+    unknown_keys_are_refused(&server, dir.path());
+}
+
+/// Settings that earlier versions had, as `section.key` with a value they took, sorted.
+const REMOVED: [(&str, &str); 6] = [
+    ("metrics.sample_seconds", "30"),
+    ("transcoding.hardware_encode_off", "[\"h264\"]"),
+    ("transcoding.idle_timeout_seconds", "60"),
+    ("transcoding.max_transcodes", "2"),
+    ("transcoding.segment_seconds", "4"),
+    ("transcoding.throttle_seconds", "120"),
+];
+
+/// A server whose file, or environment, still sets removed settings starts without them.
+#[test]
+fn removed_settings_are_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("truckbed.toml");
+    let lines: String = REMOVED
+        .iter()
+        .map(|(key, value)| format!("{key} = {value}\n"))
+        .collect();
+    let server = Running::start(dir.path(), &lines, &[]);
+    server.left_out(&REMOVED.map(|(key, _)| (key, file.to_str().unwrap())));
+    drop(server);
+
+    let variables =
+        REMOVED.map(|(key, _)| format!("TRUCKBED__{}", key.to_uppercase().replace('.', "__")));
+    let env: Vec<(&str, &str)> = variables
+        .iter()
+        .zip(REMOVED)
+        .map(|(variable, (_, value))| (variable.as_str(), value))
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let server = Running::start(dir.path(), "", &env);
+    let left_out: Vec<(&str, &str)> = REMOVED
+        .iter()
+        .zip(&variables)
+        .map(|((key, _), variable)| (*key, variable.as_str()))
+        .collect();
+    server.left_out(&left_out);
+}
+
+/// Checks that a save and an import that bring a key no setting has are refused, name it, and
+/// leave the config file as it was.
+#[track_caller]
+fn unknown_keys_are_refused(server: &Running, dir: &Path) {
+    let file = dir.join("truckbed.toml");
+    let before = std::fs::read_to_string(&file).unwrap();
+    for (method, path, body) in [
+        (
+            "PUT",
+            "/settings/transcoding",
+            json!({"software_preset": "slow", "no_such_key": 5}),
+        ),
+        (
+            "POST",
+            "/settings/import",
+            json!({"toml": "[transcoding]\nsoftware_preset = \"slow\"\nno_such_key = 5\n"}),
+        ),
+    ] {
+        let (status, error) = server.request(method, path, Some(body));
+        assert_eq!(status, 400, "{path}: {error}");
+        assert_eq!(error["code"], "invalid_settings");
+        let message = error["message"].as_str().unwrap();
+        let (start, end) = (
+            "invalid settings: unknown field: found `no_such_key`, expected `one of `ffmpeg_path`, ",
+            " for key \"default.transcoding.no_such_key\" in TOML source string",
+        );
+        assert!(
+            message.starts_with(start) && message.ends_with(end),
+            "{message}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "{path}");
+    }
+}
+
+#[test]
+fn a_request_with_a_key_that_names_no_setting_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Running::start(dir.path(), "[transcoding]\nmax_height = 720\n", &[]);
+    unknown_keys_are_refused(&server, dir.path());
 }
 
 /// Saving and importing refuse a value the server couldn't start with, name the field, and

@@ -256,14 +256,17 @@ test("a server problem links to where it's fixed only for a role that opens that
           { code: "email_links_unavailable", severity: "warning", params: { missing: "smtp,publicUrl" } },
           { code: "library_folder_missing", severity: "warning", params: { library: "Movies", path: "/media" } },
           { code: "notification_failing", severity: "warning", params: { destination: "Phone" } },
+          { code: "setting_unknown", severity: "warning", params: { setting: "transcoding.old_key", place: "/config/truckbed.toml" } },
         ],
       }),
     );
     const links = async () => {
       await page.goto("/admin/about");
-      await page.getByRole("button", { name: "5 server problems" }).click();
+      await page.getByRole("button", { name: "6 server problems" }).click();
       const panel = page.getByRole("dialog", { name: "Server problems" });
-      await expect(panel.getByRole("listitem")).toHaveCount(5);
+      await expect(panel.getByRole("listitem")).toHaveCount(6);
+      // Fixed outside the dashboard: it says where, and links nowhere.
+      await expect(panel.getByText("This server has no setting transcoding.old_key")).toContainText("It comes from /config/truckbed.toml:");
       await settled(page);
       return panel.getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
     };

@@ -9,8 +9,8 @@ use utoipa::ToSchema;
 
 /// A video codec a GPU backend can decode, by its ffprobe name. The backends' tables
 /// ([`crate::vaapi`]'s VA profiles, [`crate::nvenc`]'s decoding tests) are written in these, so
-/// this list is every codec a card can be found to decode, and the names the hardware
-/// switches (`transcoding.hardware_decode_off`, `transcoding.hardware_encode_off`) accept.
+/// this list is every codec a card can be found to decode, and the names the decoding switches
+/// (`transcoding.hardware_decode_off`) accept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VideoCodec {
     H264,
@@ -55,9 +55,6 @@ impl VideoCodec {
     }
 }
 
-/// The codecs the server encodes video to: H.264 on every backend.
-pub const ENCODE_CODECS: [VideoCodec; 1] = [VideoCodec::H264];
-
 /// What a GPU supports, as far as TruckBed cares.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -99,10 +96,9 @@ impl GpuCaps {
 pub struct HardwareInfo {
     /// Encoder re-encoding video: `software`, `vaapi` or `nvenc`.
     pub encoder: String,
-    /// The GPU device: a render node (VAAPI) or the card's model (NVENC). It is in use unless
-    /// `encoder` is `software` (H.264 encoding on it turned off).
+    /// The GPU in use: a render node (VAAPI) or the card's model (NVENC).
     pub device: Option<String>,
-    /// What that GPU can do. `tonemap` is false while the GPU doesn't encode.
+    /// What that GPU can do.
     pub gpu: Option<GpuCaps>,
     /// GPU render nodes visible to the server.
     pub render_nodes: Vec<String>,
@@ -111,21 +107,19 @@ pub struct HardwareInfo {
     /// A decoding switch for every codec a GPU can be found to decode, whether this one can
     /// or not.
     pub decode_codecs: Vec<CodecSwitch>,
-    /// An encoding switch for every codec the server encodes to (H.264).
-    pub encode_codecs: Vec<CodecSwitch>,
 }
 
-/// A codec's hardware switch: what the GPU can do with it and whether the settings turn it
-/// off.
+/// A codec's decoding switch: whether the GPU can decode it and whether the settings turn
+/// that off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CodecSwitch {
     /// ffprobe codec name (`h264`, `hevc`, ...).
     pub codec: String,
-    /// The highest bit depth the GPU decodes it at (decoding only).
+    /// The highest bit depth the GPU decodes it at.
     pub bit_depth: Option<u32>,
     /// The running server's settings turn the GPU off for it
-    /// (`transcoding.hardware_decode_off` or `transcoding.hardware_encode_off`).
+    /// (`transcoding.hardware_decode_off`).
     pub off: bool,
     /// Why the GPU can't be used for it, whatever the settings say.
     pub unavailable: Option<CodecUnavailable>,
@@ -151,18 +145,15 @@ impl Default for HardwareInfo {
             render_nodes: Vec::new(),
             problem: None,
             decode_codecs: Vec::new(),
-            encode_codecs: Vec::new(),
         };
-        info.set_codec_switches(&[], &[]);
+        info.set_codec_switches(&[]);
         info
     }
 }
 
 impl HardwareInfo {
-    /// Fills [`Self::decode_codecs`] and [`Self::encode_codecs`] from [`Self::gpu`] and the
-    /// codecs the settings turn off.
-    pub fn set_codec_switches(&mut self, decode_off: &[String], encode_off: &[String]) {
-        let is_off = |list: &[String], codec: VideoCodec| list.iter().any(|c| c == codec.name());
+    /// Fills [`Self::decode_codecs`] from [`Self::gpu`] and the codecs the settings turn off.
+    pub fn set_codec_switches(&mut self, decode_off: &[String]) {
         let gpu = self.gpu.as_ref();
         self.decode_codecs = VideoCodec::ALL
             .into_iter()
@@ -177,28 +168,13 @@ impl HardwareInfo {
                 CodecSwitch {
                     codec: codec.name().into(),
                     bit_depth,
-                    off: is_off(decode_off, codec),
+                    off: decode_off.iter().any(|c| c == codec.name()),
                     unavailable: match (gpu, bit_depth) {
                         (None, _) => Some(CodecUnavailable::NoGpu),
                         (Some(_), None) => Some(CodecUnavailable::Unsupported),
                         (Some(_), Some(_)) => None,
                     },
                 }
-            })
-            .collect();
-        self.encode_codecs = ENCODE_CODECS
-            .into_iter()
-            .map(|codec| CodecSwitch {
-                codec: codec.name().into(),
-                bit_depth: None,
-                off: is_off(encode_off, codec),
-                unavailable: match gpu {
-                    None => Some(CodecUnavailable::NoGpu),
-                    Some(caps) if !caps.encodes(codec.name()) => {
-                        Some(CodecUnavailable::Unsupported)
-                    }
-                    Some(_) => None,
-                },
             })
             .collect();
     }
@@ -241,8 +217,8 @@ mod tests {
         assert_eq!(VideoCodec::from_name("H264"), None);
     }
 
-    /// Every codec in the list is one some backend can find a card decoding, and every codec
-    /// the server encodes to is one each backend encodes.
+    /// Every codec in the list is one some backend can find a card decoding, and H.264, which
+    /// the server encodes to, is one each backend looks for an encoder of.
     #[test]
     fn codec_list_matches_the_backends() {
         let mut named: Vec<VideoCodec> = crate::vaapi::PROFILES
@@ -258,16 +234,9 @@ mod tests {
             named, all,
             "a codec no backend decodes, or one missing from the list"
         );
-        for codec in ENCODE_CODECS {
-            assert!(
-                crate::nvenc::ENCODE_TESTS.iter().any(|t| t.0 == codec),
-                "{codec:?}: NVENC doesn't test it"
-            );
-            assert!(
-                crate::vaapi::PROFILES.iter().any(|p| p.1 == codec),
-                "{codec:?}: no VA profile for it"
-            );
-        }
+        let h264 = VideoCodec::H264;
+        assert!(crate::nvenc::ENCODE_TESTS.iter().any(|t| t.0 == h264));
+        assert!(crate::vaapi::PROFILES.iter().any(|p| p.1 == h264));
     }
 
     #[test]
@@ -275,18 +244,9 @@ mod tests {
         let info = HardwareInfo::default();
         assert_eq!(info.encoder, "software");
         assert_eq!(info.decode_codecs.len(), VideoCodec::ALL.len());
-        assert!(
-            info.decode_codecs
-                .iter()
-                .chain(&info.encode_codecs)
-                .all(|c| {
-                    c.unavailable == Some(CodecUnavailable::NoGpu)
-                        && !c.off
-                        && c.bit_depth.is_none()
-                })
-        );
-        assert_eq!(info.encode_codecs.len(), 1);
-        assert_eq!(info.encode_codecs[0].codec, "h264");
+        assert!(info.decode_codecs.iter().all(|c| {
+            c.unavailable == Some(CodecUnavailable::NoGpu) && !c.off && c.bit_depth.is_none()
+        }));
 
         let mut info = HardwareInfo {
             encoder: "vaapi".into(),
@@ -307,7 +267,7 @@ mod tests {
             ..Default::default()
         };
         // `vc1` is off on another machine's card: kept, and reported off.
-        info.set_codec_switches(&["hevc".into(), "vc1".into()], &["h264".into()]);
+        info.set_codec_switches(&["hevc".into(), "vc1".into()]);
         let get = |codec: &str| {
             info.decode_codecs
                 .iter()
@@ -328,6 +288,5 @@ mod tests {
         assert!(!get("h264").off && get("h264").unavailable.is_none());
         assert_eq!(get("vc1").unavailable, Some(CodecUnavailable::Unsupported));
         assert!(get("vc1").off);
-        assert!(info.encode_codecs[0].off && info.encode_codecs[0].unavailable.is_none());
     }
 }

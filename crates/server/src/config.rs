@@ -48,8 +48,8 @@ pub struct PlaybackSettings {
     /// End playback paused for longer than
     ///
     /// Minutes a playback may stay paused before the server ends it. The viewer is told why
-    /// and can carry on. A video that is converted keeps its place among the conversions at
-    /// once while it is paused. 0: no limit.
+    /// and can carry on. A video being converted keeps its conversion slot while it is
+    /// paused. 0: no limit.
     pub paused_timeout_minutes: u32,
     /// Message when the server stops
     ///
@@ -143,11 +143,6 @@ pub struct MetricsSettings {
     /// once it's older than the time it is kept for.
     #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#system-metrics"))]
     pub enabled: bool,
-    /// Measure every
-    ///
-    /// Seconds between two measurements.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 5, max = 300))]
-    pub sample_seconds: u32,
     /// Keep metrics for
     ///
     /// Days measurements are kept. After a day they are averaged over 5 minutes.
@@ -160,7 +155,6 @@ impl Default for MetricsSettings {
         let config = truckbed_metrics::MetricsConfig::default();
         Self {
             enabled: config.enabled,
-            sample_seconds: config.sample_seconds(),
             retention_days: config.retention_days,
         }
     }
@@ -173,9 +167,6 @@ impl SettingsSection for MetricsSettings {
     const CATEGORY: &'static str = "metrics";
 
     fn validate(&self) -> Result<(), String> {
-        if !(5..=300).contains(&self.sample_seconds) {
-            return Err("sample_seconds must be between 5 and 300".into());
-        }
         if !(1..=365).contains(&self.retention_days) {
             return Err("retention_days must be between 1 and 365".into());
         }
@@ -188,7 +179,6 @@ impl MetricsSettings {
     pub fn config(&self) -> truckbed_metrics::MetricsConfig {
         truckbed_metrics::MetricsConfig {
             enabled: self.enabled,
-            sample_every: Duration::from_secs(self.sample_seconds.into()),
             retention_days: self.retention_days,
             ..truckbed_metrics::MetricsConfig::default()
         }
@@ -998,15 +988,6 @@ pub struct TranscodingSettings {
         "x-docs" = "settings.md#codecs-on-the-graphics-card"
     ))]
     pub hardware_decode_off: Vec<String>,
-    /// Encode on the graphics card
-    ///
-    /// Codecs the graphics card encodes. With one turned off, video converted to it is
-    /// converted by the processor alone.
-    #[schemars(extend(
-        "x-restart" = true,
-        "x-docs" = "settings.md#codecs-on-the-graphics-card"
-    ))]
-    pub hardware_encode_off: Vec<String>,
     /// Processor encoding speed
     ///
     /// Faster presets use less processor time; slower ones give smaller, sharper video.
@@ -1047,22 +1028,6 @@ pub struct TranscodingSettings {
     /// limit per person.
     #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"))]
     pub max_transcodes_per_user: u32,
-    /// Segment length
-    ///
-    /// Seconds of video per streaming segment.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 2, max = 10))]
-    pub segment_seconds: u32,
-    /// Convert ahead by
-    ///
-    /// Pause converting when this many seconds are ready ahead of the player.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
-    pub throttle_seconds: u32,
-    /// End idle playback after
-    ///
-    /// Seconds without requests before a converted playback is ended because its player has
-    /// gone. A paused player that is still open keeps its playback.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 30))]
-    pub idle_timeout_seconds: u32,
     /// Conversion folder
     ///
     /// Where converted video is written while it plays. A fast SSD or a RAM disk is ideal.
@@ -1153,15 +1118,11 @@ impl Default for TranscodingSettings {
             hardware_acceleration: HardwareAcceleration::Auto,
             vaapi_device: None,
             hardware_decode_off: Vec::new(),
-            hardware_encode_off: Vec::new(),
             software_preset: SoftwarePreset::Veryfast,
             max_height: None,
             max_cpu_transcodes: 4,
             max_gpu_transcodes: 4,
             max_transcodes_per_user: 3,
-            segment_seconds: 6,
-            throttle_seconds: 90,
-            idle_timeout_seconds: 300,
             transcode_dir: None,
             abr_renditions: 4,
         }
@@ -1173,27 +1134,8 @@ impl SettingsSection for TranscodingSettings {
     const TITLE: &'static str = "Transcoding";
     const AREA: SettingsArea = SettingsArea::Transcoding;
     const CATEGORY: &'static str = "transcoding";
-    /// One cap for every encoder, before it split into one per kind.
-    const RETIRED: &'static [&'static str] = &["max_transcodes"];
-
-    fn upgrade(values: &mut Map<String, Value>) -> Vec<String> {
-        let Some(both) = values.get("max_transcodes").cloned() else {
-            return Vec::new();
-        };
-        for key in ["max_cpu_transcodes", "max_gpu_transcodes"] {
-            values.entry(key).or_insert_with(|| both.clone());
-        }
-        vec![format!(
-            "transcoding.max_transcodes is now two settings, max_cpu_transcodes and \
-             max_gpu_transcodes; {both} is used for each one that isn't set. The old key is \
-             removed the next time the transcoding settings are saved."
-        )]
-    }
 
     fn validate(&self) -> Result<(), String> {
-        if !(2..=10).contains(&self.segment_seconds) {
-            return Err("segment_seconds must be between 2 and 10".into());
-        }
         if self.max_cpu_transcodes == 0 {
             return Err("max_cpu_transcodes must be at least 1".into());
         }
@@ -1203,22 +1145,10 @@ impl SettingsSection for TranscodingSettings {
         if self.max_height.is_some_and(|h| h < 144) {
             return Err("max_height must be at least 144".into());
         }
-        if self.throttle_seconds < 2 * self.segment_seconds {
-            return Err("throttle_seconds must be at least twice segment_seconds".into());
-        }
-        if self.idle_timeout_seconds < 30 {
-            return Err("idle_timeout_seconds must be at least 30".into());
-        }
         if !(1..=5).contains(&self.abr_renditions) {
             return Err("abr_renditions must be between 1 and 5".into());
         }
-        for (key, list) in [
-            ("hardware_decode_off", &self.hardware_decode_off),
-            ("hardware_encode_off", &self.hardware_encode_off),
-        ] {
-            known_codecs(key, list)?;
-        }
-        Ok(())
+        known_codecs("hardware_decode_off", &self.hardware_decode_off)
     }
 
     fn check_save(&self, fields: &Map<String, Value>) -> Result<(), String> {
@@ -1341,14 +1271,9 @@ mod tests {
         let save = |values: serde_json::Value| {
             registry().save_section(&file, "transcoding", values.as_object().unwrap())
         };
-        let loaded = save(serde_json::json!({
-            "hardware_decode_off": ["hevc", "vc1"],
-            "hardware_encode_off": ["h264"],
-        }))
-        .unwrap();
+        let loaded = save(serde_json::json!({ "hardware_decode_off": ["hevc", "vc1"] })).unwrap();
         let t: TranscodingSettings = loaded.settings.get();
         assert_eq!(t.hardware_decode_off, ["hevc", "vc1"]);
-        assert_eq!(t.hardware_encode_off, ["h264"]);
         let e = save(serde_json::json!({ "hardware_decode_off": ["h265"] }))
             .unwrap_err()
             .to_string();
@@ -1371,11 +1296,6 @@ mod tests {
             "{e}"
         );
         assert!(e.contains("h264, hevc, av1"), "{e}");
-        let bad = TranscodingSettings {
-            hardware_encode_off: vec!["x264".into()],
-            ..Default::default()
-        };
-        assert!(bad.validate().unwrap_err().contains("hardware_encode_off"));
     }
 
     #[test]
@@ -1388,53 +1308,18 @@ mod tests {
     }
 
     #[test]
-    fn the_old_transcode_cap_sets_both_and_goes_at_the_next_save() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("truckbed.toml");
-        let defaults = TranscodingSettings::default();
-        assert_eq!(
-            (defaults.max_cpu_transcodes, defaults.max_gpu_transcodes),
-            (4, 4)
-        );
-        std::fs::write(&file, "[transcoding]\nmax_transcodes = 2\n").unwrap();
-        let loaded = registry().load(Some(&file)).unwrap();
-        let t: TranscodingSettings = loaded.settings.get();
-        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (2, 2));
-        assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
-        assert!(loaded.warnings[0].contains("max_transcodes"));
-
-        std::fs::write(
-            &file,
-            "[transcoding]\nmax_transcodes = 2\nmax_gpu_transcodes = 6\n",
-        )
-        .unwrap();
-        let t: TranscodingSettings = registry().load(Some(&file)).unwrap().settings.get();
-        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (2, 6));
-        std::fs::write(&file, "[transcoding]\nmax_transcodes = 0\n").unwrap();
-        let e = registry().load(Some(&file)).unwrap_err().to_string();
-        assert!(e.contains("max_cpu_transcodes must be at least 1"), "{e}");
-
-        // Saved the way the settings API saves a section: the old key's value is kept.
-        std::fs::write(&file, "[transcoding]\nmax_transcodes = 2\n").unwrap();
-        let loaded = registry()
-            .save_section(
-                &file,
-                "transcoding",
-                serde_json::json!({ "max_cpu_transcodes": 3 })
-                    .as_object()
-                    .unwrap(),
-            )
-            .unwrap();
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-        let t: TranscodingSettings = loaded.settings.get();
-        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (3, 2));
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("max_transcodes ="), "{text}");
-        let bad = TranscodingSettings {
-            max_gpu_transcodes: 0,
+    fn each_kind_of_encoder_converts_at_least_one_video() {
+        let with = |max_cpu_transcodes, max_gpu_transcodes| TranscodingSettings {
+            max_cpu_transcodes,
+            max_gpu_transcodes,
             ..Default::default()
         };
-        assert!(bad.validate().unwrap_err().contains("max_gpu_transcodes"));
+        assert_eq!(TranscodingSettings::default(), with(4, 4));
+        assert!(with(1, 1).validate().is_ok());
+        let e = with(0, 1).validate().unwrap_err();
+        assert!(e.contains("max_cpu_transcodes must be at least 1"), "{e}");
+        let e = with(1, 0).validate().unwrap_err();
+        assert!(e.contains("max_gpu_transcodes must be at least 1"), "{e}");
     }
 
     #[test]
@@ -1711,9 +1596,8 @@ mod metrics_tests {
         assert!(MetricsSettings::default().validate().is_ok());
         let config = MetricsSettings::default().config();
         assert_eq!(config, truckbed_metrics::MetricsConfig::default());
-        for (sample_seconds, retention_days) in [(4, 30), (301, 30), (10, 0), (10, 366)] {
+        for retention_days in [0, 366] {
             let bad = MetricsSettings {
-                sample_seconds,
                 retention_days,
                 ..Default::default()
             };
@@ -1725,16 +1609,12 @@ mod metrics_tests {
         let save = |values: serde_json::Value| {
             registry().save_section(&file, "metrics", values.as_object().unwrap())
         };
-        let loaded = save(serde_json::json!({
-            "enabled": false, "sample_seconds": 30, "retention_days": 7,
-        }))
-        .unwrap();
+        let loaded = save(serde_json::json!({ "enabled": false, "retention_days": 7 })).unwrap();
         let config = loaded.settings.get::<MetricsSettings>().config();
         assert!(!config.enabled);
-        assert_eq!(config.sample_seconds(), 30);
         assert_eq!(config.retention_days, 7);
-        let e = save(serde_json::json!({ "sample_seconds": 1 })).unwrap_err();
-        assert!(e.to_string().contains("sample_seconds"), "{e}");
+        let e = save(serde_json::json!({ "retention_days": 0 })).unwrap_err();
+        assert!(e.to_string().contains("retention_days"), "{e}");
     }
 }
 
