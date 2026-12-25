@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, request, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { signIn } from "./fixtures";
+import { unique } from "./unique";
 import { settled } from "./wait";
 
 /**
@@ -17,7 +18,6 @@ const PASSWORD = process.env.E2E_PASSWORD ?? "";
 type Languages = { audioLanguage: string | null; subtitleLanguage: string | null; subtitleMode: string | null };
 
 const lgOnly = (info: TestInfo) => test.skip(info.project.name !== "lg", "the tiers share one server: one tier works through the admin forms");
-const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 
 /** The admin's side of a test: an API session, and the roles and users made through it, removed at the end. */
 class Admin {

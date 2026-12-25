@@ -128,6 +128,7 @@ export const LOGIC = [
   "routing.spec.ts",
   "series-playback.spec.ts",
   "strings.spec.ts",
+  "unique.spec.ts",
 ];
 /** Tests that change the shared server for everyone: the `alone` project, after the tiers. */
 const ALONE = "*.alone.spec.ts";

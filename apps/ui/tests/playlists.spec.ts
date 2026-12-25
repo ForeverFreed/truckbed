@@ -3,6 +3,7 @@ import { expect, request, test, type APIRequestContext, type Locator, type Page,
 import { WCAG_TAGS } from "./axe";
 import { fakeLog, installDirectShell } from "./fakePlayer";
 import { signInAs } from "./fixtures";
+import { unique } from "./unique";
 import { idle, settled } from "./wait";
 
 /**
@@ -10,7 +11,7 @@ import { idle, settled } from "./wait";
  * or the Libraries tab, filled from the card menu, the details menu and a selection, reordered
  * by menu, keys and drag, played down in order by the player, and switched off per role. The
  * tiers share one server: each test signs in as an account of its own, and playlist names
- * carry the tier, the repeat and the time.
+ * are its own too (`unique`).
  */
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8431";
@@ -18,8 +19,6 @@ const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
 const lgOnly = (info: TestInfo) => test.skip(info.project.name !== "lg", "the flows run on one tier; the navigation test covers the others");
 const isPhone = (page: Page) => page.viewportSize()!.width < 900;
-/** A name no other tier, repeat or earlier run has used. */
-const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 
 type Entry = { item: { id: number; title: string } };
 

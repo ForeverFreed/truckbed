@@ -1,4 +1,4 @@
-import { expect, request, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, request, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 /**
  * What the specs about roles share: the admin's side (roles, users and invites made through the
@@ -26,8 +26,7 @@ type User = {
 type Libraries = Record<"Movies" | "Shows" | "Catalog", number>;
 
 export const isPhone = (page: Page) => page.viewportSize()!.width < 900;
-/** A name no other tier, repeat, parallel test or earlier run has used. */
-export const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-${info.repeatEachIndex}-${info.workerIndex}-${Date.now().toString(36)}`;
+export { unique } from "./unique";
 
 /** The admin's side of a test: an API session, and everything made through it, removed at the end. */
 export class Admin {
