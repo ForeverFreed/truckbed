@@ -1,32 +1,15 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { audit, signIn, signInAs } from "./fixtures";
+import { signIn, signInAs } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { empty, LATEST, nothing, RESUME } from "./home-empty";
 import { settled } from "./wait";
 
 /**
  * Home when the libraries hold nothing yet (DESIGN.md §9): what it says depends on who looks,
  * and it says it only once every row has answered. The rows' answers are made up here.
+ * How the empty page looks at each layout tier is in home-empty-layout.spec.ts.
  */
-
-const LATEST = /\/api\/v1\/items\/latest\?/;
-const RESUME = "**/api/v1/items/resume";
-
-const nothing = (page: Page, url: string | RegExp) => page.route(url, (route) => route.fulfill({ json: [] }));
-const empty = (page: Page) => page.getByRole("main").getByRole("heading", { name: "Nothing here yet" });
 const viewer = (page: Page, info: TestInfo) => signInAs(page, `home-empty-${info.project.name}-${info.repeatEachIndex}`);
-
-test("someone who manages libraries is told a scan may be running, and where to look", async ({ page }, info) => {
-  await signIn(page);
-  await nothing(page, LATEST);
-  await nothing(page, RESUME);
-  await page.goto("/");
-  await expect(empty(page)).toBeVisible();
-  await expect(page.getByText("A scan may still be running. Titles show up here as it finds them.")).toBeVisible();
-  await expect(page.getByRole("main").getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-  await audit(page, "an empty home", { path: `/state/screens/home-empty/${info.project.name}.png`, fullPage: true });
-  await page.getByRole("main").getByRole("link", { name: "Go to Activity" }).click();
-  await expect(page).toHaveURL(/\/admin\/activity$/);
-});
 
 test("everyone else is told that nothing has been added yet", async ({ page }, info) => {
   await viewer(page, info);
