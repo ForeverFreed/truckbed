@@ -87,6 +87,21 @@ string_enum! {
     }
 }
 
+string_enum! {
+    /// Where a movie's or a series' match came from: the entry at the metadata provider that
+    /// it is. In the order in which they win.
+    MatchSource {
+        /// Someone picked the entry.
+        Hand => "hand",
+        /// The ids in an NFO file beside the title.
+        Nfo => "nfo",
+        /// An id in the folder or file name.
+        Name => "name",
+        /// A search by name.
+        Search => "search",
+    }
+}
+
 impl ItemKind {
     /// Items that are played directly (have media files).
     pub fn is_playable(self) -> bool {

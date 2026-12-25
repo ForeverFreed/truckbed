@@ -26,6 +26,7 @@ pub mod history;
 pub mod images;
 pub mod items;
 pub mod libraries;
+pub mod matches;
 pub mod media;
 pub mod meta;
 pub mod metrics;
@@ -1130,6 +1131,61 @@ mod tests {
         );
         let waiting = media::files_needing_probe(&db, 1).await.unwrap();
         assert_eq!(waiting.iter().map(|f| f.id).collect::<Vec<_>>(), [2, 3]);
+        db.close().await;
+    }
+
+    /// The matches migration gives no title another match: each keeps its texts and its ids,
+    /// where those came from isn't known, and its title stands in for the name on disk.
+    #[tokio::test]
+    async fn the_matches_migration_keeps_every_match() {
+        let migration = MIGRATOR.iter().find(|m| m.description == "matches");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, migration.expect("there is one").version).await;
+        for statement in [
+            LIBRARY,
+            "INSERT INTO items (id, library_id, parent_id, kind, identity, title, sort_title, year,
+                 overview, metadata_refreshed_at, created_at, updated_at) VALUES
+                (1, 1, NULL, 'movie', 'm', 'Heat', 'heat', 1995, 'Robbers.', 7, 1, 1),
+                (2, 1, NULL, 'movie', 'n', 'Waiting', 'waiting', NULL, NULL, NULL, 1, 1),
+                (3, 1, NULL, 'series', 's', 'Show', 'show', 2015, 'Space.', 7, 1, 1),
+                (4, 1, 3, 'season', 's1', 'Season 1', 'season 1', NULL, NULL, 7, 1, 1)",
+            "INSERT INTO item_external_ids (item_id, provider, value) VALUES
+                (1, 'tmdb', '949'), (1, 'imdb', 'tt0113277'), (3, 'tvdb', '280619')",
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        type Expected<'a> = (i64, &'a str, Option<i32>, &'a [(&'a str, &'a str)]);
+        let expected: [Expected; 4] = [
+            (
+                1,
+                "Heat",
+                Some(1995),
+                &[("imdb", "tt0113277"), ("tmdb", "949")],
+            ),
+            (2, "Waiting", None, &[]),
+            (3, "Show", Some(2015), &[("tvdb", "280619")]),
+            (4, "Season 1", None, &[]),
+        ];
+        for (id, title, year, ids) in expected {
+            let ids = ids.iter().map(|(p, v)| ((*p).into(), (*v).into()));
+            let kept = matches::Match {
+                pick: None,
+                name_ids: matches::Ids::new(),
+                ids: ids.collect(),
+                source: None,
+                scan_title: title.into(),
+                scan_year: year,
+            };
+            assert_eq!(matches::get(&db, id).await.unwrap(), Some(kept));
+            assert_eq!(items::get(&db, id).await.unwrap().unwrap().title, title);
+        }
+        let heat = items::get(&db, 1).await.unwrap().unwrap();
+        assert_eq!(heat.overview.as_deref(), Some("Robbers."));
+        assert_eq!(heat.metadata_refreshed_at, Some(7));
         db.close().await;
     }
 
