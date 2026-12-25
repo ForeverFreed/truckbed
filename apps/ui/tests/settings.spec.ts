@@ -243,7 +243,7 @@ test("subtitle color and edges save and show in the preview", async ({ page }, i
   // An account of its own: other tests rewrite the viewers' preferences in parallel.
   await signIn(page);
   const username = `subtitles-${info.project.name}`;
-  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD, allLibraries: true } });
+  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD } });
   expect(created.ok() || created.status() === 409).toBeTruthy();
   await signIn(page, username);
   await page.goto("/settings/subtitles");
@@ -265,7 +265,7 @@ test("subtitle color and edges save and show in the preview", async ({ page }, i
 test("quick preference changes are saved one after the other, and an earlier answer doesn't undo a later change", async ({ page }, info) => {
   await signIn(page);
   const username = `prefs-order-${info.project.name}`;
-  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD, allLibraries: true } });
+  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD } });
   expect(created.ok() || created.status() === 409).toBeTruthy();
   await signIn(page, username);
   await page.goto("/settings/subtitles");

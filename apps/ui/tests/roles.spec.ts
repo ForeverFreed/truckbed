@@ -246,6 +246,19 @@ test("someone who manages users but isn't an admin can't reach past their own ro
   }
 });
 
+test("an admin can change their own role", async ({ page }, info) => {
+  lgOnly(info);
+  await signIn(page);
+  await page.goto("/admin/users");
+  const me = await page.request.get("/api/v1/auth/me");
+  expect(me.status()).toBe(200);
+  const { displayName } = (await me.json()) as { displayName: string };
+  await row(page, displayName).getByRole("button", { name: "Edit" }).click();
+  const own = page.getByRole("dialog", { name: `Edit ${displayName}` });
+  await expect(own.getByRole("combobox", { name: "Role" })).toBeEnabled();
+  await expect(own.getByText("You can't change your own role.")).toHaveCount(0);
+});
+
 test("Roles page: make a role, give it to a new user, and delete only what's unused", async ({ page }, info) => {
   lgOnly(info);
   test.setTimeout(90_000);
