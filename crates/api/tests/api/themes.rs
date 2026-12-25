@@ -4,6 +4,7 @@
 use crate::common::{Harness, open_events, read_until, role};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use truckbed_db::sqlx;
 
 const PASSWORD: &str = "a good password 1";
 
@@ -91,22 +92,7 @@ async fn the_catalog_lists_the_built_in_themes_then_custom_ones() {
     let catalog = h.get("/api/v1/themes", Some(&admin)).await.json_ok();
     let themes = catalog["themes"].as_array().unwrap();
     let ids: Vec<&str> = themes.iter().map(|t| t["id"].as_str().unwrap()).collect();
-    assert_eq!(
-        ids,
-        [
-            "dark",
-            "light",
-            "graphite",
-            "midnight",
-            "paper",
-            "fjord",
-            "forest",
-            "amber",
-            "aurora",
-            "ember",
-            "starfield"
-        ]
-    );
+    assert_eq!(ids, ["dark", "light", "midnight", "aurora"]);
     assert_eq!(
         themes[0],
         json!({"id": "dark", "name": "TruckBed Dark", "builtin": true, "scheme": "dark",
@@ -117,30 +103,30 @@ async fn the_catalog_lists_the_built_in_themes_then_custom_ones() {
         .filter(|t| t["scheme"] == "light")
         .map(|t| t["id"].as_str().unwrap())
         .collect();
-    assert_eq!(light, ["light", "paper"]);
+    assert_eq!(light, ["light"]);
     let animated: Vec<&str> = themes
         .iter()
         .filter(|t| t["animated"] == true)
         .map(|t| t["id"].as_str().unwrap())
         .collect();
-    assert_eq!(animated, ["aurora", "ember", "starfield"]);
+    assert_eq!(animated, ["aurora"]);
     assert_eq!(catalog["server"], one("dark"));
     assert_eq!(catalog["canChoose"], true);
-    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 11);
+    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 4);
 
     let zebra = theme(&h, &admin, "Zebra", "#FFFFFF", "#000000").await;
     let apple = theme(&h, &admin, "apple", "#000000", "#ffffff").await;
     let catalog = h.get("/api/v1/themes", Some(&admin)).await.json_ok();
     let themes = catalog["themes"].as_array().unwrap();
-    assert_eq!(themes.len(), 13);
-    assert_eq!(themes[11]["id"], apple.as_str(), "custom themes by name");
+    assert_eq!(themes.len(), 6);
+    assert_eq!(themes[4]["id"], apple.as_str(), "custom themes by name");
     assert_eq!(
-        themes[12],
+        themes[5],
         json!({"id": zebra, "name": "Zebra", "builtin": false, "scheme": "light",
                "animated": false, "colors": colors("#ffffff", "#000000")}),
         "light because its background is; colors stored in lower case"
     );
-    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 13);
+    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 6);
 
     assert_eq!(
         h.get("/api/v1/themes", None).await.status,
@@ -250,7 +236,7 @@ async fn the_servers_theme_is_what_signed_out_pages_wear() {
     let r = put(one("custom-999")).await;
     assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", "no such theme");
     let pair = |dark: &str, light: &str| json!({"matchDevice": true, "theme": "dark", "darkTheme": dark, "lightTheme": light});
-    let r = put(pair("paper", "light")).await;
+    let r = put(pair("light", "light")).await;
     assert_error(
         &r,
         StatusCode::BAD_REQUEST,
@@ -319,11 +305,12 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
     let h = Harness::new().await;
     let admin = h.admin().await;
     let mine = theme(&h, &admin, "Mine", "#000000", "#ffffff").await;
+    let day = theme(&h, &admin, "Day", "#ffffff", "#000000").await;
     let anything = role(&h, &admin, json!({"name": "Anything"})).await;
     let some = role(
         &h,
         &admin,
-        json!({"name": "Some", "allThemes": false, "themeIds": ["fjord", "paper", mine, "fjord"]}),
+        json!({"name": "Some", "allThemes": false, "themeIds": ["midnight", "light", mine, "midnight"]}),
     )
     .await;
     let fixed = role(&h, &admin, json!({"name": "Fixed", "chooseTheme": false})).await;
@@ -331,7 +318,7 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
     let few = user(&h, &admin, "few", some).await;
     let none = user(&h, &admin, "none", fixed).await;
     assert_eq!(
-        h.put("/api/v1/appearance", Some(&admin), one("forest"))
+        h.put("/api/v1/appearance", Some(&admin), one("aurora"))
             .await
             .status,
         StatusCode::OK
@@ -340,22 +327,22 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
     // Nobody chose yet: everyone wears the server's theme.
     for token in [&any, &few, &none] {
         let (choice, source, _) = appearance(&h, Some(token)).await;
-        assert_eq!((choice, source.as_str()), (one("forest"), "server"));
+        assert_eq!((choice, source.as_str()), (one("aurora"), "server"));
     }
 
     // What each may pick.
     let catalog = async |token: &str| h.get("/api/v1/themes", Some(token)).await.json_ok();
     let c = catalog(&any).await;
     assert_eq!(c["canChoose"], true);
-    assert_eq!(c["allowed"].as_array().unwrap().len(), 12);
+    assert_eq!(c["allowed"].as_array().unwrap().len(), 6);
     let c = catalog(&few).await;
     assert_eq!(c["canChoose"], true);
     assert_eq!(
         c["allowed"],
-        json!(["paper", "fjord", mine]),
+        json!(["light", "midnight", mine]),
         "in the catalog's order"
     );
-    assert_eq!(c["themes"].as_array().unwrap().len(), 12, "all are listed");
+    assert_eq!(c["themes"].as_array().unwrap().len(), 6, "all are listed");
     let c = catalog(&none).await;
     assert_eq!(c["canChoose"], false);
     assert_eq!(c["allowed"], json!([]));
@@ -375,18 +362,21 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
     );
 
     // Any theme.
-    assert_eq!(choose(&h, &any, one("ember")).await.status, StatusCode::OK);
+    assert_eq!(
+        choose(&h, &any, one("midnight")).await.status,
+        StatusCode::OK
+    );
     let (choice, source, themes) = appearance(&h, Some(&any)).await;
-    assert_eq!((choice, source.as_str()), (one("ember"), "user"));
-    assert_eq!(themes, ["ember"]);
+    assert_eq!((choice, source.as_str()), (one("midnight"), "user"));
+    assert_eq!(themes, ["midnight"]);
     let r = choose(&h, &any, one("custom-999")).await;
     assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", "no such theme");
-    assert_eq!(appearance(&h, None).await.0, one("forest"), "signed out");
+    assert_eq!(appearance(&h, None).await.0, one("aurora"), "signed out");
 
     // Only the role's list; a pair needs both sides on it.
     assert_eq!(choose(&h, &few, one(&mine)).await.status, StatusCode::OK);
     assert_eq!(appearance(&h, Some(&few)).await.0, one(&mine));
-    let r = choose(&h, &few, one("ember")).await;
+    let r = choose(&h, &few, one("aurora")).await;
     assert_error(
         &r,
         StatusCode::BAD_REQUEST,
@@ -394,27 +384,27 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
         "not on the list",
     );
     let pair = |dark: &str, light: &str| json!({"matchDevice": true, "theme": "dark", "darkTheme": dark, "lightTheme": light});
-    let r = choose(&h, &few, pair("fjord", "light")).await;
+    let r = choose(&h, &few, pair("midnight", &day)).await;
     assert_error(
         &r,
         StatusCode::BAD_REQUEST,
         "bad_request",
-        "light isn't listed",
+        "the light one isn't listed",
     );
     assert_eq!(
-        choose(&h, &few, pair("fjord", "paper")).await.status,
+        choose(&h, &few, pair("midnight", "light")).await.status,
         StatusCode::OK
     );
     let (choice, source, themes) = appearance(&h, Some(&few)).await;
     assert_eq!(
         (choice, source.as_str()),
-        (pair("fjord", "paper"), "user"),
+        (pair("midnight", "light"), "user"),
         "the unused single theme is the default"
     );
-    assert_eq!(themes, ["paper", "fjord"]);
+    assert_eq!(themes, ["light", "midnight"]);
 
     // No choice at all; the rest of the preferences still save.
-    let r = choose(&h, &none, one("ember")).await;
+    let r = choose(&h, &none, one("midnight")).await;
     assert_error(&r, StatusCode::FORBIDDEN, "forbidden", "may not choose");
     let saved = choose(&h, &none, Value::Null).await.json_ok();
     assert_eq!(saved["theme"], Value::Null);
@@ -423,7 +413,7 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
     // Back to the server's theme.
     assert_eq!(choose(&h, &any, Value::Null).await.status, StatusCode::OK);
     let (choice, source, _) = appearance(&h, Some(&any)).await;
-    assert_eq!((choice, source.as_str()), (one("forest"), "server"));
+    assert_eq!((choice, source.as_str()), (one("aurora"), "server"));
 }
 
 /// A role that stops allowing a theme, and a theme that goes away, put the people who wore
@@ -455,7 +445,7 @@ async fn a_choice_the_role_stops_allowing_gives_way_to_the_servers_theme() {
     prefs["autoplayNext"] = json!(false);
     let saved = h.put("/api/v1/me/preferences", Some(&vera), prefs).await;
     assert_eq!(saved.json_ok()["autoplayNext"], false);
-    let r = choose(&h, &vera, one("ember")).await;
+    let r = choose(&h, &vera, one("aurora")).await;
     assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", "a new theme");
 
     // On the list again: the choice is back without saving it again.
@@ -504,6 +494,175 @@ async fn a_choice_the_role_stops_allowing_gives_way_to_the_servers_theme() {
         )
         .await;
     assert_error(&r, StatusCode::CONFLICT, "conflict", "the Admin role");
+}
+
+/// Built-in themes of an older version, which a stored row or a client may still name, and a
+/// name no version had.
+const UNKNOWN: [&str; 8] = [
+    "graphite",
+    "paper",
+    "fjord",
+    "forest",
+    "amber",
+    "ember",
+    "starfield",
+    "neon",
+];
+
+#[tokio::test]
+async fn a_request_that_names_no_theme_is_refused() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let viewers = role(&h, &admin, json!({"name": "Viewers"})).await;
+    let pair = |dark: &str, light: &str| json!({"matchDevice": true, "theme": "dark", "darkTheme": dark, "lightTheme": light});
+    for name in UNKNOWN {
+        for choice in [one(name), pair(name, "light"), pair("dark", name)] {
+            let r = h
+                .put("/api/v1/appearance", Some(&admin), choice.clone())
+                .await;
+            assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", name);
+            let r = choose(&h, &admin, choice).await;
+            assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", name);
+        }
+        let list = json!({"name": "Some", "allThemes": false, "themeIds": ["light", name]});
+        let r = h.post("/api/v1/roles", Some(&admin), list.clone()).await;
+        assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", name);
+        let r = h
+            .patch(&format!("/api/v1/roles/{viewers}"), Some(&admin), list)
+            .await;
+        assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", name);
+        let url = format!("/api/v1/themes/{name}");
+        let r = h.patch(&url, Some(&admin), json!({"name": "x"})).await;
+        assert_error(&r, StatusCode::NOT_FOUND, "not_found", name);
+        let r = h.delete(&url, Some(&admin)).await;
+        assert_error(&r, StatusCode::NOT_FOUND, "not_found", name);
+    }
+    assert_eq!(appearance(&h, None).await.0, one("dark"), "nothing saved");
+}
+
+/// A stored choice that shows a name that is no theme counts as no choice, and costs its
+/// account nothing else it saved.
+#[tokio::test]
+async fn a_stored_choice_that_names_no_theme_is_no_choice() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let viewers = role(&h, &admin, json!({"name": "Viewers"})).await;
+    let vera = user(&h, &admin, "vera", viewers).await;
+    let id = h.get("/api/v1/auth/me", Some(&vera)).await.json_ok()["id"]
+        .as_i64()
+        .unwrap();
+    let r = h
+        .put("/api/v1/appearance", Some(&admin), one("midnight"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let choice = |pair: bool, theme: &str, dark: &str, light: &str| json!({"matchDevice": pair, "theme": theme, "darkTheme": dark, "lightTheme": light});
+    let store = async |theme: &Value| {
+        let doc = json!({"density": "compact", "audioLanguage": "ger", "theme": theme});
+        truckbed_db::user_data::set_preferences(&h.state.db, id, &doc.to_string())
+            .await
+            .unwrap();
+    };
+    for name in UNKNOWN {
+        for stored in [
+            choice(false, name, "dark", "light"),
+            choice(true, "dark", name, "light"),
+            choice(true, "dark", "dark", name),
+            json!({"theme": name}),
+        ] {
+            store(&stored).await;
+            let (worn, source, _) = appearance(&h, Some(&vera)).await;
+            assert_eq!(
+                (worn, source.as_str()),
+                (one("midnight"), "server"),
+                "{stored}"
+            );
+            let prefs = h.get("/api/v1/me/preferences", Some(&vera)).await.json_ok();
+            assert_eq!(prefs["theme"], Value::Null, "{stored}");
+            assert_eq!(prefs["density"], "compact", "the rest is kept: {stored}");
+            assert_eq!(prefs["audioLanguage"], "ger", "the rest is kept: {stored}");
+            let saved = h.put("/api/v1/me/preferences", Some(&vera), prefs).await;
+            assert_eq!(saved.json_ok()["density"], "compact");
+        }
+
+        // Named only where the choice doesn't show it: the choice holds.
+        for (stored, expected) in [
+            (choice(false, "aurora", name, name), one("aurora")),
+            (
+                choice(true, name, "aurora", "light"),
+                choice(true, "dark", "aurora", "light"),
+            ),
+        ] {
+            store(&stored).await;
+            let (worn, source, _) = appearance(&h, Some(&vera)).await;
+            assert_eq!((&worn, source.as_str()), (&expected, "user"), "{stored}");
+            let prefs = h.get("/api/v1/me/preferences", Some(&vera)).await.json_ok();
+            assert_eq!(prefs["theme"], expected, "{stored}");
+            assert_eq!(prefs["density"], "compact", "{stored}");
+        }
+    }
+}
+
+/// A role's list drops what is no theme. With nothing left on it, its accounts may still
+/// choose, have nothing to choose from, and wear the server's theme, whether the names were
+/// unknown or the list's only theme was deleted.
+#[tokio::test]
+async fn a_roles_list_without_a_theme_left_offers_none() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let r = h
+        .put("/api/v1/appearance", Some(&admin), one("midnight"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let mine = theme(&h, &admin, "Mine", "#000000", "#ffffff").await;
+    let listed = async |name: &str, ids: Value| {
+        role(
+            &h,
+            &admin,
+            json!({"name": name, "allThemes": false, "themeIds": ids}),
+        )
+        .await
+    };
+    let some = listed("Some", json!(["light"])).await;
+    let unknown = listed("Unknown", json!([])).await;
+    let deleted = listed("Deleted", json!([mine])).await;
+    for role_id in [some, unknown] {
+        for name in UNKNOWN {
+            sqlx::query("INSERT INTO role_themes (role_id, theme) VALUES (?, ?)")
+                .bind(role_id)
+                .bind(name)
+                .execute(h.state.db.pool())
+                .await
+                .unwrap();
+        }
+    }
+    let few = user(&h, &admin, "few", some).await;
+    let gone = user(&h, &admin, "gone", deleted).await;
+    assert_eq!(choose(&h, &gone, one(&mine)).await.status, StatusCode::OK);
+    let r = h
+        .delete(&format!("/api/v1/themes/{mine}"), Some(&admin))
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+
+    let roles = h.get("/api/v1/roles", Some(&admin)).await.json_ok();
+    let ids = |role_id: i64| {
+        let mut roles = roles.as_array().unwrap().iter();
+        roles.find(|r| r["id"] == role_id).unwrap()["themeIds"].clone()
+    };
+    assert_eq!(ids(some), json!(["light"]));
+    let catalog = h.get("/api/v1/themes", Some(&few)).await.json_ok();
+    assert_eq!(catalog["allowed"], json!(["light"]));
+
+    let never = user(&h, &admin, "never", unknown).await;
+    for (role_id, token) in [(unknown, &never), (deleted, &gone)] {
+        assert_eq!(ids(role_id), json!([]));
+        let catalog = h.get("/api/v1/themes", Some(token)).await.json_ok();
+        assert_eq!(catalog["canChoose"], true);
+        assert_eq!(catalog["allowed"], json!([]));
+        let (worn, source, _) = appearance(&h, Some(token)).await;
+        assert_eq!((worn, source.as_str()), (one("midnight"), "server"));
+        let r = choose(&h, token, one("light")).await;
+        assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", "not listed");
+    }
 }
 
 /// Everyone hears that the theme they may be wearing changed.

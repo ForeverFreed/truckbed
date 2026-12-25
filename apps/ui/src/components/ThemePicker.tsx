@@ -19,15 +19,8 @@ import "@/i18n/themes";
 const NAMES = {
   dark: "theme.name.dark",
   light: "theme.name.light",
-  graphite: "theme.name.graphite",
   midnight: "theme.name.midnight",
-  paper: "theme.name.paper",
-  fjord: "theme.name.fjord",
-  forest: "theme.name.forest",
-  amber: "theme.name.amber",
   aurora: "theme.name.aurora",
-  ember: "theme.name.ember",
-  starfield: "theme.name.starfield",
 } as const;
 
 export function themeName(t: TFunction, theme: Pick<Theme, "id" | "name" | "builtin">): string {

@@ -2679,7 +2679,7 @@ export interface components {
          * @description The themes every server has. Their colors are part of the web UI.
          * @enum {string}
          */
-        BuiltinTheme: "dark" | "light" | "graphite" | "midnight" | "paper" | "fjord" | "forest" | "amber" | "aurora" | "ember" | "starfield";
+        BuiltinTheme: "dark" | "light" | "midnight" | "aurora";
         /** @description One item a bulk action couldn't handle. */
         BulkFailure: {
             /** @description Same codes as single-item errors, e.g. `not_found`. */

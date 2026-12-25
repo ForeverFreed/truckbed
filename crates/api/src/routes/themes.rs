@@ -11,11 +11,11 @@ use truckbed_db::themes::{self, CustomTheme};
 use truckbed_db::users::User;
 
 use crate::dto::{
-    AppearanceDto, AppearanceSource, CreateThemeRequest, ThemeCatalog, ThemeDto,
-    UpdateThemeRequest, UserPreferences,
+    AppearanceDto, AppearanceSource, CreateThemeRequest, ThemeCatalog, ThemeDto, UpdateThemeRequest,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path};
+use crate::routes::users::stored_preferences;
 use crate::state::{AppState, AppearanceArea, CurrentUser};
 
 /// The signed-in user, or nobody: for routes that also answer signed-out clients.
@@ -81,14 +81,6 @@ async fn policy_of(state: &AppState, user: &User) -> ApiResult<ThemePolicy> {
         .unwrap_or_default())
 }
 
-/// The user's saved theme, if they saved one.
-async fn saved_choice(state: &AppState, user: &User) -> ApiResult<Option<ThemeChoice>> {
-    let stored = truckbed_db::user_data::preferences(&state.db, user.id).await?;
-    Ok(stored
-        .and_then(|s| serde_json::from_str::<UserPreferences>(&s).ok())
-        .and_then(|prefs| prefs.theme))
-}
-
 /// 400 unless a person in a role with this policy may save this choice as their own.
 pub(crate) async fn check_own_choice(
     state: &AppState,
@@ -120,7 +112,7 @@ pub async fn get_appearance(
     let custom = themes::list(&state.db).await?;
     let scheme = themes::scheme_in(&custom);
     let own = match &current {
-        Some(current) => match saved_choice(&state, &current.user).await? {
+        Some(current) => match stored_preferences(&state, current.user.id).await?.theme {
             Some(choice) => {
                 let policy = policy_of(&state, &current.user).await?;
                 choice

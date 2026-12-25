@@ -9,8 +9,9 @@ const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
 type Theme = { id: string; name: string; builtin: boolean; scheme: string };
 
-/** A name no other tier, repeat or earlier run has used. */
-export const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
+/** A name no other tier, worker, repeat or earlier run has used: two workers can ask in the same millisecond. */
+export const unique = (info: TestInfo, base: string) =>
+  `${base}-${info.project.name}-${info.repeatEachIndex}-${info.workerIndex}-${Date.now().toString(36)}`;
 
 /** The admin's side of a test: an API session, and what was made through it, removed at the end. */
 export class Admin {

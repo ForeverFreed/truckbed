@@ -49,14 +49,12 @@ function contrast(a, b) {
 
 /**
  * The lightest the backdrop gets: every glow at its strongest, laid over the background on
- * the same spot. Points of light a few pixels wide (a `circle Npx` gradient) aren't counted:
- * no text sits on one.
+ * the same spot.
  */
 function backdropPeak(theme) {
   let peak = rgb(theme["--bg"]);
   for (const token of ["--backdrop", "--backdrop-far"]) {
     for (const gradient of theme[token].split("radial-gradient(").slice(1)) {
-      if (/^circle \d+px/.test(gradient)) continue;
       let strongest = null;
       for (const stop of gradient.matchAll(/rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)/g)) {
         const [r, g, b, alpha] = stop.slice(1).map(Number);

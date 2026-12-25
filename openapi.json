@@ -11047,15 +11047,8 @@
         "enum": [
           "dark",
           "light",
-          "graphite",
           "midnight",
-          "paper",
-          "fjord",
-          "forest",
-          "amber",
-          "aurora",
-          "ember",
-          "starfield"
+          "aurora"
         ]
       },
       "BulkFailure": {

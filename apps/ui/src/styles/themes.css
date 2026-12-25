@@ -59,30 +59,6 @@
   --backdrop-far: none;
 }
 
-/* Mid gray. */
-[data-theme="graphite"] {
-  --bg: #2a2c30;
-  --bg-rgb: 42 44 48;
-  --surface-1: #33363b;
-  --surface-2: #3d4046;
-  --surface-3: #484c53;
-  --border: #565a62;
-  --text-1: #f1f2f3;
-  --text-2: #c0c3c9;
-  --text-3: #9a9ea6;
-  --accent: #f0b048;
-  --accent-hover: #f6c069;
-  --on-accent: #1a1a1a;
-  --accent-text: #f0b048;
-  --success: #6fcf97;
-  --warning: #e6b955;
-  --danger: #f58b81;
-  --danger-text: #fbb4ad;
-  --info: #7fb5e6;
-  --backdrop: none;
-  --backdrop-far: none;
-}
-
 /* True black, for OLED screens. */
 [data-theme="midnight"] {
   --bg: #000000;
@@ -98,102 +74,6 @@
   --accent-hover: #e01b1b;
   --on-accent: #ffffff;
   --accent-text: #e9e9ec;
-  --success: #4caf7a;
-  --warning: #d9a441;
-  --danger: #e05a4f;
-  --danger-text: #ec6e64;
-  --info: #5b9bd5;
-  --backdrop: none;
-  --backdrop-far: none;
-}
-
-/* Warm light. */
-[data-theme="paper"] {
-  --bg: #f4ecdd;
-  --bg-rgb: 244 236 221;
-  --surface-1: #fbf5e9;
-  --surface-2: #ebe1cd;
-  --surface-3: #dfd3bb;
-  --border: #cdbfa3;
-  --text-1: #2b2418;
-  --text-2: #5f5544;
-  --text-3: #857a66;
-  --accent: #8f4a12;
-  --accent-hover: #773c0c;
-  --on-accent: #fff8ec;
-  --accent-text: #8f4a12;
-  --success: #2f6f3f;
-  --warning: #84590a;
-  --danger: #b23a2a;
-  --danger-text: #a3291c;
-  --info: #2c628f;
-  --backdrop: none;
-  --backdrop-far: none;
-}
-
-/* Cool blue dark. */
-[data-theme="fjord"] {
-  --bg: #0d1420;
-  --bg-rgb: 13 20 32;
-  --surface-1: #131c2b;
-  --surface-2: #1a2536;
-  --surface-3: #223043;
-  --border: #2c3b51;
-  --text-1: #e6edf5;
-  --text-2: #9fb0c5;
-  --text-3: #6a7c93;
-  --accent: #5fb3e8;
-  --accent-hover: #82c5f0;
-  --on-accent: #06131f;
-  --accent-text: #5fb3e8;
-  --success: #4fbf8b;
-  --warning: #e0b04a;
-  --danger: #ea6a62;
-  --danger-text: #f28079;
-  --info: #7aa8f0;
-  --backdrop: none;
-  --backdrop-far: none;
-}
-
-/* Green dark. */
-[data-theme="forest"] {
-  --bg: #0d1410;
-  --bg-rgb: 13 20 16;
-  --surface-1: #131c16;
-  --surface-2: #1a261e;
-  --surface-3: #223127;
-  --border: #2c3d31;
-  --text-1: #e8f0e9;
-  --text-2: #a2b5a6;
-  --text-3: #6c8071;
-  --accent: #7fcf7a;
-  --accent-hover: #9bdc96;
-  --on-accent: #08170a;
-  --accent-text: #7fcf7a;
-  --success: #58c98e;
-  --warning: #dcb14a;
-  --danger: #e8695f;
-  --danger-text: #f08078;
-  --info: #6fb0d8;
-  --backdrop: none;
-  --backdrop-far: none;
-}
-
-/* TruckBed Dark with an amber accent. */
-[data-theme="amber"] {
-  --bg: #0e0f11;
-  --bg-rgb: 14 15 17;
-  --surface-1: #16181b;
-  --surface-2: #1e2024;
-  --surface-3: #272a2f;
-  --border: #2e3137;
-  --text-1: #ecedee;
-  --text-2: #a1a4aa;
-  --text-3: #6b6f76;
-  --accent: #e8a23a;
-  --accent-hover: #f0b358;
-  --on-accent: #141414;
-  --accent-text: #e8a23a;
   --success: #4caf7a;
   --warning: #d9a441;
   --danger: #e05a4f;
@@ -235,69 +115,10 @@
   --backdrop-far: radial-gradient(ellipse 40% 18% at 55% 66%, rgb(52 211 153 / 12%), rgb(52 211 153 / 0%) 100%);
 }
 
-/* A warm glow that breathes. */
-[data-theme="ember"] {
-  --bg: #140c09;
-  --bg-rgb: 20 12 9;
-  --surface-1: #1d1310;
-  --surface-2: #281b16;
-  --surface-3: #33231d;
-  --border: #402d25;
-  --text-1: #f6ece6;
-  --text-2: #c4ada1;
-  --text-3: #8c7568;
-  --accent: #ff8a4c;
-  --accent-hover: #ffa573;
-  --on-accent: #1f0d04;
-  --accent-text: #ff8a4c;
-  --success: #58c98e;
-  --warning: #e0b04a;
-  --danger: #f0675c;
-  --danger-text: #f58379;
-  --info: #7ab0e0;
-  --backdrop: radial-gradient(ellipse 46% 30% at 50% 82%, rgb(255 106 38 / 26%), rgb(255 106 38 / 0%) 100%);
-  --backdrop-far: radial-gradient(ellipse 26% 20% at 76% 30%, rgb(255 170 80 / 9%), rgb(255 170 80 / 0%) 100%);
-}
-
-/* Drifting points of light: two tiled layers that move at different speeds. */
-[data-theme="starfield"] {
-  --bg: #05060b;
-  --bg-rgb: 5 6 11;
-  --surface-1: #0d0f17;
-  --surface-2: #151823;
-  --surface-3: #1d2130;
-  --border: #282d40;
-  --text-1: #eceef6;
-  --text-2: #a3a8bd;
-  --text-3: #6d7289;
-  --accent: #a5b4fc;
-  --accent-hover: #c0cbfd;
-  --on-accent: #0b1030;
-  --accent-text: #a5b4fc;
-  --success: #4fbf8b;
-  --warning: #e0b04a;
-  --danger: #ea6a62;
-  --danger-text: #f28079;
-  --info: #7aa8f0;
-  --backdrop:
-    radial-gradient(circle 1px at 12% 18%, rgb(255 255 255 / 85%), rgb(255 255 255 / 0%) 100%) 0 0 / 18vmax 18vmax,
-    radial-gradient(circle 1px at 64% 42%, rgb(255 255 255 / 70%), rgb(255 255 255 / 0%) 100%) 0 0 / 18vmax 18vmax,
-    radial-gradient(circle 2px at 38% 76%, rgb(196 208 255 / 75%), rgb(196 208 255 / 0%) 100%) 0 0 / 18vmax 18vmax,
-    radial-gradient(circle 1px at 88% 88%, rgb(255 255 255 / 60%), rgb(255 255 255 / 0%) 100%) 0 0 / 18vmax 18vmax;
-  --backdrop-far:
-    radial-gradient(circle 1px at 22% 62%, rgb(255 255 255 / 45%), rgb(255 255 255 / 0%) 100%) 0 0 / 24vmax 24vmax,
-    radial-gradient(circle 1px at 54% 14%, rgb(255 255 255 / 40%), rgb(255 255 255 / 0%) 100%) 0 0 / 24vmax 24vmax,
-    radial-gradient(circle 1px at 80% 50%, rgb(255 236 210 / 50%), rgb(255 236 210 / 0%) 100%) 0 0 / 24vmax 24vmax;
-}
-
 /* The two layers: fixed behind the page and larger than the screen, so they can move
    without showing an edge. */
 html[data-theme="aurora"] body::before,
-html[data-theme="aurora"] body::after,
-html[data-theme="ember"] body::before,
-html[data-theme="ember"] body::after,
-html[data-theme="starfield"] body::before,
-html[data-theme="starfield"] body::after {
+html[data-theme="aurora"] body::after {
   content: "";
   position: fixed;
   z-index: var(--z-behind);
@@ -308,41 +129,14 @@ html[data-theme="starfield"] body::after {
   pointer-events: none;
 }
 
-html[data-theme="aurora"] body::before,
-html[data-theme="ember"] body::before,
-html[data-theme="starfield"] body::before {
-  background: var(--backdrop);
-}
-
-html[data-theme="aurora"] body::after,
-html[data-theme="ember"] body::after,
-html[data-theme="starfield"] body::after {
-  background: var(--backdrop-far);
-}
-
 html[data-theme="aurora"] body::before {
+  background: var(--backdrop);
   animation: aurora-near 48s ease-in-out infinite alternate;
 }
 
 html[data-theme="aurora"] body::after {
+  background: var(--backdrop-far);
   animation: aurora-far 67s ease-in-out infinite alternate;
-}
-
-html[data-theme="ember"] body::before {
-  transform-origin: 50% 82%;
-  animation: ember-breathe 7s ease-in-out infinite alternate;
-}
-
-html[data-theme="ember"] body::after {
-  animation: ember-flicker 11s ease-in-out infinite alternate;
-}
-
-html[data-theme="starfield"] body::before {
-  animation: stars-near 90s linear infinite;
-}
-
-html[data-theme="starfield"] body::after {
-  animation: stars-far 240s linear infinite;
 }
 
 @keyframes aurora-near {
@@ -362,41 +156,6 @@ html[data-theme="starfield"] body::after {
 
   to {
     transform: translate3d(-11vmax, -6vmax, 0) rotate(-8deg) scale(1);
-  }
-}
-
-@keyframes ember-breathe {
-  from {
-    opacity: 0.55;
-    transform: scale(0.94);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1.08);
-  }
-}
-
-@keyframes ember-flicker {
-  from {
-    opacity: 0.4;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-/* Each layer moves by one tile of its pattern, so the loop has no seam. */
-@keyframes stars-near {
-  to {
-    transform: translate3d(-18vmax, 18vmax, 0);
-  }
-}
-
-@keyframes stars-far {
-  to {
-    transform: translate3d(-24vmax, 24vmax, 0);
   }
 }
 

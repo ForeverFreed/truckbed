@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(scheme(ThemeId::Custom(night)), Some(ColorScheme::Dark));
         assert_eq!(scheme(ThemeId::Custom(day)), Some(ColorScheme::Light));
         assert_eq!(scheme(ThemeId::Custom(day + 100)), None);
-        assert_eq!(scheme(BuiltinTheme::Paper.into()), Some(ColorScheme::Light));
+        assert_eq!(scheme(BuiltinTheme::Light.into()), Some(ColorScheme::Light));
 
         let dup = create(&db, "NIGHT", &colors("#000000", "#ffffff"))
             .await
@@ -323,14 +323,46 @@ mod tests {
         assert_eq!(appearance(&db).await.unwrap(), ThemeChoice::default());
         let pair = ThemeChoice {
             match_device: true,
-            theme: BuiltinTheme::Fjord.into(),
+            theme: BuiltinTheme::Midnight.into(),
             dark_theme: BuiltinTheme::Aurora.into(),
             light_theme: ThemeId::Custom(4),
         };
         set_appearance(&db, &pair).await.unwrap();
         assert_eq!(appearance(&db).await.unwrap(), pair);
 
-        // A name no version of the server knows reads as the default.
+        // A name that is no theme reads as the default, the light theme's as the default light one.
+        for gone in ["fjord", "paper", "neon"] {
+            for (column, others) in [
+                ("theme", "dark_theme = 'midnight', light_theme = 'custom-4'"),
+                ("dark_theme", "theme = 'midnight', light_theme = 'custom-4'"),
+                ("light_theme", "theme = 'midnight', dark_theme = 'midnight'"),
+            ] {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE appearance SET {column} = '{gone}', {others}"
+                )))
+                .execute(db.pool())
+                .await
+                .unwrap();
+                let midnight = ThemeId::Builtin(BuiltinTheme::Midnight);
+                let mut expected = ThemeChoice {
+                    match_device: true,
+                    theme: midnight,
+                    dark_theme: midnight,
+                    light_theme: ThemeId::Custom(4),
+                };
+                match column {
+                    "theme" => expected.theme = ThemeId::DEFAULT,
+                    "dark_theme" => expected.dark_theme = ThemeId::DEFAULT,
+                    _ => expected.light_theme = ThemeId::DEFAULT_LIGHT,
+                }
+                assert_eq!(
+                    appearance(&db).await.unwrap(),
+                    expected,
+                    "{column} = {gone}"
+                );
+            }
+        }
+        set_appearance(&db, &pair).await.unwrap();
         sqlx::query("UPDATE appearance SET theme = 'neon', light_theme = ''")
             .execute(db.pool())
             .await

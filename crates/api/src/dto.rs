@@ -1432,7 +1432,37 @@ impl Default for UserPreferences {
     }
 }
 
+/// The theme choice in a stored preferences document. A name that is no theme can't be worn:
+/// a choice that shows one is no choice, and one it doesn't show becomes that field's default.
+fn stored_theme(mut stored: serde_json::Value) -> Option<ThemeChoice> {
+    let fields = stored.as_object_mut()?;
+    let pair = fields.get("matchDevice") == Some(&serde_json::Value::Bool(true));
+    for (field, shown) in [("theme", !pair), ("darkTheme", pair), ("lightTheme", pair)] {
+        let names_a_theme = |name: &serde_json::Value| {
+            let name = name.as_str().map(str::parse::<ThemeId>);
+            matches!(name, Some(Ok(_)))
+        };
+        if fields.get(field).is_some_and(|name| !names_a_theme(name)) {
+            if shown {
+                return None;
+            }
+            fields.remove(field);
+        }
+    }
+    serde_json::from_value(stored).ok()
+}
+
 impl UserPreferences {
+    /// Reads a stored document; `None` when it isn't one. Its theme choice is read on its own
+    /// ([`stored_theme`]): a theme that is gone costs nobody the rest of their preferences.
+    pub fn from_stored(data: &str) -> Option<Self> {
+        let mut document: serde_json::Value = serde_json::from_str(data).ok()?;
+        let theme = document.get_mut("theme").map(serde_json::Value::take);
+        let mut prefs: Self = serde_json::from_value(document).ok()?;
+        prefs.theme = theme.and_then(stored_theme);
+        Some(prefs)
+    }
+
     /// The three language defaults, as they are stored here.
     pub fn languages(&self) -> LanguageDefaults {
         LanguageDefaults {

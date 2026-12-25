@@ -1,4 +1,4 @@
-import type { Appearance, Theme, ThemeColors } from "@truckbed/api-client";
+import type { Appearance, components, Theme, ThemeColors } from "@truckbed/api-client";
 import type { CSSProperties } from "react";
 import { platform } from "@/platform";
 
@@ -11,6 +11,9 @@ import { platform } from "@/platform";
  */
 
 const KEY = "truckbed.theme";
+
+/** The built-in themes: each has a block of colors in `styles/`. */
+const BUILTIN: Record<components["schemas"]["BuiltinTheme"], true> = { dark: true, light: true, midnight: true, aurora: true };
 
 /** What it takes to wear a theme. */
 export type ThemeLook = Pick<Theme, "id" | "scheme" | "colors">;
@@ -100,11 +103,11 @@ export function setAppearance(appearance: Appearance) {
 
 /** Wears the remembered theme and follows the device's setting from here on. Call before render. */
 export function initTheme() {
-  // Missing when the version that saved the theme had fewer colors.
-  const hasEveryColor = ({ colors }: ThemeLook) => !colors || COLOR_NAMES.every((name) => colors[name]);
+  // Not when the version that saved the theme had other built-in themes, or fewer colors.
+  const canWear = ({ id, colors }: ThemeLook) => (colors ? COLOR_NAMES.every((name) => colors[name]) : Object.prototype.hasOwnProperty.call(BUILTIN, id));
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Appearance | null;
-    if (saved && Array.isArray(saved.themes) && saved.choice && saved.themes.every(hasEveryColor)) current = saved;
+    if (saved && Array.isArray(saved.themes) && saved.choice && saved.themes.every(canWear)) current = saved;
   } catch {
     // Not what this version wrote: the server's answer replaces it.
   }

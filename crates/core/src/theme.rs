@@ -22,36 +22,21 @@ impl BuiltinTheme {
         match self {
             Self::Dark => "TruckBed Dark",
             Self::Light => "Light",
-            Self::Graphite => "Graphite",
             Self::Midnight => "Midnight",
-            Self::Paper => "Paper",
-            Self::Fjord => "Fjord",
-            Self::Forest => "Forest",
-            Self::Amber => "Amber",
             Self::Aurora => "Aurora",
-            Self::Ember => "Ember",
-            Self::Starfield => "Starfield",
         }
     }
 
     pub fn scheme(self) -> ColorScheme {
         match self {
-            Self::Light | Self::Paper => ColorScheme::Light,
-            Self::Dark
-            | Self::Graphite
-            | Self::Midnight
-            | Self::Fjord
-            | Self::Forest
-            | Self::Amber
-            | Self::Aurora
-            | Self::Ember
-            | Self::Starfield => ColorScheme::Dark,
+            Self::Light => ColorScheme::Light,
+            Self::Dark | Self::Midnight | Self::Aurora => ColorScheme::Dark,
         }
     }
 
     /// The background behind the page moves. On TVs and with reduced motion it stays still.
     pub fn animated(self) -> bool {
-        matches!(self, Self::Aurora | Self::Ember | Self::Starfield)
+        matches!(self, Self::Aurora)
     }
 }
 
@@ -439,8 +424,8 @@ mod tests {
             serde_json::json!("custom-3")
         );
         assert_eq!(
-            serde_json::from_value::<ThemeId>(serde_json::json!("fjord")).unwrap(),
-            ThemeId::Builtin(BuiltinTheme::Fjord)
+            serde_json::from_value::<ThemeId>(serde_json::json!("aurora")).unwrap(),
+            ThemeId::Builtin(BuiltinTheme::Aurora)
         );
         for bad in [
             "",
@@ -449,6 +434,7 @@ mod tests {
             "custom-+1",
             "custom-x",
             "Dark",
+            "fjord",
             "neon",
         ] {
             assert!(bad.parse::<ThemeId>().is_err(), "{bad}");
@@ -457,16 +443,16 @@ mod tests {
     }
 
     #[test]
-    fn there_are_eleven_built_in_themes_with_dark_and_light_and_animated_ones() {
-        assert_eq!(BuiltinTheme::ALL.len(), 11);
+    fn there_are_four_built_in_themes_with_a_light_and_an_animated_one() {
+        assert_eq!(BuiltinTheme::ALL.len(), 4);
         assert_eq!(BuiltinTheme::DEFAULT.scheme(), ColorScheme::Dark);
         assert_eq!(BuiltinTheme::DEFAULT_LIGHT.scheme(), ColorScheme::Light);
-        let animated = BuiltinTheme::ALL.iter().filter(|t| t.animated()).count();
-        assert_eq!(animated, 3);
+        let animated: Vec<_> = BuiltinTheme::ALL.iter().filter(|t| t.animated()).collect();
+        assert_eq!(animated, [&BuiltinTheme::Aurora]);
         let mut names: Vec<_> = BuiltinTheme::ALL.iter().map(|t| t.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 11, "every theme has its own name");
+        assert_eq!(names.len(), 4, "every theme has its own name");
     }
 
     #[test]
@@ -647,11 +633,11 @@ mod tests {
     #[test]
     fn a_choice_reads_missing_fields_as_defaults() {
         let choice: ThemeChoice =
-            serde_json::from_value(serde_json::json!({"theme": "paper"})).unwrap();
+            serde_json::from_value(serde_json::json!({"theme": "midnight"})).unwrap();
         assert_eq!(
             choice,
             ThemeChoice {
-                theme: BuiltinTheme::Paper.into(),
+                theme: BuiltinTheme::Midnight.into(),
                 ..ThemeChoice::default()
             }
         );

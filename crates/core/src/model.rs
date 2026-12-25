@@ -339,24 +339,10 @@ string_enum! {
         /// TruckBed Dark, the default.
         Dark => "dark",
         Light => "light",
-        /// Mid gray.
-        Graphite => "graphite",
         /// True black.
         Midnight => "midnight",
-        /// Warm light.
-        Paper => "paper",
-        /// Cool blue dark.
-        Fjord => "fjord",
-        /// Green dark.
-        Forest => "forest",
-        /// TruckBed Dark with an amber accent.
-        Amber => "amber",
         /// Animated: slow drifting bands of color.
         Aurora => "aurora",
-        /// Animated: a warm glow that breathes.
-        Ember => "ember",
-        /// Animated: drifting points of light.
-        Starfield => "starfield",
     }
 }
 
