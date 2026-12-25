@@ -1042,12 +1042,10 @@ async fn direct_play_is_a_session_kept_by_reports_and_ended_by_a_replacement_or_
     );
     // An admin stops it: the file stops answering and the player is told.
     let stop = h
-        .send(
-            Method::DELETE,
-            &format!("/api/v1/playback/{carried}"),
+        .post(
+            &format!("/api/v1/playback/{carried}/stop"),
             Some(admin),
-            None,
-            &[],
+            json!({}),
         )
         .await;
     assert_eq!(stop.status, StatusCode::NO_CONTENT);
