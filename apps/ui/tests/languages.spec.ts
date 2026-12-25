@@ -116,6 +116,13 @@ test("My settings → Playback: own default languages save, and the role's are n
 
     await page.screenshot({ path: `/state/screens/languages/settings-playback-${info.project.name}.png`, fullPage: true });
 
+    // A save replaces the whole document: another preference's keeps the languages.
+    const autoplay = async () => ((await (await page.request.get("/api/v1/me/preferences")).json()) as { autoplayNext: boolean }).autoplayNext;
+    const before = await autoplay();
+    await page.getByRole("switch", { name: "Play the next episode automatically" }).click();
+    await expect.poll(autoplay).toBe(!before);
+    expect(await ownLanguages(page)).toEqual({ audioLanguage: "jpn", subtitleLanguage: "eng", subtitleMode: "audio_differs" });
+
     // Back to the role's.
     await choose(page, "Audio language", "My role's default (German)");
     await expect.poll(() => ownLanguages(page)).toEqual({ audioLanguage: null, subtitleLanguage: "eng", subtitleMode: "audio_differs" });

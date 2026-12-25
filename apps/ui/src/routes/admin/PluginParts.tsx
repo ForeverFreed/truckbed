@@ -108,11 +108,7 @@ const SLOT_LABEL = {
 /** A route's address in mono, and who may call it under it. */
 function RouteLine({ methods, path, permission }: { methods: string[]; path: string; permission: PluginRoute["permission"] | undefined }) {
   const { t } = useTranslation();
-  const who = !permission
-    ? t("admin.plugins.routeAnyone")
-    : permission === "manage_settings"
-      ? t("admin.plugins.routeNeedsEveryArea")
-      : t("admin.plugins.routeNeeds", { permission: t(PERMISSION_LABEL[permission]) });
+  const who = permission ? t("admin.plugins.routeNeeds", { permission: t(PERMISSION_LABEL[permission]) }) : t("admin.plugins.routeAnyone");
   return (
     <>
       <code className={s.host}>{`${methods.join(", ")} ${path}`}</code>

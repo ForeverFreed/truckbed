@@ -24,11 +24,12 @@ async function exported(page: Page): Promise<string> {
 test("an export says when it holds only the settings the role manages", async ({ page }, info) => {
   const admin = await Admin.open();
   try {
+    const every = (await admin.listRoles()).find((r) => r.builtin === "admin")!.settingsAreas;
     const cases = [
       { name: "Mailers", settingsAreas: ["email"], permissions: [], part: true },
       // Every area, but not the plugins' own settings.
-      { name: "Deputies", settingsAreas: undefined, permissions: ["manage_settings"], part: true },
-      { name: "Owners", settingsAreas: undefined, permissions: ["manage_settings", "manage_plugins"], part: false },
+      { name: "Deputies", settingsAreas: every, permissions: [], part: true },
+      { name: "Owners", settingsAreas: every, permissions: ["manage_plugins"], part: false },
     ];
     const refused = forbidden(page);
     for (const { name, settingsAreas, permissions, part } of cases) {

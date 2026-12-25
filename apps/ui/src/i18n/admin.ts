@@ -658,7 +658,6 @@ export const enAdmin = {
       capRoutes: "Answer requests from people signed in to this server, at these addresses:",
       routeAnyone: "Anyone signed in",
       routeNeeds: "Only roles that can \u201c{{permission}}\u201d",
-      routeNeedsEveryArea: "Only roles that have every part of the server's settings",
       capUi: "Add to the app, for people signed in to this server:",
       uiSlot: {
         search_results: "Results in search, under \u201c{{title}}\u201d",

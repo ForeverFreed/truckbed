@@ -3,11 +3,8 @@ import { createContext, useContext } from "react";
 
 type Schemas = components["schemas"];
 
-/**
- * What a role can hold beside its settings areas. The API's `manage_settings` isn't one of them
- * here: it only says that a role holds every area, and what is asked for is always an area.
- */
-export type Permission = Exclude<Schemas["Permission"], "manage_settings">;
+/** What a role can hold beside its settings areas. */
+export type Permission = Schemas["Permission"];
 /** A part of the server's settings, with the pages and actions that belong to it. */
 export type SettingsArea = Schemas["SettingsArea"];
 

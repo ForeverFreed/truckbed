@@ -129,7 +129,8 @@ function installShell(opts: Options) {
   w.__fakePlayer = fake;
   w.__shellLog = log;
   w.__insets = opts.safeArea;
-  w.__capsExtra = { maxAudioChannels: 8 };
+  // With a field this UI doesn't know, as a newer shell's answer can have.
+  w.__capsExtra = { maxAudioChannels: 8, spatialAudio: true };
   w.__shellEmit = (e: string) => shellListeners[e]?.forEach((fn) => fn());
   w.truckbedShell = {
     version: 1,
@@ -202,6 +203,8 @@ test("capabilities extend the browser's; stream tokens and metadata reach the en
   expect(bodies).toHaveLength(1);
   expect(bodies[0]!.capabilities?.maxAudioChannels).toBe(8);
   expect(bodies[0]!.streamToken).toBe(true);
+  // What the API has no field for stays out: the server refuses a request that names one.
+  expect(bodies[0]!.capabilities).not.toHaveProperty("spatialAudio");
 
   // Every URL the engine gets carries the token, and works without the session cookie.
   const load = log.loads[0]!;
