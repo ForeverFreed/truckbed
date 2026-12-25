@@ -66,3 +66,20 @@ test("a number past the limit gives way to the one that applies, and typing isn'
   await idle(page);
   await expect(year).toHaveValue("1984");
 });
+
+test("an edit right after another keeps both, however far the page lags behind", async ({ page }, info) => {
+  const { values } = await openFilters(page, info, "filter-both", [{ field: "rating", op: "gt", value: 5 }, after1980]);
+  await expect(values).toHaveCount(2);
+  // A device that draws slowly: the second edit arrives before the first has been drawn.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+  await values.first().fill("7");
+  await values.nth(1).fill("1984");
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await cdp.detach();
+  await expect.poll(() => rulesOf(page)).toEqual([7, 1984]);
+  await idle(page);
+  await expect(values.first()).toHaveValue("7");
+  await expect(values.nth(1)).toHaveValue("1984");
+  expect(rulesOf(page)).toEqual([7, 1984]);
+});

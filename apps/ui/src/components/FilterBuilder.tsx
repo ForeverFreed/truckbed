@@ -52,7 +52,8 @@ export default function FilterBuilder({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const group: FilterGroup = value ?? { match: "all", rules: [], groups: [] };
+  const [latest, send] = useSent(value, onChange);
+  const group: FilterGroup = latest ?? { match: "all", rules: [], groups: [] };
   const choices = (f: FilterField): { value: string; label: string }[] => {
     if (f === "genre") return (options?.genres ?? []).map((g) => ({ value: g, label: g }));
     if (f === "codec") return (options?.videoCodecs ?? []).map((c) => ({ value: c, label: codecName(c) }));
@@ -68,7 +69,7 @@ export default function FilterBuilder({
     return { field, op: sp.ops[0]!, value };
   };
   const empty = (g: FilterGroup) => !(g.rules ?? []).length && !(g.groups ?? []).length;
-  const set = (g: FilterGroup) => onChange(empty(g) ? null : g);
+  const set = (g: FilterGroup) => send(empty(g) ? null : g);
 
   return (
     <section className={s.panel} aria-labelledby="more-filters-title">
@@ -85,10 +86,40 @@ export default function FilterBuilder({
         choices={choices}
         newRule={newRule}
         top
-        onRemove={() => onChange(null)}
+        onRemove={() => send(null)}
       />
     </section>
   );
+}
+
+/**
+ * The rules as last sent, which is what the editors show and build the next edit from. `value`
+ * comes from the address, which lags behind fast edits: an edit built from it would undo the one
+ * just before it. What comes back from those edits is ignored; anything else the address shows
+ * (Back, Clear, a saved view) replaces what was sent.
+ */
+function useSent(value: FilterGroup | null, onChange: (next: FilterGroup | null) => void): [FilterGroup | null, (next: FilterGroup | null) => void] {
+  const now = JSON.stringify(value);
+  const [seen, setSeen] = useState(now);
+  const [latest, setLatest] = useState(value);
+  const [pending, setPending] = useState<string[]>([]);
+  if (now !== seen) {
+    setSeen(now);
+    const i = pending.indexOf(now);
+    if (i >= 0) setPending(pending.slice(i + 1));
+    else {
+      setLatest(value);
+      setPending([]);
+    }
+  }
+  const send = (next: FilterGroup | null) => {
+    const key = JSON.stringify(next);
+    setLatest(next);
+    // Sent twice in a row, it comes back once.
+    setPending((p) => (key === (p.length ? p[p.length - 1] : seen) ? p : [...p, key]));
+    onChange(next);
+  };
+  return [latest, send];
 }
 
 function GroupEditor({
