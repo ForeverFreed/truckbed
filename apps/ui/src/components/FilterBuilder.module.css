@@ -3,6 +3,7 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
 }
@@ -25,11 +26,12 @@
   gap: var(--space-3);
 }
 
-/* A nested group sits on the next surface up, indented by its edge (DESIGN.md §3: tone, not borders). */
+/* A nested group has a line around it and no fill: a fill would be the color of the fields and
+   buttons in it (DESIGN.md §10). */
 .nested {
-  padding: var(--space-3);
+  padding: calc(var(--space-3) - var(--hairline));
+  border: var(--hairline) solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--surface-2);
 }
 
 .matchRow {

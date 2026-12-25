@@ -82,6 +82,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  /* The scrim fades out inside the padding under the bar (`--scrim-top`). */
   padding: calc(var(--space-4) + var(--safe-top)) calc(var(--page-gutter) + var(--safe-right)) var(--space-8)
     calc(var(--page-gutter) + var(--safe-left));
   background: var(--scrim-top);
@@ -125,7 +126,6 @@ html[data-tv] .top {
 
 .subtitle {
   overflow: hidden;
-  color: var(--text-2);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

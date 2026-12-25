@@ -45,12 +45,14 @@
   block-size: 1.5rem;
   margin-block-start: 0.125rem;
   padding: 0;
-  border: 0;
+  /* Off, the track is a ring; on, the ring is part of the fill (DESIGN.md §6.5). */
+  border: var(--focus-ring) solid var(--text-2);
   border-radius: var(--radius-full);
-  background: var(--surface-3);
+  background: transparent;
 }
 
 .switch[data-state="checked"] {
+  border-color: var(--accent);
   background: var(--accent);
 }
 
@@ -59,14 +61,15 @@
   inline-size: 1.125rem;
   block-size: 1.125rem;
   border-radius: var(--radius-full);
-  background: var(--text-1);
-  transform: translateX(0.1875rem);
+  background: var(--text-2);
+  /* Measured from the track's outer edge, so the ring's width comes off. */
+  transform: translateX(calc(0.1875rem - var(--focus-ring)));
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .thumb[data-state="checked"] {
   background: var(--on-accent);
-  transform: translateX(1.4375rem);
+  transform: translateX(calc(1.4375rem - var(--focus-ring)));
 }
 
 .checkbox,
@@ -97,8 +100,9 @@
   background: var(--accent);
 }
 
+/* The accent as text: --accent as a ring and a dot is under 3:1 in a dialog (DESIGN.md §4.1). */
 .radio[data-state="checked"] {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 .check {
@@ -110,7 +114,7 @@
   inline-size: 0.625rem;
   block-size: 0.625rem;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-text);
 }
 
 .switch:disabled,

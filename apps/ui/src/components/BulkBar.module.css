@@ -16,6 +16,7 @@
   margin-inline-start: auto;
   margin-inline-end: auto;
   padding: var(--space-2) var(--space-3);
+  border: var(--tone-edge);
   border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);

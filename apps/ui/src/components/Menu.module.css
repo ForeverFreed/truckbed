@@ -4,6 +4,7 @@
   max-block-size: var(--radix-dropdown-menu-content-available-height, 70vh);
   overflow-y: auto;
   padding: var(--space-1);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);
@@ -79,7 +80,7 @@
 }
 
 .shortcut {
-  color: var(--text-3);
+  color: var(--text-2);
   font: var(--text-mono);
 }
 
@@ -136,4 +137,17 @@
 .sheetItem:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* Forced colors: the highlighted one is filled in the system's highlight color, and all in it follows. */
+@media (forced-colors: active) {
+  .item[data-highlighted] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .item[data-highlighted] * {
+    color: inherit;
+  }
 }

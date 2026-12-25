@@ -42,9 +42,10 @@
 :root {
   /* §4.1 Color: the same in every theme. */
   --scrim: rgb(0 0 0 / 60%);
-  /* Derived: scrims for text over artwork (§4.1), fading to transparent. */
-  --scrim-bottom: linear-gradient(to top, rgb(0 0 0 / 80%), rgb(0 0 0 / 40%) 50%, rgb(0 0 0 / 0%));
-  --scrim-top: linear-gradient(to bottom, rgb(0 0 0 / 70%), rgb(0 0 0 / 0%));
+  /* Derived: scrims for text over video (§4.1). Each holds its strength behind everything it
+     carries and fades out over the last --space-8 of its box, which the box keeps free as padding. */
+  --scrim-bottom: linear-gradient(to top, rgb(0 0 0 / 80%), rgb(0 0 0 / 80%) calc(100% - var(--space-8)), rgb(0 0 0 / 0%));
+  --scrim-top: linear-gradient(to bottom, rgb(0 0 0 / 70%), rgb(0 0 0 / 70%) calc(100% - var(--space-8)), rgb(0 0 0 / 0%));
   --scrim-start: linear-gradient(to right, rgb(var(--bg-rgb) / 95%), rgb(var(--bg-rgb) / 70%) 45%, rgb(var(--bg-rgb) / 0%));
   /* Artwork fading into the page background at its bottom edge. */
   --fade-to-bg: linear-gradient(to top, var(--bg), rgb(var(--bg-rgb) / 0%) 60%);
@@ -146,7 +147,12 @@
   --focus-ring: 2px;
   /* A selected card's accent ring (multi-select, DESIGN.md §10): wider than focus, so both read. */
   --selection-ring: 3px;
+  /* The border of what is set apart only by its tone (cards, panels, floating layers): none,
+     until the device asks for contrast (the end of this file, DESIGN.md §13). */
+  --tone-edge: 0;
   --progress-h: 3px;
+  /* The bar that marks a button that is on over video (DESIGN.md §6.1) and the phone's current tab (§5.1). */
+  --mark-h: 3px;
   --sidebar-w: 240px;
   --sidebar-w-collapsed: 72px;
   --topbar-h: 56px;
@@ -185,12 +191,25 @@
   --popover-w: 360px;
   --toast-w: 400px;
   --palette-w: 640px;
+  --tooltip-w: 280px;
+  /* A line of text in a menu, at its widest. */
+  --menu-note-w: 320px;
+  /* Over the picture (DESIGN.md §8): Playback info and a message to the player, the message when
+     playback stops, and the room for the volume slider. The next-episode prompt is a --popover-w. */
+  --player-panel-w: 420px;
+  --player-failure-w: 560px;
+  --volume-w: 128px;
   /* The details page's artwork (DESIGN.md §7.4): a poster, a landscape still, an episode's still. */
   --detail-poster-w: 240px;
   --detail-thumb-w: 360px;
   --episode-thumb-w: 220px;
   /* The narrowest column of a layout that wraps into columns (the shortcut sheet's groups). */
   --column-min: 260px;
+  /* What a part of a wrapping row gets before the next one wraps under it: a field beside a
+     field, text beside its icon and buttons, a code field beside its button. */
+  --field-min: 220px;
+  --text-beside-min: 200px;
+  --code-field-min: 140px;
   /* Form controls of a set width: a select in a row of them, a narrower one, a value field's
      widest, a key combination's column, a one-time code field. */
   --select-w: 168px;
@@ -264,6 +283,7 @@ html[data-tv] {
   --avatar-lg: 120px;
   --hit-min: 66px;
   --progress-h: 5px;
+  --mark-h: 5px;
   --sidebar-w: 360px;
   --sidebar-w-collapsed: 108px;
   --topbar-h: 84px;
@@ -283,10 +303,18 @@ html[data-tv] {
   --popover-w: 540px;
   --toast-w: 600px;
   --palette-w: 960px;
+  --tooltip-w: 420px;
+  --menu-note-w: 480px;
+  --player-panel-w: 630px;
+  --player-failure-w: 840px;
+  --volume-w: 192px;
   --detail-poster-w: 360px;
   --detail-thumb-w: 540px;
   --episode-thumb-w: 330px;
   --column-min: 390px;
+  --field-min: 330px;
+  --text-beside-min: 300px;
+  --code-field-min: 210px;
   --select-w: 252px;
   --select-w-sm: 240px;
   --value-max-w: 480px;
@@ -295,4 +323,54 @@ html[data-tv] {
   --qr-size: 300px;
   --theme-card-min: 252px;
   --theme-swatch-h: 144px;
+}
+
+/*
+ * The contrast modes a device can ask for (DESIGN.md §13): what the page wears gets other values
+ * here, and the few things a token can't say are in the components' own `forced-colors` rules.
+ * `!important`, because a custom theme sets its colors on <html> itself (lib/theme.ts). A
+ * picture of a theme sets its own tokens (`themeProps`), so it keeps that theme's colors. Both
+ * queries are newer than Chromium 85, which ignores them.
+ */
+
+/* More contrast: edges and secondary text are as strong as the main text. */
+@media (prefers-contrast: more) {
+  html,
+  [data-on-media] {
+    --border: var(--text-1) !important;
+    --text-2: var(--text-1) !important;
+    --tone-edge: var(--hairline) solid var(--text-1) !important;
+  }
+}
+
+/* Forced colors (Windows' contrast themes): the browser drops shadows and paints every fill in
+   the system's background color, except one that is a system color itself. */
+@media (forced-colors: active) {
+  html,
+  [data-on-media] {
+    --bg: Canvas !important;
+    --surface-1: Canvas !important;
+    --surface-2: Canvas !important;
+    --surface-3: Canvas !important;
+    --border: CanvasText !important;
+    --text-1: CanvasText !important;
+    --text-2: CanvasText !important;
+    --text-3: GrayText !important;
+    --accent: Highlight !important;
+    --accent-hover: Highlight !important;
+    --on-accent: HighlightText !important;
+    --accent-text: CanvasText !important;
+    --success: CanvasText !important;
+    --warning: CanvasText !important;
+    --danger: CanvasText !important;
+    --danger-text: CanvasText !important;
+    --on-danger: Canvas !important;
+    --info: CanvasText !important;
+    --tone-edge: var(--hairline) solid CanvasText !important;
+    /* Gradients are dropped too: text over video and artwork sits on the background color itself. */
+    --scrim-bottom: Canvas !important;
+    --scrim-top: Canvas !important;
+    --scrim-start: none !important;
+    --fade-to-bg: Canvas !important;
+  }
 }

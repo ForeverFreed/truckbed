@@ -32,7 +32,8 @@ const XS = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: tr
 const ONLY: Record<"xs" | "md" | "lg" | "tv", string[]> = {
   // Touch input: a phone.
   xs: ["touch.spec.ts"],
-  md: [],
+  // The same touch targets, on a tablet.
+  md: ["touch-tablet.spec.ts"],
   // The player's engine and messages to players: the same at every tier.
   lg: ["abr-switch.spec.ts", "messages.spec.ts", "player.spec.ts"],
   // Remote control and TV-mode render profiling.

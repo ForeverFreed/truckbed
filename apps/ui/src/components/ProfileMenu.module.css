@@ -16,6 +16,7 @@
   justify-content: center;
   inline-size: var(--control-sm);
   block-size: var(--control-sm);
+  border: var(--tone-edge);
   border-radius: var(--radius-full);
   background: var(--surface-3);
   color: var(--text-1);
@@ -47,4 +48,14 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* With stronger edges (DESIGN.md §13) the hover fill is as strong as the initial on it: they swap. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .trigger:hover .avatar,
+  .trigger[data-state="open"] .avatar {
+    background: var(--text-1);
+    color: var(--bg);
+    forced-color-adjust: none;
+  }
 }

@@ -1,6 +1,7 @@
 import { Slider as S } from "radix-ui";
 import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import s from "./Slider.module.css";
 
 /**
@@ -54,7 +55,7 @@ export function Slider({
   const at = hover === null ? undefined : ({ "--hover": `${hover * 100}%` } as CSSProperties);
   return (
     <S.Root
-      className={cx(s.root, s[size], className)}
+      className={cx(s.root, s[size], shared.fingertip, className)}
       value={[value]}
       max={range}
       step={step}

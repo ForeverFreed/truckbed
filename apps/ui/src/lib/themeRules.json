@@ -95,6 +95,41 @@
         "bg",
         "surface1"
       ]
+    },
+    {
+      "least": 3,
+      "text": "accentText",
+      "on": [
+        "surface3"
+      ]
+    },
+    {
+      "least": 3,
+      "text": "success",
+      "on": [
+        "surface3"
+      ]
+    },
+    {
+      "least": 3,
+      "text": "warning",
+      "on": [
+        "surface3"
+      ]
+    },
+    {
+      "least": 3,
+      "text": "danger",
+      "on": [
+        "surface3"
+      ]
+    },
+    {
+      "least": 3,
+      "text": "info",
+      "on": [
+        "surface3"
+      ]
     }
   ],
   "onBackdrop": [

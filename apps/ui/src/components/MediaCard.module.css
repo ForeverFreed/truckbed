@@ -322,3 +322,18 @@ html[data-touch] .card:not(.selecting) .selectBox {
   opacity: 0;
   pointer-events: none;
 }
+
+/* Forced colors: an edge around the progress bar, and the ring of a selected card, which is a shadow. */
+@media (forced-colors: active) {
+  .progress {
+    outline: var(--tone-edge);
+  }
+
+  .selected .media {
+    outline: var(--selection-ring) solid Highlight;
+  }
+
+  .card:not(.selected) .selectBox {
+    background: Canvas;
+  }
+}

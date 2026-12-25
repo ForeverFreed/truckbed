@@ -196,7 +196,7 @@ function EditorForm({ theme, themes }: { theme: Theme | null; themes: Theme[] })
                       <div className={s.colorRow}>
                         <input
                           type="color"
-                          className={s.well}
+                          className={cx(s.well, shared.edge)}
                           value={shown[color]}
                           onChange={(e) => setColor(color, e.target.value)}
                           aria-label={t("admin.appearance.pickColor", { name: t(LABEL[color]) })}

@@ -26,6 +26,7 @@
   flex-direction: column-reverse;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-4);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
 }
@@ -137,4 +138,10 @@
 
 .rankLink:hover {
   text-decoration: underline;
+}
+
+@media (forced-colors: active) {
+  .barTrack {
+    outline: var(--tone-edge);
+  }
 }

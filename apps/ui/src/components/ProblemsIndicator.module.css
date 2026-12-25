@@ -73,6 +73,8 @@
 }
 
 .fix {
+  display: flex;
+  align-items: center;
   color: var(--text-1);
   font: var(--text-small);
   font-weight: 600;

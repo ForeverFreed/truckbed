@@ -6,6 +6,7 @@ import { useLogout } from "@/api/queries";
 import { cx } from "@/lib/cx";
 import { useCan, useCanAny, useUser } from "@/lib/session";
 import { platform } from "@/platform";
+import shared from "@/styles/shared.module.css";
 import { Icon } from "./Icon";
 import { Menu, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator } from "./Menu";
 import s from "./ProfileMenu.module.css";
@@ -43,7 +44,7 @@ export function ProfileMenu() {
     <Menu
       label={t("profile.menu")}
       trigger={
-        <button type="button" className={s.trigger} aria-label={t("profile.menuFor", { name })}>
+        <button type="button" className={cx(s.trigger, shared.fingertip)} aria-label={t("profile.menuFor", { name })}>
           <Avatar name={name} src={user.avatarUrl} />
         </button>
       }

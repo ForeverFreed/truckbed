@@ -17,7 +17,8 @@ import { Tooltip } from "./Tooltip";
  * `asChild` styles a child element (a router `Link`) as a button.
  */
 export type ButtonProps = Omit<ComponentProps<"button">, "children"> & {
-  variant?: "primary" | "secondary" | "ghost" | "danger" | "dangerSolid";
+  /** `overlay`: over video or artwork. */
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "dangerSolid" | "overlay";
   size?: "sm" | "md" | "lg";
   icon?: LucideIcon;
   loading?: boolean;

@@ -1,6 +1,8 @@
 import { Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { copyText } from "@/lib/copyText";
+import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import { Icon } from "./Icon";
 import s from "./CopyValue.module.css";
 
@@ -12,7 +14,7 @@ export function CopyValue({ value }: { value: string }) {
   const { t } = useTranslation();
   const cut = value.length > 64 ? Math.floor(value.length / 2) : -1;
   return (
-    <button type="button" className={s.value} title={value} onClick={() => void copyText(value)} aria-label={t("common.copyValue", { value })}>
+    <button type="button" className={cx(s.value, shared.fingertip)} title={value} onClick={() => void copyText(value)} aria-label={t("common.copyValue", { value })}>
       {cut > 0 ? (
         <>
           <span className={s.start}>{value.slice(0, cut)}</span>

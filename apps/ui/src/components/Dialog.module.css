@@ -18,6 +18,7 @@
   max-block-size: calc(100vh - var(--space-7));
   overflow-y: auto;
   padding: var(--space-5);
+  border: var(--tone-edge);
   border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);

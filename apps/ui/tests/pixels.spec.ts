@@ -132,14 +132,16 @@ test("pixels: player chrome, paused", async ({ page }) => {
   });
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   // The top bar and the controls, each on its own, so a change to them is a large part of what
-  // is compared. The picture behind them is hidden (whether a frame shows yet differs run to
-  // run), and the clock and the position (buffering differs too) are masked.
+  // is compared. The picture behind them and the seek bar's buffered part are hidden (what has
+  // loaded by then differs run to run), and the clock and the position are masked.
   const seek = page.getByRole("slider", { name: "Seek" });
   const top = page.locator("div").filter({ has: page.getByRole("heading", { level: 1 }) }).filter({ has: page.getByRole("button", { name: "Back", exact: true }) });
   const controls = page.locator("div").filter({ has: seek }).filter({ has: page.getByRole("button", { name: "Play", exact: true }) });
-  const options = { ...STILL, style: "video { visibility: hidden; }" };
+  // Hidden for good, not only while a picture is taken (`style`): a frame that arrives between
+  // two of them would be in the second.
+  await page.addStyleTag({ content: "video, [style*='--buffered'] { visibility: hidden; }" });
   await settle(page);
   // The innermost of the nested matches is the last in document order.
-  await expect(top.last()).toHaveScreenshot("player-top.png", options);
-  await expect(controls.last()).toHaveScreenshot("player-controls.png", { ...options, mask: [seek, page.getByText(/\d:\d\d \//)] });
+  await expect(top.last()).toHaveScreenshot("player-top.png", STILL);
+  await expect(controls.last()).toHaveScreenshot("player-controls.png", { ...STILL, mask: [seek, page.getByText(/\d:\d\d \//)] });
 });

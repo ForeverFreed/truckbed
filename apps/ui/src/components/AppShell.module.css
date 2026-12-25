@@ -85,6 +85,7 @@ html[data-tv] .column {
   flex-direction: column;
   inline-size: var(--sidebar-w);
   padding: var(--space-3) var(--space-3) var(--space-3);
+  border: var(--tone-edge);
   background: var(--surface-1);
 
   [dir="rtl"] & {
@@ -347,6 +348,7 @@ html[data-tv] .topbar {
 }
 
 .tab {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -357,8 +359,21 @@ html[data-tv] .topbar {
   text-decoration: none;
 }
 
+/* The current tab: main text color, and a bar at the tab bar's top edge (DESIGN.md §5.1). */
 .tab[aria-current="page"] {
-  color: var(--accent-text);
+  color: var(--text-1);
+}
+
+.tab[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 22%;
+  left: 22%;
+  block-size: var(--mark-h);
+  border-bottom-left-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+  background: var(--accent);
 }
 
 .tabLabel {
@@ -372,5 +387,30 @@ html[data-tv] .topbar {
   .brand {
     min-inline-size: var(--hit-min);
     min-block-size: var(--hit-min);
+  }
+}
+
+/* More contrast: every entry's text is as strong as the current one's, so that one has an edge. */
+@media (prefers-contrast: more) {
+  .sideLink[aria-current="page"] {
+    box-shadow: inset 0 0 0 var(--hairline) var(--text-1);
+  }
+}
+
+/* Forced colors: the tab bar has an edge, and the page shown is filled in the sidebar. */
+@media (forced-colors: active) {
+  .tabbar {
+    border-block-start: var(--tone-edge);
+  }
+
+  .skip {
+    forced-color-adjust: none;
+  }
+
+  .sideLink[aria-current="page"],
+  .sideLink[aria-current="page"] svg {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
   }
 }

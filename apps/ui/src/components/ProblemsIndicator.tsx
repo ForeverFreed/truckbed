@@ -8,6 +8,7 @@ import { useProblems, useSettings } from "@/api/queries";
 import { cx } from "@/lib/cx";
 import { useAccess, type Need } from "@/lib/session";
 import { managedFields } from "@/lib/settingsSchema";
+import shared from "@/styles/shared.module.css";
 import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
@@ -156,7 +157,7 @@ export function ProblemsIndicator() {
       onOpenChange={setOpen}
       label={t("problems.title")}
       trigger={
-        <Trigger className={cx(s.trigger, severe ? s.error : s.warning)} label={label}>
+        <Trigger className={cx(s.trigger, shared.fingertip, severe ? s.error : s.warning)} label={label}>
           <Icon icon={severe ? CircleAlert : TriangleAlert} size="sm" />
           <span aria-hidden="true">{problems.length}</span>
         </Trigger>
@@ -203,7 +204,7 @@ function ProblemItem({ problem: p, onNavigate }: { problem: Problem; onNavigate:
       <div className={s.body}>
         <p>{text}</p>
         {known && fix && (
-          <Link to={fix.to} className={s.fix} onClick={onNavigate}>
+          <Link to={fix.to} className={cx(s.fix, shared.fingertip)} onClick={onNavigate}>
             {fix === PUBLIC_URL ? t("problems.fix.public_url") : t(`problems.fix.${known}`)}
           </Link>
         )}

@@ -65,9 +65,7 @@ test("the palette reaches settings and actions, with their shortcuts shown", asy
   const palette = page.getByRole("dialog", { name: "Command palette" });
   // Shortcut hints beside results.
   await expect(palette.getByRole("option", { name: /Home/ }).first()).toContainText("G H");
-  // Shortcut hints are `--text-3` by design (DESIGN.md §6.6: the one allowed use, since the
-  // action is reachable without them), so they're left out of the contrast check.
-  const axe = await new AxeBuilder({ page }).include("[role=dialog]").exclude("[role=dialog] kbd").withTags(WCAG_TAGS).analyze();
+  const axe = await new AxeBuilder({ page }).include("[role=dialog]").withTags(WCAG_TAGS).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
   // "Nothing matches" is said in a status region that is there before it has anything to say.

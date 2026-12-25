@@ -19,6 +19,7 @@
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-3);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
 }
@@ -69,6 +70,7 @@
   border-radius: var(--radius-md);
   background: var(--surface-1);
   color: var(--text-1);
+  forced-color-adjust: none;
 }
 
 .logoPreviewMark {
@@ -136,13 +138,12 @@
   gap: var(--space-2);
 }
 
-/* The browser's color picker, shown as a square of the color. */
+/* The browser's color picker, shown as a square of the color with a field's edge (`shared.edge`). */
 .well {
   flex: none;
   inline-size: var(--control-md);
   block-size: var(--control-md);
   padding: 0;
-  border: var(--hairline) solid var(--border);
   border-radius: var(--radius-sm);
   background: none;
   cursor: pointer;
@@ -212,6 +213,7 @@
   border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--text-1);
+  forced-color-adjust: none;
 }
 
 .pvSide {

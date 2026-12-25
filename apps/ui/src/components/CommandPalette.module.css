@@ -16,6 +16,7 @@
   flex-direction: column;
   inline-size: min(var(--palette-w), calc(100vw - var(--space-6)));
   max-block-size: 72vh;
+  border: var(--tone-edge);
   border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);
@@ -52,11 +53,13 @@
 .inputRow {
   position: relative;
   flex: none;
-  border-block-end: var(--hairline) solid var(--border);
+  /* The field spans the palette, so its edge is the line under it, in a field's edge color (DESIGN.md §6.5). */
+  border-block-end: var(--hairline) solid var(--text-2);
 }
 
 /* The input's focus indicator: a 2px edge under it in the focus ring's color (an outline would hug the dialog's corner). */
 .inputRow:focus-within {
+  border-block-end-color: transparent;
   box-shadow: inset 0 calc(var(--focus-ring) * -1) 0 var(--accent-text);
 }
 
@@ -162,7 +165,7 @@
 
 .keys {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   font: var(--text-mono);
 }
 
@@ -177,4 +180,12 @@
   border-block-start: var(--hairline) solid var(--border);
   color: var(--text-2);
   font: var(--text-small);
+}
+
+/* Forced colors: the highlighted option's fill and shadow are gone. */
+@media (forced-colors: active) {
+  .active {
+    outline: var(--focus-ring) solid Highlight;
+    outline-offset: calc(var(--focus-ring) * -1);
+  }
 }

@@ -18,6 +18,7 @@
   margin-block-start: calc(var(--control-md) * -1);
   margin-inline-start: auto;
   margin-inline-end: auto;
+  border: var(--tone-edge);
   border-radius: var(--radius-full);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);

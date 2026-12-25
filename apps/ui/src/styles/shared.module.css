@@ -16,6 +16,39 @@
   font: var(--text-small);
 }
 
+/* The edge of a control one types in or picks from (DESIGN.md §6.5): text fields, selects, the
+   color wells. It says where the control is, at 3:1 on every surface. A focused control shows
+   only the focus ring; where the browser hides that ring (focus from a mouse click on a select),
+   the edge stays. A wrong value keeps the danger edge whatever else is going on. */
+.edge {
+  border: var(--hairline) solid var(--text-2);
+}
+
+.edge:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
+  border-color: var(--text-1);
+}
+
+.edge:focus {
+  border-color: transparent;
+}
+
+.edge:focus:not(:focus-visible) {
+  border-color: var(--text-2);
+}
+
+.edge.edge[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Touch: a control at least a fingertip tall and wide (DESIGN.md §12.2), for one whose own module
+   gives it another size. Nothing for a mouse or a remote. */
+@media (pointer: coarse) {
+  html .fingertip {
+    min-inline-size: var(--hit-min);
+    min-block-size: var(--hit-min);
+  }
+}
+
 /* A row a link can point at (a setting from search, a plugin just installed): it scrolls clear
    of the top bar, and `data-highlight` marks it for a few seconds. The mark is a layer behind
    the row's content that fades in and out (only opacity animates, DESIGN.md §4.7). */
@@ -56,5 +89,12 @@
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Forced colors: the mark on a row a link points at is an edge. */
+@media (forced-colors: active) {
+  .highlight::before {
+    border: var(--focus-ring) solid Highlight;
   }
 }

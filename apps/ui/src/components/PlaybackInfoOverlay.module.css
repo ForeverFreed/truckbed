@@ -5,11 +5,11 @@
   z-index: var(--z-dropdown);
   top: calc(var(--space-9) + var(--overscan-y) + var(--safe-top));
   right: calc(var(--page-gutter) + var(--overscan-x) + var(--safe-right));
-  inline-size: min(420px, calc(100% - 2 * var(--page-gutter) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
+  inline-size: min(var(--player-panel-w), calc(100% - 2 * var(--page-gutter) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
   max-block-size: calc(100% - 2 * var(--space-9) - 2 * var(--overscan-y) - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
   padding: var(--space-4);
-  border: 1px solid var(--border);
+  border: var(--hairline) solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);
@@ -27,7 +27,7 @@
 
 .playbackInfo dl {
   display: grid;
-  grid-template-columns: minmax(110px, 0.7fr) minmax(0, 1.3fr);
+  grid-template-columns: minmax(6.875rem, 0.7fr) minmax(0, 1.3fr);
   gap: var(--space-2) var(--space-3);
   font: var(--text-small);
 }

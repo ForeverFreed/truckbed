@@ -294,7 +294,13 @@
    so the handles stay out of a finger's way. */
 @media (pointer: coarse) {
   .sortButton {
+    min-inline-size: var(--hit-min);
     min-block-size: var(--hit-min);
+  }
+
+  /* A short label stays at the end of its column. */
+  .end .sortButton {
+    justify-content: flex-end;
   }
 
   /* Into the next cell's padding, where the column is narrower than a fingertip. */
@@ -304,5 +310,23 @@
 
   .resize {
     display: none;
+  }
+}
+
+/* Forced colors: a selected row's fill and shadow are gone; the edge is drawn instead. */
+@media (forced-colors: active) {
+  .selectedRow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    inline-size: var(--selection-ring);
+    background: Highlight;
+
+    [dir="rtl"] & {
+      left: auto;
+      right: 0;
+    }
   }
 }

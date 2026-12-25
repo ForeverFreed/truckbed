@@ -1,13 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
 import { openPlayer, setUp, signIn } from "./fixtures";
-import { smallTargets } from "./targets";
+import { touchTargetTests } from "./targets";
 import { idle, opened, settled } from "./wait";
 
 /**
  * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
  * press feedback, long-press menus as bottom sheets, taps on the player's picture, and 44×44
- * touch targets on the main screens.
+ * touch targets (tests/targets.ts, which the tablet tier runs too).
  */
 
 type Point = { x: number; y: number };
@@ -272,32 +272,4 @@ test("a tap on the picture plays and pauses nothing; a mouse click on it does", 
   await leavePlayer(page);
 });
 
-const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
-  { name: "home", path: "/", ready: (p) => expect(p.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible() },
-  { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
-  { name: "library-list", path: "/library/1?view=list", ready: (p) => expect(p.getByRole("row").nth(1)).toBeVisible() },
-  { name: "item", path: "/item/1", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
-  { name: "search", path: "/search?q=test", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
-  { name: "settings", path: "/settings", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
-  { name: "settings-display", path: "/settings/display", ready: (p) => expect(p.getByText("TV layout")).toBeVisible() },
-  { name: "settings-subtitles", path: "/settings/subtitles", ready: (p) => expect(p.getByText("Subtitle size")).toBeVisible() },
-];
-
-for (const screen of SCREENS) {
-  test(`touch targets ≥ 44×44: ${screen.name}`, async ({ page }) => {
-    await signIn(page);
-    await page.goto(screen.path);
-    await screen.ready(page);
-    await settled(page);
-    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "a coarse pointer").toBe(true);
-    // Whole page, a screen at a time.
-    const found = new Set<string>();
-    const height = await page.evaluate(() => document.documentElement.scrollHeight);
-    for (let y = 0; y < Math.min(height, 6000); y += 700) {
-      await page.evaluate((top) => window.scrollTo(0, top), y);
-      await idle(page);
-      for (const t of await smallTargets(page)) found.add(t);
-    }
-    expect([...found]).toEqual([]);
-  });
-}
+touchTargetTests();

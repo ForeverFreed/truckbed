@@ -25,6 +25,7 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-5);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
   max-inline-size: var(--measure-wide);
@@ -142,6 +143,7 @@
   block-size: 60vh;
   min-block-size: 320px;
   overflow: auto;
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
 }

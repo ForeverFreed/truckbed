@@ -1,5 +1,6 @@
 .notice {
   padding: var(--space-3) var(--space-4);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
   color: var(--text-1);
@@ -14,7 +15,7 @@
 
 .text {
   display: flex;
-  flex: 1 1 260px;
+  flex: 1 1 var(--column-min);
   align-items: flex-start;
   gap: var(--space-2);
 }

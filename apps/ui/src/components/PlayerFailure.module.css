@@ -9,11 +9,12 @@
   gap: var(--space-3);
   box-sizing: border-box;
   inline-size: calc(100% - 2 * var(--page-gutter) - var(--safe-left) - var(--safe-right));
-  max-inline-size: 560px;
+  max-inline-size: var(--player-failure-w);
   max-block-size: calc(100% - 2 * var(--space-7));
   overflow-y: auto;
   transform: translate(-50%, -50%);
   padding: var(--space-5);
+  border: var(--tone-edge);
   border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);

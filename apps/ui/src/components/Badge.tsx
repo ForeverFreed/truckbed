@@ -5,8 +5,8 @@ import { Icon } from "./Icon";
 import s from "./Badge.module.css";
 
 /**
- * Small label (DESIGN.md §6.9). Neutral unless it shows status; a status badge always has an
- * icon or text, never color alone (§4.1).
+ * Small label (DESIGN.md §6.9). Neutral unless it shows status: then its icon, or a dot
+ * before the words, has the status color, and the words say the status too (§4.1).
  */
 export function Badge({
   children,
@@ -20,7 +20,7 @@ export function Badge({
   className?: string;
 }) {
   return (
-    <span className={cx(s.badge, s[tone], className)}>
+    <span className={cx(s.badge, s[tone], tone !== "neutral" && !icon && s.dot, className)}>
       {icon && <Icon icon={icon} size="sm" />}
       {children}
     </span>
