@@ -357,8 +357,8 @@ pub struct JobSpec<'a> {
     /// The plan's last segment is longer than the others.
     pub long_end: bool,
     pub start_ms: i64,
-    /// Re-encoded video: how far before the start to begin reading. Everything before the
-    /// start is decoded and dropped.
+    /// How far before the start to begin reading. Re-encoded video: everything before the
+    /// start is decoded and dropped. Copied: it goes into segments of its own.
     pub preroll_ms: i64,
     pub segment_secs: f64,
     pub source_width: u32,
@@ -422,8 +422,7 @@ impl JobSpec<'_> {
             a.extend(self.encoder.input_args(target));
         }
         a.extend(strings(&INPUT_PROTOCOLS));
-        let preroll_ms = if copy_video { 0 } else { self.preroll_ms };
-        let read_from = self.start_ms - preroll_ms;
+        let read_from = self.start_ms - self.preroll_ms;
         if read_from > 0 {
             // Copy jobs seek just past the boundary keyframe so the demuxer doesn't go one
             // GOP back for a frame that's a millisecond earlier.
@@ -438,7 +437,7 @@ impl JobSpec<'_> {
             // The input seek lands on the keyframe before the start; decoded video is trimmed
             // to the start, but stream-copied audio would keep the packets in between (seconds
             // early, out of sync). Dropping everything before the start fixes that.
-            a.extend(["-ss".into(), secs(preroll_ms)]);
+            a.extend(["-ss".into(), secs(self.preroll_ms)]);
         }
         a.extend(strings(&["-map_metadata", "-1", "-map_chapters", "-1"]));
 
@@ -519,9 +518,10 @@ impl JobSpec<'_> {
         ]));
         // The hls muxer starts every job at t=0. This (with frag_discont below) keeps
         // segments on the source timeline wherever the job started, `MEDIA_TIME_OFFSET_MS` on.
+        let output_from = if copy_video { read_from } else { self.start_ms };
         a.extend([
             "-output_ts_offset".into(),
-            secs(self.start_ms + MEDIA_TIME_OFFSET_MS),
+            secs(output_from + MEDIA_TIME_OFFSET_MS),
         ]);
         let hls_time = match self.keyframes {
             // Cut at every keyframe, however close: segments are the file's GOPs. (ffmpeg cuts
@@ -762,6 +762,15 @@ mod tests {
         assert!(s.contains("-map 0:0 -c:v copy -map"), "{s}");
         assert!(s.contains("-c:a copy -fflags"), "{s}");
         assert!(s.contains("-hls_time 0.001 "), "{s}");
+        assert!(s.contains("-output_ts_offset 30.875 "), "{s}");
+        // Reading from before the start: that is part of the output, at its own time.
+        let early = JobSpec {
+            preroll_ms: 2_200,
+            ..spec.clone()
+        };
+        let s = joined(&early);
+        assert!(s.contains("-ss 18.676 -noaccurate_seek -i"), "{s}");
+        assert!(s.contains("-output_ts_offset 28.675 "), "{s}");
         // A copy with a keyframe every few frames is cut on a grid.
         let grouped = JobSpec {
             segment_secs: 2.0,
