@@ -147,11 +147,11 @@ test("arrow keys move from one group's cards to the next group's, never onto a h
   await expect(page.locator(":focus")).toHaveAttribute("title", "Amber Atlas");
 });
 
-test("sort by release date: a bare year counts as its 1 January, and an old ?sort=year link still works", async ({ page }, info) => {
+test("sort by release date: a bare year counts as its 1 January", async ({ page }, info) => {
   await signInWithoutViews(page, info, "release");
   const path = await catalog(page);
   // The Amber titles came out from 1980 (Archive) to 1989 (Garden, a year only) in order.
-  await page.goto(`${path}?q=amber&sort=year`);
+  await page.goto(`${path}?q=amber&sort=release_date`);
   await expect(page.getByRole("combobox", { name: "Sort by" })).toHaveText("Release date");
   await expect(cards(page).first()).toHaveAttribute("title", "Amber Garden");
   await expect(cards(page).nth(1)).toHaveAttribute("title", "Amber Voyage");

@@ -2519,6 +2519,35 @@ async fn problems_name_a_missing_library_folder_and_logged_errors() {
     assert_eq!(problems[1]["params"]["count"], "1");
 }
 
+/// A stored library view the server can't read (its sort is none there is) is the default
+/// view, not an error: for a smart view, and for the remembered views in the preferences.
+#[tokio::test]
+async fn a_stored_view_with_an_unknown_sort_is_the_default_view() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (library, _folder) = films_library(&h).await;
+    let db = &h.state.db;
+    let query = r#"{"sort":"year","order":"desc","search":"x"}"#;
+    truckbed_db::views::create(db, 1, library, "By year", query)
+        .await
+        .unwrap()
+        .unwrap();
+    let preferences = json!({"libraries": {library.to_string(): {"sort": "year", "view": "list"}}});
+    truckbed_db::user_data::set_preferences(db, 1, &preferences.to_string())
+        .await
+        .unwrap();
+
+    let views = h.get("/api/v1/me/views", Some(&admin)).await.json_ok();
+    assert_eq!(views[0]["name"], "By year");
+    let query = &views[0]["query"];
+    assert_eq!(
+        json!([query["sort"], query["order"], query["search"]]),
+        json!(["title", "asc", null])
+    );
+    let preferences = h.get("/api/v1/me/preferences", Some(&admin)).await;
+    assert_eq!(preferences.json_ok()["libraries"], json!({}));
+}
+
 /// A movie library "Films" over an empty folder, created without a scan, so the test's own
 /// rows stay. Returns its id and the folder.
 async fn films_library(h: &Harness) -> (i64, tempfile::TempDir) {
