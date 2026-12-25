@@ -180,7 +180,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Messages reach the player in its progress answer.** They are kept with the playback (the newest five), so a change of stream doesn't lose one; an event to the viewer (`playback_message`, without the text) makes the player report at once.
 - **Stop takes an optional message.** The viewer of a stopped playback sees it with the "stopped" notice.
 - **Paused too long:** `playback.paused_timeout_minutes` (default 0, off) ends a playback paused for longer, and the player says why.
-- **Only that setting ends a paused playback** *(planned)*: a paused converted stream stops its encoder when nothing asks for segments, and the playback stays until the paused timeout, or for good when that is 0. Playing again starts the encoder where the viewer is.
+- **Only that setting ends a paused playback** whose player is still open. A paused converted stream stops its encoder when nothing asks for segments, but keeps its place in Activity and its conversion slot. Playing again starts an encoder where the viewer is.
 - **The shutdown text** is the setting `playback.shutdown_message`; empty, players get a standard sentence.
 - **Shutdown message:** when the server stops or restarts it tells every player, with the owner's text if one is set. The server doesn't wait for it to be read; the message stays on the player until the server answers again.
 - **Rejected:** messages to accounts that aren't playing anything; a wait before shutdown, configurable or fixed.
@@ -213,7 +213,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Sort by resolution** is a file detail, refused for roles that hide those, like sort by size. A title sorts by the largest picture among its files (its best version): the class (SD, 720p, 1080p, 4K, as the resolution filter counts them), then the width, then the height.
 - A series sorts by its highest-resolution episode. A title with no file, or none read yet, sorts last in both directions (sort by size still counts it as 0 bytes).
-- **Sort by release date** replaces sort by year: `release_date` for `year` in the API, where an old client's `sort=year` gets the usual 400. Stored smart views and remembered library views are converted (migration 0020), and the web UI reads an old `?sort=year` link as release date.
+- **Sort by release date** replaces sort by year: `release_date` for `year` in the API, where an old client's `sort=year` gets the usual 400. Stored smart views and remembered library views are converted (migration 0020).
 - A title with only a year sorts as that year's 1 January; one with neither sorts last.
 - **Group by genre**: a section per genre in alphabetical order, the chosen sort and filters inside each, a title under each of its genres, and titles without a genre in a last "No genre" section. Smart views and remembered library views keep the grouping.
 - Genres that differ only in the case of ASCII letters are one section, spelled as the variant that sorts first byte by byte (capitals first: "Sci-Fi" over "sci-fi").
@@ -245,7 +245,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Why:** a file played as-is had no session, so it couldn't be counted, limited, stopped or put in a history.
 - **A change of quality, audio or burned-in subtitles** (`replacesSession`) carries the same playback on under a new session id. It isn't a stop and a start.
 - **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
-- **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), it stays paused longer than `playback.paused_timeout_minutes` (when set), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
+- **How a session ends:** the player ends it, an admin stops it, it stays paused longer than `playback.paused_timeout_minutes` (when set), or its player has gone. Direct play: 90 seconds without a report or a request for the file. Converted: no request for the idle time and, while paused, no report for 90 seconds.
+- **A direct-play URL** carries its session and stops answering when the session ends.
 - **The original file is served only to a live direct playback** of the same account. A request without a session, or with the session of a converted playback, is refused, so the remote stream limit and the bitrate limit can't be skipped.
 - **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
 - **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
@@ -364,8 +365,6 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **What the player needs stays:** file ids, durations, chapters, each stream's index, language, title and flags, a video stream's picture size (it labels versions and bounds the quality menu) and a subtitle's format. The playback answer is the same for everyone and names no file.
 - **Required two-step sign-in** set to `admins` covers every role that holds a permission or a settings area.
 - **Open sign-up** gives the default role. `auth.signup_all_libraries` still decides whether such an account starts with the role's libraries or with none (mode `own`, empty list), so turning sign-up on never opens libraries by itself.
-- **Older clients:** the API keeps `role` (`admin` for the Admin role, else `user`), `allLibraries` and `libraryIds` (what the account sees after combining role and mode), and still takes them in requests ([compatibility policy](#api-and-bridge-compatibility-policy)).
-- **Unchanged means unchanged:** on an update the older fields change something only when they differ from what the account shows, so a client that sends an account back as it read it doesn't move it out of its role.
 - **Upgrade:** old admins join the Admin role and everyone else the default role, which starts with every library, file details and no permission. An account that saw every library follows the role; a restricted one keeps its list as mode `own`. Invites are mapped the same way.
 - **Live streams** end when what their account may see changes, also when that comes from an edit to its role. Roles publish `role_created`, `role_updated` and `role_deleted` events.
 - **Rejected:** roles with no per-user override; roles for feature switches only with library access left per user; a built-in kids role; one event per member when a role changes.
@@ -517,7 +516,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** [`DESIGN.md`](../DESIGN.md) decides the UI. Where another doc disagrees, it wins.
 - **Look:** [the logo's red](#the-accent-is-a-fill-and-a-text-color) as the accent, Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons, and [built-in and custom themes](#themes), dark and light.
-- **What it holds** *(planned)*: principles, tokens, component contracts and rules that span more than one screen. One screen's copy and layout live in the components, the strings files and the tests, not in prose that repeats them. What isn't built is on the roadmap, not in `DESIGN.md`.
+- **What it holds:** principles, tokens, component contracts and rules that span more than one screen. One screen's copy and layout live in the components, the strings files and the tests, not in prose that repeats them. What isn't built is on the roadmap, not in `DESIGN.md`.
 - **Stack:** React Router, TanStack Query, react-i18next, Radix Primitives behind our own wrappers, and CSS Modules over one global token file.
 - **Scope:** desktop, tablet, phone and TV (10-foot) are all v1 requirements.
 
@@ -525,12 +524,12 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-06, amended 2026-12-22*
 
-- **Decision:** the UI has eleven built-in themes, from the look it started with to animated ones, with dark, light and gray variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
-- **The eleven:** TruckBed Dark (the default), Light, Graphite, Midnight, Paper, Fjord, Forest and Amber (TruckBed Dark with an amber accent) are still; Aurora, Ember and Starfield are animated.
+- **Decision:** the UI has four built-in themes, three dark (one of them animated) and one light, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
+- **Four built-in themes:** TruckBed Dark (`dark`, the default), Light and Midnight (true black) are still; Aurora is animated.
+- **A stored name that is no theme falls back:** the server's theme to the default (Light for a pair's light half), an account to the server's theme with its other preferences kept, and a role's list loses the name. Migration 0030 rewrites what a database has stored under such names.
 - **Motion:** an animated theme moves the background behind the page and nothing else: cards, panels and text stay still. It may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
 - **Custom themes** change colors only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with the `appearance` settings area makes them; they are server-wide and can be offered to roles like built-in ones.
 - **Match device:** the server's theme, and a user's, is either one theme or a pair, one dark and one light, that follows the device's light or dark setting.
-- **Four built-in themes** *(planned)*: TruckBed Dark, Light, Midnight and Aurora stay. The other seven are taken out before the first release, so a change to the look has four themes to hold in. A server, account or role that names a removed theme falls back to the default; custom themes are untouched.
 - **Per role:** whether its users choose their own theme, and which themes they may pick. The server's theme is what everyone else sees, signed-out pages included.
 - **Stored in the database, not `truckbed.toml`:** the server's theme names custom themes, which are database rows, and changes without a restart. Open clients pick up a change to the server's theme, a custom theme or a role's rule without a reload.
 - **Rejected:** requiring animated themes to run on Chromium 85 TVs; themes limited to colors, fonts and shapes; users making private themes; radius and font choices in the configurator; animation on controls or page transitions.
@@ -542,13 +541,13 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** the default theme's accent is the logo's red (`#D40000`). `--accent` is a fill only (buttons, progress, switches, selection); `--accent-text` is the accent as text, icons and focus rings, near-white in TruckBed Dark and Midnight.
 - **Why:** one red can't be read as text on dark surfaces and also carry a white label, both at 4.5:1. `--danger` and `--danger-text` are split the same way.
-- **Other themes:** `--accent-text` equals `--accent` in every other built-in theme. Custom themes stored without it take their accent. The amber accent is the built-in theme Amber.
+- **Other themes:** `--accent-text` equals `--accent` only in Light and Aurora. Custom themes stored without it take their accent.
 - **Rejected:** a lighter red tint as the accent text (nearly the same color as error text); one lighter coral accent with a dark label (no longer the logo's color, and nearly the danger color); keeping amber as the default.
-- **Consequences:** a theme has seventeen colors, and `--accent` needs 3:1 on `--bg` and `--surface-1` instead of 4.5:1. The rules are in `DESIGN.md` §4.1 and §4.2.
+- **Consequences:** a theme has seventeen colors, and `--accent` needs 3:1 on `--bg` and `--surface-1` instead of 4.5:1. `apps/ui/src/lib/themeRules.json` lists every contrast pair.
 
 ### Controls show their edge and their state
 
-Several controls were told apart only by a faint fill or by color, under the contrast `DESIGN.md` asks for. The owner chose each mark from previews in the four themes that stay.
+Several controls were told apart only by a faint fill or by color, under the contrast `DESIGN.md` asks for. The owner chose each mark from previews in the four built-in themes.
 
 - **Fields have an edge**: a text field and a select at rest carry a hairline in `--text-2`, the color of a checkbox's box, so where to type is at least 3:1 on the page and in a dialog. Surfaces are still set apart by tone.
 - **An off switch** is a ring in `--text-2` with a thumb of that color. **A picked radio** has its ring and dot in `--accent-text`.
@@ -592,7 +591,7 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 *2026-12-02. The principle is decided; the numbers are proposed ([open question](roadmap.md#open-questions)).*
 
-- **In force from the first tagged release** *(planned)*: until then a breaking change is free, and what was kept for clients that never existed goes: the account and role fields from before roles were configurable, the retired `transcoding.max_transcodes` key and the UI's old `sort=year`. The migrations stay as they are, so a database made by any commit still opens.
+- **In force from the first tagged release:** until then a breaking change is free, and nothing has to be kept for clients that never existed. The migrations stay as they are, so a database made by any commit still opens.
 - **HTTP API:** `/api/v1` changes are additive only (new endpoints, optional fields, enum values clients must tolerate). Removing or changing meaning needs a deprecation of at least two minor releases or six months, whichever is longer, ending in `/api/v2`.
 - **Discovery** *(planned)*: the public `GET /system/info` reports the supported API version range and feature flags, so clients check features instead of versions.
 - **Client identification** *(planned)*: clients send their kind and version in a header; the server can refuse one below a minimum version with a clear error code.
@@ -614,23 +613,20 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 - **Decision:** the Android and iOS shell uses Capacitor, with Media3 (Android) or AVPlayer (iOS) under a transparent WebView.
 - **Why:** both Capacitor and Tauri 2 passed everything an Android emulator could show. Capacitor won narrowly: a smaller APK (2.5 vs 10.9 MB per ABI), less memory, no Rust in the Android build, and no per-origin capability list for servers chosen at run time.
-- **Consequences:** the Android app is built on it ([Android shell](#android-shell)). Real-phone behavior and all of iOS are untested ([roadmap](roadmap.md#desktop-and-mobile-apps)).
+- **Consequences:** the Android app *(planned)* is to be built on it ([Android shell](#android-shell)); a first version is kept at the tag `archive/android-shell`. Real-phone behavior and all of iOS are untested ([roadmap](roadmap.md#desktop-and-mobile-apps)).
 
 ### Android shell
 
 *2026-12-04*
 
-- **Out of the tree until after the first release** *(planned)*: the shell, its dev entry point and its image are removed and kept at the tag `archive/android-shell`, to be picked up again when the server has a release. The web UI's `Player` and platform interfaces stay.
-- **What it is:** `apps/capacitor` holds the Android app: a bundled server picker, the server's UI in a WebView, and Media3 behind `Player`, drawn below the transparent page. The chosen server is the app's origin, so only its pages get the bridge, and switching servers restarts the activity.
-- **Plain http:// is allowed** to any server, because most self-hosted servers have nothing else on a home network. The picker warns, and asks again, before connecting over http:// to an address that isn't private (private and link-local ranges, 100.64.0.0/10, names without a dot, home-network suffixes).
+- **Out of the tree until after the first release:** the shell, its dev entry point and its image are kept at the tag `archive/android-shell`. The web UI's platform bridge (`apps/ui/src/platform/`) and `Player` interface stay. What follows guides the Android app *(planned)*.
+- **Plain http:// is allowed** to any server, because most self-hosted servers have nothing else on a home network. The server picker warns, and asks again, before connecting over http:// to an address that isn't private (private and link-local ranges, 100.64.0.0/10, names without a dot, home-network suffixes).
 - **Rejected:** HTTPS only (most home servers couldn't be reached), and http:// everywhere without a warning (a password sent in the clear across the internet with nothing said).
-- **Builds are debug builds for sideloading** for now. Nothing proprietary goes in (no Google-only libraries such as the Cast SDK), so F-Droid stays possible. Which stores to publish to is decided later.
-- **The application ID is a placeholder** (`io.github.foreverfreed.truckbed.preview`, in `apps/capacitor/android/variables.gradle` and `apps/capacitor/capacitor.config.json`) until the first release ([open question](roadmap.md#open-questions)). The code's package (`truckbed.shell`) doesn't depend on it.
-- **Sign-in:** the WebView holds the session cookie; Media3 gets a stream token per playback, never the cookie.
-- **System bars:** the app pads the page clear of them and of the camera cutout itself (`Screen.kt`), in place of Capacitor's handling, which can't let the video fill the screen. In full screen nothing is padded and the page gets the insets (`ShellBridge.safeArea`). Outside full screen the UI doesn't draw edge to edge *(planned)*.
-- **What is native:** the player and the phone tab bar (`ShellBridge.tabBar`) are the app's own views; every screen stays the server's UI, which answers touch like an app (press feedback, no overscroll stretch: DESIGN.md §12.2). Rejected: building the screens natively, a second UI to keep in step with every server version.
-- **Tooling:** `dev/android` builds the app and runs it on a headless emulator, in an image of its own on top of the dev image. `dev/truckbed check` type-checks the shell's JavaScript against the UI's bridge types and runs its tests, but doesn't build the APK.
-- **Testing:** the repository's tooling uses the emulator only. Real devices are tried by hand.
+- **Builds are debug builds for sideloading** at first. Nothing proprietary goes in (no Google-only libraries such as the Cast SDK), so F-Droid stays possible. Which stores to publish to is decided later.
+- **Sign-in:** the WebView holds the session cookie; the native player gets a stream token per playback, never the cookie.
+- **What is native:** the player and the phone tab bar are the app's own views; every screen stays the server's UI, which answers touch like an app (press feedback, no overscroll stretch: DESIGN.md §12.2). Rejected: building the screens natively, a second UI to keep in step with every server version.
+- **Only pages of the chosen server's origin get the bridge.**
+- **The application ID is undecided** ([open question](roadmap.md#open-questions)).
 
 ### Desktop shell: Tauri with the web player
 
@@ -690,9 +686,8 @@ Several controls were told apart only by a faint fill or by color, under the con
 - **Decision:** day-to-day work and the host part use rustup, Node and pnpm on the developer's machine, pinned by `rust-toolchain.toml`, a Node version file and `packageManager`.
 - **The dev image stays for what depends on the machine:** the browser tests (pixel baselines, the Chromium 85 smoke) and the tests that run the real ffmpeg and ffprobe. The full check is the host part plus those in the image.
 - **CI** runs the host part with the pinned toolchain installed on the runner, on x86_64 and aarch64, and the browser and real-tool tests in the dev image on x86_64.
-- **Android:** `dev/android` keeps the SDK, Gradle and the emulator in their containers. Its throwaway server is built in the dev image, by `dev/android server` itself.
-- **Why:** a host toolchain is what Rust contributors expect, and editors and incremental builds work without a container in between. Text rendering follows the machine's FreeType, fontconfig and fonts, so pixel baselines taken on one machine fail on another; the real-tool tests should run the ffmpeg the release image ships ([Debian 13](#debian-13-base)). CI has to run what contributors run, or the host path breaks unnoticed. The Android SDK has no single pin file, and its container keeps its adb server apart from the developer's own.
-- **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version); keeping all of CI in the dev image (the host path would go untested); the Android SDK on the host.
+- **Why:** a host toolchain is what Rust contributors expect, and editors and incremental builds work without a container in between. Text rendering follows the machine's FreeType, fontconfig and fonts, so pixel baselines taken on one machine fail on another; the real-tool tests should run the ffmpeg the release image ships ([Debian 13](#debian-13-base)). CI has to run what contributors run, or the host path breaks unnoticed.
+- **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version); keeping all of CI in the dev image (the host path would go untested).
 - **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml` and in the `FROM rust:` lines of the two Dockerfiles, and the host part fails when they differ, so a Dependabot bump of the base images needs the pin file bumped in the same pull request. The same holds for Node and `.node-version`.
 
 ### Dependency licenses and advisories
