@@ -222,45 +222,31 @@ async fn an_account_keeps_its_own_default_languages() {
         "a refused save changes nothing"
     );
 
-    // A client from before these fields sends the document back without them: they stay.
+    // The request is the whole document, so a language it leaves out is unset like any other
+    // field, and one sent back stays.
     let r = h
         .put(
             "/api/v1/me/preferences",
             Some(&admin),
-            json!({"showTechBadges": true}),
+            json!({"showTechBadges": true, "subtitleLanguage": "eng"}),
         )
         .await;
-    let r = r.json_ok();
-    assert_eq!(r["showTechBadges"], true);
-    assert_eq!(
-        (
-            &r["audioLanguage"],
-            &r["subtitleLanguage"],
-            &r["subtitleMode"]
-        ),
-        (&json!("jpn"), &json!("eng"), &json!("audio_differs"))
-    );
-    // `null` clears one; the others stay.
-    let r = h
-        .put(
-            "/api/v1/me/preferences",
-            Some(&admin),
-            json!({"audioLanguage": null}),
-        )
-        .await;
-    let r = r.json_ok();
-    assert_eq!(
-        (&r["audioLanguage"], &r["subtitleLanguage"]),
-        (&Value::Null, &json!("eng"))
-    );
+    let answered = r.json_ok();
     let got = h
         .get("/api/v1/me/preferences", Some(&admin))
         .await
         .json_ok();
-    assert_eq!(
-        (&got["audioLanguage"], &got["subtitleMode"]),
-        (&Value::Null, &json!("audio_differs"))
-    );
+    for prefs in [&answered, &got] {
+        assert_eq!(prefs["showTechBadges"], true);
+        assert_eq!(
+            (
+                &prefs["audioLanguage"],
+                &prefs["subtitleLanguage"],
+                &prefs["subtitleMode"]
+            ),
+            (&Value::Null, &json!("eng"), &Value::Null)
+        );
+    }
 }
 
 #[tokio::test]
@@ -291,7 +277,7 @@ async fn the_defaults_that_apply_are_ones_own_then_the_roles() {
     h.put(
         "/api/v1/me/preferences",
         Some(&ana),
-        json!({"audioLanguage": "ja", "subtitleLanguage": null, "subtitleMode": null}),
+        json!({"audioLanguage": "ja"}),
     )
     .await
     .json_ok();
@@ -323,7 +309,7 @@ async fn the_defaults_that_apply_are_ones_own_then_the_roles() {
     h.put(
         "/api/v1/me/preferences",
         Some(&ana),
-        json!({"subtitleMode": "audio_differs", "subtitleLanguage": "fr"}),
+        json!({"audioLanguage": "jpn", "subtitleMode": "audio_differs", "subtitleLanguage": "fr"}),
     )
     .await
     .json_ok();
@@ -347,7 +333,7 @@ async fn the_defaults_that_apply_are_ones_own_then_the_roles() {
     h.put(
         "/api/v1/me/preferences",
         Some(&ana),
-        json!({"audioLanguage": null}),
+        json!({"subtitleMode": "audio_differs", "subtitleLanguage": "fre"}),
     )
     .await
     .json_ok();

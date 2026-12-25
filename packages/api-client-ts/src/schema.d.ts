@@ -1085,10 +1085,9 @@ export interface paths {
         /** Your UI preferences (defaults until first saved). */
         get: operations["get_preferences"];
         /**
-         * Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and
-         *     the role must let you choose at all (403). A language that is no language code is a 400;
-         *     `audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their
-         *     saved values (send `null` to clear one).
+         * Replaces your UI preferences. The request is the whole document: a field it leaves out is
+         *     back at its default. A new `theme` must be one your role lets you pick (400), and the role
+         *     must let you choose at all (403). A language that is no language code is a 400.
          */
         put: operations["put_preferences"];
         post?: never;
@@ -5273,8 +5272,8 @@ export interface components {
         };
         /**
          * @description Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-         *     to every device. Missing fields take their defaults, except the three language fields,
-         *     which keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.
+         *     to every device. Missing fields take their defaults. A request with a field that isn't one
+         *     of these is refused; in a stored document it is dropped.
          */
         UserPreferences: {
             /**

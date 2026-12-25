@@ -55,11 +55,7 @@ async fn an_account_meant_to_be_limited_is_refused_not_made_unlimited() {
 }
 
 /// The operations whose body has no fixed fields, each with who reads it.
-const FREE_FORM: [(&str, &str); 3] = [
-    (
-        "PUT /api/v1/me/preferences",
-        "takes the body as it is, to see which of the language fields it leaves out",
-    ),
+const FREE_FORM: [(&str, &str); 2] = [
     (
         "PUT /api/v1/plugins/{id}/settings",
         "the fields are the plugin's own; one its settings schema doesn't have is refused when \

@@ -1350,8 +1350,8 @@ pub struct StreamParams {
 // ---- preferences --------------------------------------------------------------------------
 
 /// Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-/// to every device. Missing fields take their defaults, except the three language fields,
-/// which keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.
+/// to every device. Missing fields take their defaults. A request with a field that isn't one
+/// of these is refused; in a stored document it is dropped.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UserPreferences {

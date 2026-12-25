@@ -4489,7 +4489,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and\nthe role must let you choose at all (403). A language that is no language code is a 400;\n`audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their\nsaved values (send `null` to clear one).",
+        "summary": "Replaces your UI preferences. The request is the whole document: a field it leaves out is\nback at its default. A new `theme` must be one your role lets you pick (400), and the role\nmust let you choose at all (403). A language that is no language code is a 400.",
         "operationId": "put_preferences",
         "requestBody": {
           "content": {
@@ -17683,7 +17683,7 @@
       },
       "UserPreferences": {
         "type": "object",
-        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults, except the three language fields,\nwhich keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.",
+        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults. A request with a field that isn't one\nof these is refused; in a stored document it is dropped.",
         "properties": {
           "audioLanguage": {
             "type": [
