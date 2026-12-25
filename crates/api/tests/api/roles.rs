@@ -1,6 +1,5 @@
 //! Configurable roles: role management, what each permission opens, the rules against
-//! handing out more than you hold, library access through roles, and the request fields
-//! from before roles were configurable.
+//! handing out more than you hold, and library access through roles.
 
 use crate::common::{
     ADMIN_PASSWORD, Harness, PASSWORD, next_frame, open_events, read_until, role, user,
@@ -580,10 +579,6 @@ async fn each_permission_opens_exactly_its_routes() {
         .await;
         let me = h.get("/api/v1/auth/me", Some(&token)).await.json_ok();
         assert_eq!(me["permissions"], json!([permission]));
-        assert_eq!(
-            me["role"], "user",
-            "only the built-in Admin role reads as admin"
-        );
         holders.push((*permission, token));
     }
 
@@ -703,7 +698,7 @@ async fn the_live_feed_follows_the_permissions() {
         &h,
         &admin,
         "plain",
-        json!({"allLibraries": false, "libraryIds": [lib]}),
+        json!({"libraryAccess": "own", "libraryIds": [lib]}),
     )
     .await;
 
@@ -1003,7 +998,6 @@ async fn nobody_reaches_past_their_own_permissions() {
     for (body, what) in [
         (json!({"roleId": ops}), "the Ops role"),
         (json!({"roleId": admin_role}), "the Admin role"),
-        (json!({"role": "admin"}), "the older `role: admin`"),
     ] {
         let mut new = json!({"username": "sneak", "password": PASSWORD});
         new.as_object_mut()
@@ -1059,8 +1053,7 @@ async fn nobody_reaches_past_their_own_permissions() {
             json!({"password": "another password 1"}),
             json!({"disabled": true}),
             json!({"roleId": default_role}),
-            json!({"role": "user"}),
-            json!({"allLibraries": false, "libraryIds": []}),
+            json!({"libraryAccess": "own", "libraryIds": []}),
             json!({"email": "helper@example.com"}),
         ] {
             let r = h.patch(&uri, Some(&helper), body.clone()).await;
@@ -1165,10 +1158,11 @@ async fn the_last_enabled_admin_stays() {
         assert_eq!(r.json()["message"], "can't remove the last admin", "{what}");
     };
 
-    for body in [json!({"role": "user"}), json!({"roleId": default_role})] {
-        let r = h.patch("/api/v1/users/1", Some(&admin), body.clone()).await;
-        last(&r, &body.to_string());
-    }
+    let demoted = json!({"roleId": default_role});
+    let r = h
+        .patch("/api/v1/users/1", Some(&admin), demoted.clone())
+        .await;
+    last(&r, "demoting yourself");
     let r = h
         .patch("/api/v1/users/1", Some(&admin), json!({"disabled": true}))
         .await;
@@ -1186,7 +1180,7 @@ async fn the_last_enabled_admin_stays() {
         StatusCode::OK
     );
     let r = h
-        .patch("/api/v1/users/1", Some(&admin), json!({"role": "user"}))
+        .patch("/api/v1/users/1", Some(&admin), demoted.clone())
         .await;
     last(&r, "demoting the only enabled admin");
     assert_eq!(
@@ -1209,8 +1203,8 @@ async fn the_last_enabled_admin_stays() {
 
     // Two admins taking each other out at the same moment: one of them stays.
     let (a, b) = tokio::join!(
-        h.patch(&grace_uri, Some(&admin), json!({"role": "user"})),
-        h.patch("/api/v1/users/1", Some(&grace), json!({"role": "user"})),
+        h.patch(&grace_uri, Some(&admin), demoted.clone()),
+        h.patch("/api/v1/users/1", Some(&grace), demoted.clone()),
     );
     let users = sqlx_admins(&h).await;
     assert_eq!(
@@ -1393,284 +1387,212 @@ async fn libraries_come_from_the_role_and_the_users_mode() {
     assert_eq!(moved["permissions"], json!(["manage_libraries"]));
 }
 
-/// Clients from before configurable roles send `role`, `allLibraries` and `libraryIds`.
+/// An account or invite made without a role or a mode is in the default role and sees what the
+/// role sees; the own list changes without the mode, and the mode without the list.
 #[tokio::test]
-async fn the_older_request_fields_still_work() {
+async fn what_an_account_or_invite_request_leaves_out() {
     let h = Harness::new().await;
     let admin = h.admin().await;
     let a = library(&h, &admin, "A").await;
     let b = library(&h, &admin, "B").await;
     let (admin_role, default_role) = builtin_roles(&h, &admin).await;
-    let create = async |body: Value| {
-        let r = h.post("/api/v1/users", Some(&admin), body).await;
-        r.json_at(StatusCode::CREATED)
-    };
-
-    // Creating.
-    let boss = create(json!({"username": "boss", "password": PASSWORD, "role": "admin", "allLibraries": false, "libraryIds": [a]})).await;
-    assert_eq!(
-        (boss["role"].clone(), boss["roleId"].clone()),
-        (json!("admin"), json!(admin_role))
-    );
-    assert_eq!(
-        boss["allLibraries"], true,
-        "an admin sees everything, whatever the flag said"
-    );
-    assert_eq!(boss["libraryAccess"], "role");
-    let open = create(
-        json!({"username": "open", "password": PASSWORD, "role": "user", "allLibraries": true}),
-    )
-    .await;
-    assert_eq!(
-        (open["role"].clone(), open["roleId"].clone()),
-        (json!("user"), json!(default_role))
-    );
-    assert_eq!(
-        (open["libraryAccess"].clone(), open["allLibraries"].clone()),
-        (json!("role"), json!(true))
-    );
-    let bare = create(json!({"username": "bare", "password": PASSWORD})).await;
-    assert_eq!(
-        (bare["roleId"].clone(), bare["libraryAccess"].clone()),
-        (json!(default_role), json!("role"))
-    );
-    let listed = create(json!({"username": "listed", "password": PASSWORD, "allLibraries": false, "libraryIds": [a]})).await;
-    assert_eq!(listed["libraryAccess"], "own");
-    assert_eq!(listed["allLibraries"], false);
-    assert_eq!(listed["libraryIds"], json!([a]));
-    assert_eq!(listed["ownLibraryIds"], json!([a]));
-    let listed_uri = format!("/api/v1/users/{}", listed["id"]);
-
-    // The new fields win when both are sent.
     let kids = role(
         &h,
         &admin,
         json!({"name": "Kids", "allLibraries": false, "libraryIds": [a]}),
     )
     .await;
+    let access = |account: &Value| {
+        json!([
+            account["roleId"],
+            account["libraryAccess"],
+            account["ownLibraryIds"],
+            account["allLibraries"],
+            account["libraryIds"]
+        ])
+    };
+    let create = async |body: Value| {
+        let r = h.post("/api/v1/users", Some(&admin), body).await;
+        r.json_at(StatusCode::CREATED)
+    };
+
+    // Accounts.
+    let bare = create(json!({"username": "bare", "password": PASSWORD})).await;
+    assert_eq!(access(&bare), json!([default_role, "role", [], true, []]));
+    let listed = create(json!({"username": "listed", "password": PASSWORD,
+        "libraryAccess": "own", "libraryIds": [a]}))
+    .await;
+    assert_eq!(
+        access(&listed),
+        json!([default_role, "own", [a], false, [a]])
+    );
     let both = create(
-        json!({"username": "both", "password": PASSWORD, "roleId": kids, "role": "admin",
-        "libraryAccess": "role_plus", "allLibraries": true, "libraryIds": [b]}),
+        json!({"username": "both", "password": PASSWORD, "roleId": kids,
+        "libraryAccess": "role_plus", "libraryIds": [b]}),
     )
     .await;
     assert_eq!(
-        (both["role"].clone(), both["roleId"].clone()),
-        (json!("user"), json!(kids))
+        access(&both),
+        json!([kids, "role_plus", [b], false, [a, b]])
     );
-    assert_eq!(both["libraryAccess"], "role_plus");
-    assert_eq!(both["libraryIds"], json!([a, b]));
-    let both_uri = format!("/api/v1/users/{}", both["id"]);
 
-    // Updating. A client that sends the account back as it read it changes nothing: not
-    // the custom role, not the mode, not the user's own list.
-    let echo = |user: &Value| json!({"displayName": "Edited", "role": user["role"], "allLibraries": user["allLibraries"], "libraryIds": user["libraryIds"]});
-    let edited = h
-        .patch(&both_uri, Some(&admin), echo(&both))
-        .await
-        .json_ok();
-    assert_eq!(edited["displayName"], "Edited");
-    for field in [
-        "roleId",
-        "libraryAccess",
-        "libraryIds",
-        "ownLibraryIds",
-        "allLibraries",
-    ] {
-        assert_eq!(edited[field], both[field], "{field} after an echo");
-    }
-    let edited = h
-        .patch(&listed_uri, Some(&admin), echo(&listed))
-        .await
-        .json_ok();
+    let patch = async |account: &Value, body: Value| {
+        let uri = format!("/api/v1/users/{}", account["id"]);
+        h.patch(&uri, Some(&admin), body).await.json_ok()
+    };
+    let named = patch(&both, json!({"displayName": "Edited"})).await;
+    assert_eq!(named["displayName"], "Edited");
+    assert_eq!(access(&named), access(&both));
+    let edited = patch(&listed, json!({"libraryIds": [b, a, b]})).await;
     assert_eq!(
-        (
-            edited["libraryAccess"].clone(),
-            edited["libraryIds"].clone()
-        ),
-        (json!("own"), json!([a]))
+        access(&edited),
+        json!([default_role, "own", [a, b], false, [a, b]])
     );
-    let edited = h
-        .patch(
-            "/api/v1/users/1",
-            Some(&admin),
-            json!({"role": "admin", "allLibraries": true, "libraryIds": []}),
-        )
-        .await
-        .json_ok();
-    assert_eq!(edited["roleId"], admin_role);
-
-    // A different list, then every library, then a list again.
-    let edited = h
-        .patch(
-            &listed_uri,
-            Some(&admin),
-            json!({"allLibraries": false, "libraryIds": [b]}),
-        )
-        .await
-        .json_ok();
+    let edited = patch(&listed, json!({"libraryAccess": "role"})).await;
     assert_eq!(
-        (
-            edited["libraryAccess"].clone(),
-            edited["libraryIds"].clone()
-        ),
-        (json!("own"), json!([b]))
+        access(&edited),
+        json!([default_role, "role", [a, b], true, []]),
+        "the list is kept, unused"
     );
-    let edited = h
-        .patch(&listed_uri, Some(&admin), json!({"libraryIds": [a, b]}))
-        .await
-        .json_ok();
+    let promoted = patch(&both, json!({"roleId": admin_role})).await;
     assert_eq!(
-        (
-            edited["libraryAccess"].clone(),
-            edited["libraryIds"].clone()
-        ),
-        (json!("own"), json!([a, b]))
+        access(&promoted),
+        json!([admin_role, "role", [b], true, []])
     );
-    let edited = h
-        .patch(
-            &listed_uri,
-            Some(&admin),
-            json!({"allLibraries": true, "libraryIds": []}),
-        )
-        .await
-        .json_ok();
-    assert_eq!(
-        (
-            edited["libraryAccess"].clone(),
-            edited["allLibraries"].clone()
-        ),
-        (json!("role"), json!(true))
-    );
-    let edited = h
-        .patch(&listed_uri, Some(&admin), json!({"allLibraries": false}))
-        .await
-        .json_ok();
-    assert_eq!(
-        (
-            edited["libraryAccess"].clone(),
-            edited["libraryIds"].clone()
-        ),
-        (json!("own"), json!([a, b]))
-    );
-    // A role-listed account given a list of its own leaves the role's list behind.
-    let edited = h
-        .patch(
-            &both_uri,
-            Some(&admin),
-            json!({"allLibraries": false, "libraryIds": [b]}),
-        )
-        .await
-        .json_ok();
-    assert_eq!(
-        (
-            edited["libraryAccess"].clone(),
-            edited["libraryIds"].clone()
-        ),
-        (json!("own"), json!([b]))
-    );
-    assert_eq!(edited["roleId"], kids, "the role stays");
-
-    // `role` moves between the Admin role and the default role, and only when it differs.
-    let promoted = h
-        .patch(&both_uri, Some(&admin), json!({"role": "admin"}))
-        .await
-        .json_ok();
-    assert_eq!(
-        (promoted["role"].clone(), promoted["roleId"].clone()),
-        (json!("admin"), json!(admin_role))
-    );
-    assert_eq!(
-        (
-            promoted["libraryAccess"].clone(),
-            promoted["allLibraries"].clone()
-        ),
-        (json!("role"), json!(true))
-    );
-    let demoted = h
-        .patch(
-            &both_uri,
-            Some(&admin),
-            json!({"role": "user", "allLibraries": false, "libraryIds": [a]}),
-        )
-        .await
-        .json_ok();
-    assert_eq!(
-        (demoted["role"].clone(), demoted["roleId"].clone()),
-        (json!("user"), json!(default_role))
-    );
-    assert_eq!(
-        (
-            demoted["libraryAccess"].clone(),
-            demoted["libraryIds"].clone()
-        ),
-        (json!("own"), json!([a]))
-    );
-    let new_wins = h
-        .patch(
-            &both_uri,
-            Some(&admin),
-            json!({"roleId": kids, "role": "admin", "libraryAccess": "role", "allLibraries": true}),
-        )
-        .await
-        .json_ok();
-    assert_eq!(
-        (
-            new_wins["roleId"].clone(),
-            new_wins["libraryAccess"].clone()
-        ),
-        (json!(kids), json!("role"))
-    );
-    assert_eq!(new_wins["libraryIds"], json!([a]));
+    // A role that sees everything still keeps a list sent for the account.
+    let edited = patch(&both, json!({"libraryIds": [a]})).await;
+    assert_eq!(access(&edited), json!([admin_role, "role", [a], true, []]));
+    let demoted = patch(&both, json!({"roleId": kids, "libraryAccess": "own"})).await;
+    assert_eq!(access(&demoted), json!([kids, "own", [a], false, [a]]));
 
     // Invites.
     let invite = async |body: Value| {
         let r = h.post("/api/v1/invites", Some(&admin), body).await;
         r.json_at(StatusCode::CREATED)["invite"].clone()
     };
-    let old = invite(json!({"allLibraries": false, "libraryIds": [b]})).await;
+    let bare = invite(json!({})).await;
+    assert_eq!(access(&bare), json!([default_role, "role", [], true, []]));
+    let own = invite(json!({"libraryAccess": "own", "libraryIds": [b]})).await;
+    assert_eq!(access(&own), json!([default_role, "own", [b], false, [b]]));
+    let plus =
+        invite(json!({"roleId": kids, "libraryAccess": "role_plus", "libraryIds": [b]})).await;
+    assert_eq!(plus["roleName"], "Kids");
     assert_eq!(
-        (old["roleId"].clone(), old["libraryAccess"].clone()),
-        (json!(default_role), json!("own"))
+        access(&plus),
+        json!([kids, "role_plus", [b], false, [a, b]])
     );
-    assert_eq!(
-        (old["allLibraries"].clone(), old["libraryIds"].clone()),
-        (json!(false), json!([b]))
+    for (body, what) in [
+        (json!({"roleId": 9999}), "an invite into no role"),
+        (
+            json!({"libraryAccess": "own", "libraryIds": [9999]}),
+            "an invite to no library",
+        ),
+    ] {
+        let r = h.post("/api/v1/invites", Some(&admin), body).await;
+        assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", what);
+    }
+}
+
+/// The account and invite requests ignore a field they don't have, and `role` and
+/// `allLibraries` are such fields: `roleId` and `libraryAccess` say what they would. Each is
+/// answered like a request with a made-up field, which changes nothing.
+#[tokio::test]
+async fn account_and_invite_requests_ignore_role_and_all_libraries() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let a = library(&h, &admin, "A").await;
+    let own = json!({"libraryAccess": "own", "libraryIds": [a]});
+    let (listed, _) = user(&h, &admin, "listed", own).await;
+    let (open, _) = user(&h, &admin, "open", json!({})).await;
+    let (listed, open) = (
+        format!("/api/v1/users/{listed}"),
+        format!("/api/v1/users/{open}"),
     );
-    let old = invite(json!({})).await;
-    assert_eq!(
-        (old["libraryAccess"].clone(), old["allLibraries"].clone()),
-        (json!("role"), json!(true))
-    );
-    let new = invite(json!({"roleId": kids, "libraryAccess": "role_plus", "allLibraries": true, "libraryIds": [b]})).await;
-    assert_eq!(new["roleName"], "Kids");
-    assert_eq!(new["libraryAccess"], "role_plus");
-    assert_eq!(new["ownLibraryIds"], json!([b]));
-    assert_eq!(
-        (new["allLibraries"].clone(), new["libraryIds"].clone()),
-        (json!(false), json!([a, b]))
-    );
-    let unknown = h
-        .post("/api/v1/invites", Some(&admin), json!({"roleId": 9999}))
-        .await;
-    assert_error(
-        &unknown,
-        StatusCode::BAD_REQUEST,
-        "bad_request",
-        "an invite into no role",
-    );
-    let unknown = h
-        .post(
-            "/api/v1/invites",
-            Some(&admin),
-            json!({"allLibraries": false, "libraryIds": [9999]}),
+
+    // The role and libraries an answer gives an account or invite, or the refusal.
+    let answer = async |method: Method, uri: &str, mut body: Value, extra: &Value| {
+        let fields = extra.as_object().unwrap().clone();
+        body.as_object_mut().unwrap().extend(fields);
+        let r = h.send(method, uri, Some(&admin), Some(body), &[]).await;
+        if !r.status.is_success() {
+            return format!("{} {}", r.status, r.text());
+        }
+        let body = r.json();
+        let made = body.get("invite").unwrap_or(&body);
+        format!(
+            "{} role {}, {} {} {}",
+            r.status,
+            made["roleId"],
+            made["libraryAccess"],
+            made["ownLibraryIds"],
+            made["libraryIds"]
         )
-        .await;
-    assert_error(
-        &unknown,
-        StatusCode::BAD_REQUEST,
-        "bad_request",
-        "an invite to no library",
-    );
+    };
+    let extras = [
+        json!({"noSuchField": true}),
+        json!({"allLibraries": true}),
+        json!({"allLibraries": false}),
+        json!({"allLibraries": "nothing"}),
+        json!({"role": "admin"}),
+        json!({"role": "nothing"}),
+    ];
+    let mut differ = Vec::new();
+    for (what, method, uri) in [
+        ("a new account", Method::POST, "/api/v1/users"),
+        ("a new invite", Method::POST, "/api/v1/invites"),
+        ("an account with a list", Method::PATCH, &listed),
+        ("an account without one", Method::PATCH, &open),
+    ] {
+        let mut made_up = None;
+        for (n, extra) in extras.iter().enumerate() {
+            let body = if uri == "/api/v1/users" {
+                json!({"username": format!("new{n}"), "password": PASSWORD})
+            } else {
+                json!({})
+            };
+            let got = answer(method.clone(), uri, body, extra).await;
+            let expected = made_up.get_or_insert_with(|| got.clone());
+            assert!(expected.starts_with('2'), "{what}: {expected}");
+            if got != *expected {
+                differ.push(format!("{what}, {extra}: {got}, not {expected}"));
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// An account names its role with `roleId` and `roleName`, in every answer that holds one.
+#[tokio::test]
+async fn an_account_has_no_role_field() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (id, token) = user(&h, &admin, "sam", json!({})).await;
+    let uri = format!("/api/v1/users/{id}");
+    let name = json!({"displayName": "Sam"});
+    let users = h.get("/api/v1/users", Some(&admin)).await.json_ok();
+    for (what, account) in [
+        ("the list", users[0].clone()),
+        (
+            "an update",
+            h.patch(&uri, Some(&admin), name.clone()).await.json_ok(),
+        ),
+        (
+            "the own account",
+            h.get("/api/v1/auth/me", Some(&token)).await.json_ok(),
+        ),
+        (
+            "the own profile",
+            h.patch("/api/v1/me", Some(&token), name).await.json_ok(),
+        ),
+        (
+            "a sign-in",
+            h.login("sam", PASSWORD).await.json_ok()["user"].clone(),
+        ),
+    ] {
+        assert!(account["roleId"].is_i64(), "{what}: {account}");
+        assert!(account["roleName"].is_string(), "{what}: {account}");
+        assert_eq!(account.get("role"), None, "{what}: {account}");
+    }
 }
 
 /// Setup makes an admin; sign-up gives the default role, or what the invite says.
@@ -1688,10 +1610,7 @@ async fn setup_and_sign_up_assign_the_builtin_roles() {
     let admin = setup["token"].as_str().unwrap().to_owned();
     let (admin_role, default_role) = builtin_roles(&h, &admin).await;
     let me = &setup["user"];
-    assert_eq!(
-        (me["role"].clone(), me["roleId"].clone()),
-        (json!("admin"), json!(admin_role))
-    );
+    assert_eq!(me["roleId"], admin_role);
     assert_eq!(me["roleName"], "Admin");
     assert_eq!(
         me["permissions"],
@@ -1722,10 +1641,7 @@ async fn setup_and_sign_up_assign_the_builtin_roles() {
     // Open sign-up: the default role, with no library until the setting says otherwise.
     h.set_policy(|p| p.open_signup = true);
     let closed = signup("closed", None).await;
-    assert_eq!(
-        (closed["role"].clone(), closed["roleId"].clone()),
-        (json!("user"), json!(default_role))
-    );
+    assert_eq!(closed["roleId"], default_role);
     assert_eq!(closed["permissions"], json!([]));
     assert_eq!(closed["libraryAccess"], "own");
     assert_eq!(

@@ -76,7 +76,7 @@ pub async fn set_track_preferences(
 
 #[cfg(test)]
 mod tests {
-    use truckbed_core::model::{ItemKind, LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, ItemKind, LibraryKind};
 
     use super::*;
     use crate::items::{ScannedItem, upsert_file, upsert_scanned};
@@ -88,7 +88,7 @@ mod tests {
     #[tokio::test]
     async fn specials_come_after_the_seasons() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "ada", Role::User).await;
+        let user = test_support::user(&db, "ada", BuiltinRole::Default).await;
         let library = test_support::library(&db, LibraryKind::Shows).await;
         let item = async |parent, kind, identity: &str, index| {
             let item = ScannedItem {

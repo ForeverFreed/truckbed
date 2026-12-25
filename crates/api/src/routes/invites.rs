@@ -94,9 +94,6 @@ pub struct CreateInviteRequest {
     /// Where its accounts' libraries come from. Default: `role`. A role with full library
     /// access (the built-in Admin role, or one with `manage_libraries`) only takes `role`.
     pub library_access: Option<LibraryAccess>,
-    /// From before roles were configurable, and ignored when `libraryAccess` is sent:
-    /// `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
-    pub all_libraries: Option<bool>,
     /// The library list its accounts get as their own, used by `role_plus` and `own`.
     #[serde(default)]
     pub library_ids: Vec<i64>,
@@ -188,8 +185,7 @@ pub async fn create_invite(
         Some(e) => Some(super::users::valid_email(e)?),
         None => None,
     };
-    let role = super::roles::role_for_new(&state, req.role_id, None).await?;
-    let library_access = super::roles::access_for_new(&role, req.library_access, req.all_libraries);
+    let role = super::roles::role_for_new(&state, req.role_id).await?;
     let token = truckbed_auth::new_token();
     let id = accounts::create_invite(
         &state.db,
@@ -199,7 +195,7 @@ pub async fn create_invite(
             email: email.as_deref(),
             note,
             role: super::roles::by_id(&role),
-            library_access,
+            library_access: req.library_access.unwrap_or(LibraryAccess::Role),
             library_ids: &req.library_ids,
             max_uses: req.max_uses,
             expires_at: now_ms() + i64::from(req.expires_in_days) * 86_400_000,

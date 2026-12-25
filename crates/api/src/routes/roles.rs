@@ -5,10 +5,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
-use truckbed_core::model::{
-    BuiltinRole, LibraryAccess, Permission, Permissions, Role as LegacyRole, SettingsArea,
-    SettingsAreas,
-};
+use truckbed_core::model::{BuiltinRole, Permission, Permissions, SettingsArea, SettingsAreas};
 use truckbed_core::theme::{ThemeId, ThemePolicy};
 use truckbed_db::roles::{self, NewRole, Role, RoleRef, RoleUpdate};
 
@@ -76,33 +73,14 @@ fn theme_list(mut ids: Vec<ThemeId>) -> ApiResult<Vec<ThemeId>> {
     Ok(ids)
 }
 
-/// The role a new account or invite gets: `roleId`, else the two-value `role` of older
-/// clients, else the default role. 400 when `roleId` names no role.
-pub(crate) async fn role_for_new(
-    state: &AppState,
-    role_id: Option<i64>,
-    legacy: Option<LegacyRole>,
-) -> ApiResult<Role> {
-    match (role_id, legacy) {
-        (Some(id), _) => roles::get(&state.db, id)
+/// The role a new account or invite gets: `roleId`, else the default role. 400 when `roleId`
+/// names no role.
+pub(crate) async fn role_for_new(state: &AppState, role_id: Option<i64>) -> ApiResult<Role> {
+    match role_id {
+        Some(id) => roles::get(&state.db, id)
             .await?
             .ok_or_else(|| ApiError::bad_request("there is no such role")),
-        (None, Some(LegacyRole::Admin)) => Ok(roles::builtin(&state.db, BuiltinRole::Admin).await?),
-        (None, _) => Ok(roles::builtin(&state.db, BuiltinRole::Default).await?),
-    }
-}
-
-/// Where a new account's or invite's libraries come from: `libraryAccess`, else what the
-/// older `allLibraries` says (which means nothing for a role that sees every library).
-pub(crate) fn access_for_new(
-    role: &Role,
-    library_access: Option<LibraryAccess>,
-    legacy_all_libraries: Option<bool>,
-) -> LibraryAccess {
-    match (library_access, legacy_all_libraries) {
-        (Some(mode), _) => mode,
-        (None, Some(false)) if !role.full_library_access() => LibraryAccess::Own,
-        _ => LibraryAccess::Role,
+        None => Ok(roles::builtin(&state.db, BuiltinRole::Default).await?),
     }
 }
 

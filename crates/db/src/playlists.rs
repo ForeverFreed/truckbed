@@ -412,7 +412,7 @@ pub async fn move_entry(
 
 #[cfg(test)]
 mod tests {
-    use truckbed_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, LibraryKind};
 
     use super::*;
     use crate::items::{ScannedItem, upsert_scanned};
@@ -467,8 +467,8 @@ mod tests {
     #[tokio::test]
     async fn playlists_are_private_and_go_with_their_account() {
         let db = test_support::db().await;
-        let a = test_support::user(&db, "a", Role::User).await;
-        let b = test_support::user(&db, "b", Role::User).await;
+        let a = test_support::user(&db, "a", BuiltinRole::Default).await;
+        let b = test_support::user(&db, "b", BuiltinRole::Default).await;
         let first = create(&db, a, "Weekend").await.unwrap();
         create(&db, a, "after work").await.unwrap();
         create(&db, b, "B's").await.unwrap();
@@ -502,7 +502,7 @@ mod tests {
     #[tokio::test]
     async fn a_series_adds_its_episodes_in_order_and_a_title_is_in_once() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "a", Role::User).await;
+        let user = test_support::user(&db, "a", BuiltinRole::Default).await;
         let shows = test_support::library(&db, LibraryKind::Shows).await;
         let movies = test_support::library(&db, LibraryKind::Movies).await;
         let movie = item(&db, movies, None, ItemKind::Movie, "Alien", None).await;
@@ -565,7 +565,7 @@ mod tests {
     #[tokio::test]
     async fn entries_move_and_insert_around_hidden_ones() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "a", Role::User).await;
+        let user = test_support::user(&db, "a", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         let other = test_support::library(&db, LibraryKind::Movies).await;
         let mut ids = Vec::new();
@@ -628,7 +628,7 @@ mod tests {
     #[tokio::test]
     async fn the_caps_hold() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "a", Role::User).await;
+        let user = test_support::user(&db, "a", BuiltinRole::Default).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
         let a = item(&db, lib, None, ItemKind::Movie, "a", None).await;
         let b = item(&db, lib, None, ItemKind::Movie, "b", None).await;
@@ -646,7 +646,7 @@ mod tests {
         .unwrap();
         let e = create(&db, user, "One more").await.unwrap_err();
         assert_eq!(refusal(e), Refusal::TooManyPlaylists);
-        let other = test_support::user(&db, "b", Role::User).await;
+        let other = test_support::user(&db, "b", BuiltinRole::Default).await;
         let full = create(&db, other, "Full").await.unwrap();
 
         // A playlist one short of the entry cap takes one title, not two, and a refused add

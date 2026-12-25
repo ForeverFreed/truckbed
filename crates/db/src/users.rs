@@ -4,9 +4,7 @@
 //! whether a role exists) read and write inside one `BEGIN IMMEDIATE` transaction.
 
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, Transaction};
-use truckbed_core::model::{
-    BuiltinRole, LibraryAccess, Permission, Permissions, Role, SettingsArea,
-};
+use truckbed_core::model::{BuiltinRole, LibraryAccess, Permission, Permissions, SettingsArea};
 
 use crate::roles::{self, ManagesRow, RoleRef, manages_columns};
 use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
@@ -60,15 +58,6 @@ impl User {
     /// In the built-in Admin role.
     pub fn is_admin(&self) -> bool {
         self.builtin == Some(BuiltinRole::Admin)
-    }
-
-    /// The two-value role older clients read.
-    pub fn legacy_role(&self) -> Role {
-        if self.is_admin() {
-            Role::Admin
-        } else {
-            Role::User
-        }
     }
 
     /// The user's role holds this permission.
@@ -681,7 +670,7 @@ mod tests {
     #[tokio::test]
     async fn sign_up_uses_the_invite_with_the_account() {
         let db = test_support::db().await;
-        let admin = test_support::user(&db, "admin", Role::Admin).await;
+        let admin = test_support::user(&db, "admin", BuiltinRole::Admin).await;
         let invite = crate::accounts::create_invite(
             &db,
             &crate::accounts::NewInvite {
@@ -793,7 +782,11 @@ mod tests {
         let user = get(&db, id).await.unwrap().unwrap();
         assert_eq!(user.display_name, "Al");
         assert!(user.library_ids.is_empty());
-        assert_eq!(user.legacy_role(), Role::User, "untouched field kept");
+        assert_eq!(
+            user.builtin,
+            Some(BuiltinRole::Default),
+            "untouched field kept"
+        );
         assert_eq!(
             user.library_access,
             LibraryAccess::Own,
@@ -842,7 +835,7 @@ mod tests {
         .await
         .unwrap();
         assert!(get(&db, id).await.unwrap().unwrap().email_verified);
-        let other = test_support::user(&db, "bob", Role::User).await;
+        let other = test_support::user(&db, "bob", BuiltinRole::Default).await;
         let taken = update(
             &db,
             other,
@@ -1147,10 +1140,10 @@ mod tests {
     #[tokio::test]
     async fn the_last_enabled_admin_stays() {
         let db = test_support::db().await;
-        let ada = test_support::user(&db, "ada", Role::Admin).await;
-        let user = test_support::user(&db, "bob", Role::User).await;
+        let ada = test_support::user(&db, "ada", BuiltinRole::Admin).await;
+        let user = test_support::user(&db, "bob", BuiltinRole::Default).await;
         let demote = UserUpdate {
-            role: Some(Role::User.into()),
+            role: Some(BuiltinRole::Default.into()),
             ..Default::default()
         };
         let disable = UserUpdate {
@@ -1169,14 +1162,14 @@ mod tests {
         // Changes that keep her an enabled admin go through.
         let rename = UserUpdate {
             display_name: Some("Ada L".into()),
-            role: Some(Role::Admin.into()),
+            role: Some(BuiltinRole::Admin.into()),
             disabled: Some(false),
             ..Default::default()
         };
         assert!(update(&db, ada, &rename).await.unwrap());
 
         // A disabled second admin doesn't count.
-        let grace = test_support::user(&db, "grace", Role::Admin).await;
+        let grace = test_support::user(&db, "grace", BuiltinRole::Admin).await;
         assert!(update(&db, grace, &disable).await.unwrap());
         let e = update(&db, ada, &demote).await.unwrap_err();
         assert_eq!(refusal(e), Refusal::LastAdmin);
@@ -1185,7 +1178,7 @@ mod tests {
 
         // With a second enabled admin, one of the two can go, not both.
         let promote = UserUpdate {
-            role: Some(Role::Admin.into()),
+            role: Some(BuiltinRole::Admin.into()),
             ..Default::default()
         };
         assert!(update(&db, user, &promote).await.unwrap());
@@ -1211,8 +1204,8 @@ mod tests {
         )
         .await;
         let helpers = role(&db, "Helpers", users_only, None).await;
-        test_support::user(&db, "ada", Role::Admin).await;
-        let admin = test_support::user(&db, "grace", Role::Admin).await;
+        test_support::user(&db, "ada", BuiltinRole::Admin).await;
+        let admin = test_support::user(&db, "grace", BuiltinRole::Admin).await;
         let op = create(
             &db,
             &NewUser {
@@ -1222,7 +1215,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let plain = test_support::user(&db, "bob", Role::User).await;
+        let plain = test_support::user(&db, "bob", BuiltinRole::Default).await;
 
         // Creating into a role beyond the cap.
         for role in [RoleRef::Id(ops), RoleRef::Builtin(BuiltinRole::Admin)] {
@@ -1247,8 +1240,8 @@ mod tests {
             assert!(matches!(refusal(e), Refusal::Escalation(_)), "{role:?}");
         }
         assert_eq!(
-            get(&db, plain).await.unwrap().unwrap().legacy_role(),
-            Role::User
+            get(&db, plain).await.unwrap().unwrap().builtin,
+            Some(BuiltinRole::Default)
         );
 
         // Touching an account whose role is beyond the cap, in any way.
@@ -1267,7 +1260,7 @@ mod tests {
                     ..Default::default()
                 },
                 UserUpdate {
-                    role: Some(Role::User.into()),
+                    role: Some(BuiltinRole::Default.into()),
                     ..Default::default()
                 },
             ] {

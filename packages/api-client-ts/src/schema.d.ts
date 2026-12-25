@@ -2869,11 +2869,6 @@ export interface components {
          */
         CreateInviteRequest: {
             /**
-             * @description From before roles were configurable, and ignored when `libraryAccess` is sent:
-             *     `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
-             */
-            allLibraries?: boolean | null;
-            /**
              * @description Email the link to this address (needs email set up). The account's address counts as
              *     confirmed when it signs up with it.
              */
@@ -2959,11 +2954,6 @@ export interface components {
         };
         /** @description A new account. Its role must be one whose permissions the person creating it holds. */
         CreateUserRequest: {
-            /**
-             * @description From before roles were configurable, and ignored when `libraryAccess` is sent:
-             *     `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
-             */
-            allLibraries?: boolean | null;
             displayName?: string | null;
             /** @description Counts as confirmed: the person creating the account vouches for it. */
             email?: string | null;
@@ -2971,7 +2961,6 @@ export interface components {
             /** @description The account's own library list, used by `role_plus` and `own`. */
             libraryIds?: number[];
             password: string;
-            role?: components["schemas"]["Role"] | null;
             /**
              * Format: int64
              * @description The account's role. Default: the default role.
@@ -4546,12 +4535,6 @@ export interface components {
          * @enum {string}
          */
         Resolution: "sd" | "hd" | "fhd" | "uhd";
-        /**
-         * @description The two-value role of the API's `role` fields, from before roles were configurable:
-         *     whether an account is in the built-in Admin role.
-         * @enum {string}
-         */
-        Role: "admin" | "user";
         /** @description A role: what its accounts can see and manage. Every account has exactly one. */
         RoleDto: {
             /**
@@ -5186,20 +5169,8 @@ export interface components {
             colors?: components["schemas"]["ThemeColors"] | null;
             name?: string | null;
         };
-        /**
-         * @description Changes to an account; fields left out stay as they are.
-         *
-         *     The fields from before roles were configurable (`role`, `allLibraries`) change something
-         *     only when they differ from what the account's `role`, `allLibraries` and `libraryIds`
-         *     say now, so a client that sends back the account as it read it changes nothing.
-         */
+        /** @description Changes to an account; fields left out stay as they are. */
         UpdateUserRequest: {
-            /**
-             * @description Ignored when `libraryAccess` is sent. `true` sets `libraryAccess: "role"` for an
-             *     account that doesn't see every library now. `false` sets `"own"` with `libraryIds`
-             *     (left out: the libraries it sees now), unless that is what it sees already.
-             */
-            allLibraries?: boolean | null;
             disabled?: boolean | null;
             displayName?: string | null;
             /** @description A new address (confirmed, since someone who manages users set it); `""` removes it. */
@@ -5214,7 +5185,6 @@ export interface components {
             libraryIds?: number[] | null;
             /** @description Sets a new password. Logs the user out everywhere. */
             password?: string | null;
-            role?: components["schemas"]["Role"] | null;
             /**
              * Format: int64
              * @description Moves the account to this role. Nobody but a member of the built-in Admin role can
@@ -5297,11 +5267,6 @@ export interface components {
              *     and a client shows nothing about playlists; the account's playlists are kept.
              */
             playlists: boolean;
-            /**
-             * @description `admin` for an account in the built-in Admin role, `user` for every other role. From
-             *     before roles were configurable: read `roleId` and `permissions` instead.
-             */
-            role: components["schemas"]["Role"];
             /**
              * Format: int64
              * @description The account's role (`GET /roles`).

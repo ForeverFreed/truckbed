@@ -289,7 +289,7 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
   const [errors, setErrors] = useState<{ username?: string; email?: string; password?: string; form?: string }>({});
   const mutation = user ? m.update : m.create;
   // The server lets only someone in the built-in Admin role change their own role.
-  const ownRoleLocked = Boolean(isSelf) && me.role !== "admin";
+  const ownRoleLocked = Boolean(isSelf) && roles !== undefined && roles.find((r) => r.id === me.roleId)?.builtin !== "admin";
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

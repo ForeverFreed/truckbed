@@ -567,7 +567,7 @@ mod tests {
     use super::*;
     use crate::test_support;
     use crate::users;
-    use truckbed_core::model::{BuiltinRole, LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, LibraryKind};
 
     /// Counts one use of an invite on a connection of its own, returned at once.
     async fn use_once(db: &Db, id: i64) -> bool {
@@ -630,8 +630,8 @@ mod tests {
     #[tokio::test]
     async fn invites_are_used_up_and_expire() {
         let db = test_support::db().await;
-        let admin = test_support::user(&db, "admin", Role::Admin).await;
-        test_support::user(&db, "owner", Role::Admin).await;
+        let admin = test_support::user(&db, "admin", BuiltinRole::Admin).await;
+        test_support::user(&db, "owner", BuiltinRole::Admin).await;
         let films = test_support::library(&db, LibraryKind::Movies).await;
         let shows = test_support::library(&db, LibraryKind::Shows).await;
         let default_role = roles::builtin(&db, BuiltinRole::Default).await.unwrap().id;
@@ -784,7 +784,7 @@ mod tests {
     async fn email_tokens_are_single_use_and_replace_older_ones() {
         use EmailPurpose::{ResetPassword, VerifyEmail};
         let db = test_support::db().await;
-        let user = test_support::user(&db, "sam", Role::User).await;
+        let user = test_support::user(&db, "sam", BuiltinRole::Default).await;
         // No link is recent: the limit is in the next test.
         let claim =
             async |purpose, token: &str| claim(&db, user, purpose, token, "s@x", -1).await.unwrap();
@@ -822,8 +822,8 @@ mod tests {
     async fn a_link_goes_out_once_per_window() {
         use EmailPurpose::{ResetPassword, VerifyEmail};
         let db = test_support::db().await;
-        let sam = test_support::user(&db, "sam", Role::User).await;
-        let eve = test_support::user(&db, "eve", Role::User).await;
+        let sam = test_support::user(&db, "sam", BuiltinRole::Default).await;
+        let eve = test_support::user(&db, "eve", BuiltinRole::Default).await;
         let mut n = 0;
         let mut claim = async |user, purpose, email: &str| {
             n += 1;
@@ -846,7 +846,7 @@ mod tests {
     #[tokio::test]
     async fn totp_recovery_codes_and_passkeys() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "riley", Role::User).await;
+        let user = test_support::user(&db, "riley", BuiltinRole::Default).await;
         assert!(begin_totp(&db, user, b"secret1").await.unwrap());
         assert!(
             begin_totp(&db, user, b"secret2").await.unwrap(),
@@ -890,7 +890,7 @@ mod tests {
         let key = passkey_by_credential(&db, b"cred").await.unwrap().unwrap();
         assert_eq!(key.credential, "{\"n\":1}");
         assert!(key.last_used_at.is_some());
-        let other = test_support::user(&db, "eve", Role::User).await;
+        let other = test_support::user(&db, "eve", BuiltinRole::Default).await;
         assert!(!rename_passkey(&db, other, id, "Mine").await.unwrap());
         assert!(rename_passkey(&db, user, id, "Pixel").await.unwrap());
         assert!(!delete_passkey(&db, other, id).await.unwrap(), "not eve's");

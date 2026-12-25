@@ -160,12 +160,12 @@ pub async fn delete_expired(db: &Db) -> Result<u64> {
 mod tests {
     use super::*;
     use crate::test_support;
-    use truckbed_core::model::Role;
+    use truckbed_core::model::BuiltinRole;
 
     #[tokio::test]
     async fn lifecycle() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "bob", Role::User).await;
+        let user = test_support::user(&db, "bob", BuiltinRole::Default).await;
         let far = now_ms() + 60_000;
         let id = create(
             &db,
@@ -199,7 +199,7 @@ mod tests {
             [id],
             "expired left out"
         );
-        let other = test_support::user(&db, "eve", Role::User).await;
+        let other = test_support::user(&db, "eve", BuiltinRole::Default).await;
         assert!(!delete_own(&db, other, id).await.unwrap(), "not eve's");
         assert!(find_valid(&db, b"hash-expired").await.unwrap().is_none());
         assert!(find_valid(&db, b"nope").await.unwrap().is_none());
@@ -215,7 +215,7 @@ mod tests {
     #[tokio::test]
     async fn activity_is_kept_on_the_account() {
         let db = test_support::db().await;
-        let user = test_support::user(&db, "bob", Role::User).await;
+        let user = test_support::user(&db, "bob", BuiltinRole::Default).await;
         let last_active = async || {
             crate::users::get(&db, user)
                 .await

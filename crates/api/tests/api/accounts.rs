@@ -102,7 +102,7 @@ async fn invites_open_signup_and_email_confirmation() {
         .post(
             "/api/v1/invites",
             Some(&admin),
-            json!({"email": "sam@example.com", "note": "for Sam", "allLibraries": false, "libraryIds": [lib_id]}),
+            json!({"email": "sam@example.com", "note": "for Sam", "libraryAccess": "own", "libraryIds": [lib_id]}),
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.text());

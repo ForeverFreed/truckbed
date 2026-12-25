@@ -91,17 +91,6 @@ impl From<BuiltinRole> for RoleRef {
     }
 }
 
-impl From<truckbed_core::model::Role> for RoleRef {
-    /// The two-value role of older requests: `admin` is the built-in Admin role, `user` the
-    /// default role.
-    fn from(role: truckbed_core::model::Role) -> Self {
-        match role {
-            truckbed_core::model::Role::Admin => Self::Builtin(BuiltinRole::Admin),
-            truckbed_core::model::Role::User => Self::Builtin(BuiltinRole::Default),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct NewRole {
     pub name: String,
@@ -854,7 +843,8 @@ mod tests {
         let in_use = delete(&db, id, Permissions::ALL).await.unwrap_err();
         assert_eq!(refusal(in_use), Refusal::RoleInUse);
         assert!(crate::users::delete(&db, user).await.unwrap());
-        let admin = test_support::user(&db, "admin", truckbed_core::model::Role::Admin).await;
+        let admin =
+            test_support::user(&db, "admin", truckbed_core::model::BuiltinRole::Admin).await;
         let invite = crate::accounts::create_invite(
             &db,
             &crate::accounts::NewInvite {

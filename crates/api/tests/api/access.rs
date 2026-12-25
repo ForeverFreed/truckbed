@@ -504,7 +504,7 @@ async fn world() -> World {
     let (mine_library, mine) = movie(&h, "Mine").await;
     let (library, theirs) = movie(&h, "Theirs").await;
     let (_, show, _, episodes) = series(&h, "Show").await;
-    let limited = json!({"allLibraries": false, "libraryIds": [mine_library]});
+    let limited = json!({"libraryAccess": "own", "libraryIds": [mine_library]});
     let (kid_id, kid) = user(&h, &admin, "kid", limited).await;
 
     // What the other library's movie has, so each route has something to give.

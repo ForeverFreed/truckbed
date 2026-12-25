@@ -51,7 +51,7 @@ async fn viewer(h: &Harness, admin: &str) -> String {
         .post(
             "/api/v1/users",
             Some(admin),
-            json!({"username": "viewer", "password": "viewer password 1", "allLibraries": true}),
+            json!({"username": "viewer", "password": "viewer password 1"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());

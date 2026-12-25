@@ -299,7 +299,7 @@ fn to_json_list(values: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use truckbed_core::model::{BuiltinRole, LibraryAccess, LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, LibraryAccess, LibraryKind};
 
     pub async fn db() -> Db {
         Db::in_memory().await.unwrap()
@@ -319,8 +319,8 @@ pub(crate) mod test_support {
         }
     }
 
-    /// An account in the built-in Admin role (`Role::Admin`) or the default role.
-    pub async fn user(db: &Db, name: &str, role: Role) -> i64 {
+    /// An account in one of the built-in roles, seeing what the role sees.
+    pub async fn user(db: &Db, name: &str, role: BuiltinRole) -> i64 {
         users::create(
             db,
             &users::NewUser {

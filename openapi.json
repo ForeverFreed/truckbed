@@ -11469,13 +11469,6 @@
         "type": "object",
         "description": "A new invite. Its role must be one whose permissions and settings areas the person creating\nit holds.",
         "properties": {
-          "allLibraries": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "From before roles were configurable, and ignored when `libraryAccess` is sent:\n`true` (the default) is `libraryAccess: \"role\"`, `false` is `\"own\"`."
-          },
           "email": {
             "type": [
               "string",
@@ -11651,13 +11644,6 @@
           "password"
         ],
         "properties": {
-          "allLibraries": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "From before roles were configurable, and ignored when `libraryAccess` is sent:\n`true` (the default) is `libraryAccess: \"role\"`, `false` is `\"own\"`."
-          },
           "displayName": {
             "type": [
               "string",
@@ -11692,17 +11678,6 @@
           },
           "password": {
             "type": "string"
-          },
-          "role": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Role",
-                "description": "From before roles were configurable, and ignored when `roleId` is sent: `admin` is\nthe built-in Admin role, `user` the default role."
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "roleId": {
             "type": [
@@ -15883,14 +15858,6 @@
           "uhd"
         ]
       },
-      "Role": {
-        "type": "string",
-        "description": "The two-value role of the API's `role` fields, from before roles were configurable:\nwhether an account is in the built-in Admin role.",
-        "enum": [
-          "admin",
-          "user"
-        ]
-      },
       "RoleDto": {
         "type": "object",
         "description": "A role: what its accounts can see and manage. Every account has exactly one.",
@@ -17485,15 +17452,8 @@
       },
       "UpdateUserRequest": {
         "type": "object",
-        "description": "Changes to an account; fields left out stay as they are.\n\nThe fields from before roles were configurable (`role`, `allLibraries`) change something\nonly when they differ from what the account's `role`, `allLibraries` and `libraryIds`\nsay now, so a client that sends back the account as it read it changes nothing.",
+        "description": "Changes to an account; fields left out stay as they are.",
         "properties": {
-          "allLibraries": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Ignored when `libraryAccess` is sent. `true` sets `libraryAccess: \"role\"` for an\naccount that doesn't see every library now. `false` sets `\"own\"` with `libraryIds`\n(left out: the libraries it sees now), unless that is what it sees already."
-          },
           "disabled": {
             "type": [
               "boolean",
@@ -17549,17 +17509,6 @@
             ],
             "description": "Sets a new password. Logs the user out everywhere."
           },
-          "role": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Role",
-                "description": "Ignored when `roleId` is sent. `admin` moves an account that isn't in the built-in\nAdmin role into it; `user` moves one that is to the default role."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "roleId": {
             "type": [
               "integer",
@@ -17593,7 +17542,6 @@
           "id",
           "username",
           "displayName",
-          "role",
           "roleId",
           "roleName",
           "permissions",
@@ -17715,10 +17663,6 @@
           "playlists": {
             "type": "boolean",
             "description": "The role gives the account playlists. When `false`, the playlist routes answer 403\nand a client shows nothing about playlists; the account's playlists are kept."
-          },
-          "role": {
-            "$ref": "#/components/schemas/Role",
-            "description": "`admin` for an account in the built-in Admin role, `user` for every other role. From\nbefore roles were configurable: read `roleId` and `permissions` instead."
           },
           "roleId": {
             "type": "integer",
