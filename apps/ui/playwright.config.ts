@@ -1,8 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
 // UI checks against a real server started by dev/scripts/ui-e2e.sh (E2E_BASE). One project
-// per DESIGN.md layout tier; each runs the same screens (axe, overflow, screenshots), except the
-// specs routed below to one tier or to the `logic` project.
+// per DESIGN.md layout tier. Each runs the specs that depend on the tier (axe, overflow, touch
+// targets, focus, pixels, controls that differ); a spec of behavior that is the same at every size
+// is routed below to the tiers it needs, often one, or to the `logic` project.
 // Chromium 85 has its own smoke test (tests/chromium85.cjs): Playwright can't drive it.
 //
 // The run's size and shape come from the script. A full run (ui-e2e.sh with no arguments) sets
@@ -28,26 +29,112 @@ const PHASE = process.env.E2E_PHASE ?? "all";
 const LG = { viewport: { width: 1440, height: 900 } };
 const XS = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
-// Where each spec runs. A spec in none of these lists runs at every tier.
-/** Specs that run at one tier only. */
-const ONLY: Record<"xs" | "md" | "lg" | "tv", string[]> = {
+// Where each spec runs. A spec in none of these lists runs at every tier: the place for one that
+// asserts layout, overflow, accessibility, touch targets, focus or pixels, or drives a control that
+// differs at each. The tiers a spec can leave out are those where neither what it drives nor what it
+// asserts differs from a tier it keeps. tests/routing.spec.ts checks the names.
+type Tier = "xs" | "md" | "lg" | "tv";
+/** Specs that run at some tiers only. */
+export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
   // Touch input: a phone.
-  xs: ["touch.spec.ts"],
+  { tiers: ["xs"], specs: ["touch.spec.ts"] },
+  // What a form or a menu sends, and where a refusal is said: on a phone both are a sheet at the
+  // bottom edge, where the tab bar and the toasts are.
+  {
+    tiers: ["xs"],
+    specs: [
+      "add-destination.spec.ts",
+      "add-library.spec.ts",
+      "add-to-playlist.spec.ts",
+      "add-user.spec.ts",
+      "folder-picker.spec.ts",
+      "forms.spec.ts",
+      "invites.spec.ts",
+      "marks.spec.ts",
+      "plugin-approval.spec.ts",
+    ],
+  },
   // The same touch targets, on a tablet.
-  md: ["touch-tablet.spec.ts"],
+  { tiers: ["md"], specs: ["touch-tablet.spec.ts"] },
   // The player's engine and messages to players: the same at every tier.
-  lg: ["abr-switch.spec.ts", "messages.spec.ts", "player.spec.ts"],
+  { tiers: ["lg"], specs: ["abr-switch.spec.ts", "messages.spec.ts", "player.spec.ts"] },
+  // What the server is asked, what it stored and what the page then says: no control in them has a
+  // form of its own at another tier.
+  {
+    tiers: ["lg"],
+    specs: [
+      "copy.spec.ts",
+      "filter-builder.spec.ts",
+      "home-empty.spec.ts",
+      "live.spec.ts",
+      "my-settings.spec.ts",
+      "plugin-pages.spec.ts",
+      "plugin-slots.spec.ts",
+      "resume.spec.ts",
+      "shell-pages.spec.ts",
+      "smart-views.spec.ts",
+      "users.spec.ts",
+      "verify-email.spec.ts",
+    ],
+  },
   // Remote control and TV-mode render profiling.
-  tv: ["dpad.spec.ts", "perf.spec.ts"],
-};
+  { tiers: ["tv"], specs: ["dpad.spec.ts", "perf.spec.ts"] },
+  // Two forms: a phone's (tab bar, page list for a sub-nav, sheet for a menu, tap) and everyone else's.
+  // The pages themselves are audited at every tier by ui.spec.ts; these add a state of one.
+  {
+    tiers: ["xs", "lg"],
+    specs: [
+      "accounts.spec.ts",
+      "announcements.spec.ts",
+      "browse.spec.ts",
+      "codecs.spec.ts",
+      "languages.spec.ts",
+      "look-contrast-modes.spec.ts",
+      "look-fields.spec.ts",
+      "notifications.spec.ts",
+      "settings-areas.spec.ts",
+      "settings-import.spec.ts",
+      "settings-secret.spec.ts",
+      "settings.spec.ts",
+      "themes.spec.ts",
+    ],
+  },
+  // A tablet repeats the desktop's: the same dialog, menu, player and keys, and the fingertip-sized
+  // controls the phone has. The TV has its own Back, arrow keys, sizes and overscan margins.
+  {
+    tiers: ["xs", "lg", "tv"],
+    specs: [
+      "add-library-back.spec.ts",
+      "dialog-focus.spec.ts",
+      "grouping.spec.ts",
+      "library-view.spec.ts",
+      "look-marks.spec.ts",
+      "look-widths.spec.ts",
+      "play-offline.spec.ts",
+      "player-keys.spec.ts",
+      "player-loading.spec.ts",
+      "role-areas.spec.ts",
+      "search-clear.spec.ts",
+    ],
+  },
+  // Keyboard features: the palette, the shortcuts, a selection. The spec skips itself elsewhere.
+  { tiers: ["lg", "tv"], specs: ["power.spec.ts"] },
+];
 /** Pure logic, no page and no server: the `logic` project runs these once, in the tier phase. */
-const LOGIC = ["api-logic.spec.ts", "player-logic.spec.ts", "plugin-slots-logic.spec.ts", "series-playback.spec.ts", "strings.spec.ts"];
+export const LOGIC = [
+  "api-logic.spec.ts",
+  "player-logic.spec.ts",
+  "plugin-slots-logic.spec.ts",
+  "routing.spec.ts",
+  "series-playback.spec.ts",
+  "strings.spec.ts",
+];
 /** Tests that change the shared server for everyone: the `alone` project, after the tiers. */
 const ALONE = "*.alone.spec.ts";
 /** Tests that set a new server up: the `firstrun` projects, last. */
 const FIRST_RUN = "*.firstrun.spec.ts";
-/** What a tier project leaves out: the alone, first-run and logic specs, and other tiers' own specs. */
-const notAt = (tier: keyof typeof ONLY) => [ALONE, FIRST_RUN, ...LOGIC, ...Object.entries(ONLY).flatMap(([t, files]) => (t === tier ? [] : files))];
+/** What a tier project leaves out: the alone, first-run and logic specs, and those routed to other tiers. */
+const notAt = (tier: Tier) => [ALONE, FIRST_RUN, ...LOGIC, ...ROUTED.flatMap(({ tiers, specs }) => (tiers.includes(tier) ? [] : specs))];
 
 export default defineConfig({
   testDir: "tests",

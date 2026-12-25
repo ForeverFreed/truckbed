@@ -1,8 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { MAX_ANSWER_BYTES, MAX_ITEMS } from "../src/lib/pluginSlot";
-import { WCAG_TAGS } from "./axe";
 import { signIn } from "./fixtures";
+import { DUNE, fakeExtensions, fakeSlot, type Fulfill, HOSTILE, libraryResults, noDialogs, PNG, Q, region, results, toast } from "./plugin-slots";
 import { settled } from "./wait";
 
 /**
@@ -12,70 +11,12 @@ import { settled } from "./wait";
  * installs the real test plugin, so nothing here installs one: `/ui/extensions` and each slot's
  * route are faked per test with `page.route` (the server side has its own API tests), and so
  * is `POST /items/match`, which says which results the libraries have. The validator and the
- * picture rule, pure logic, are in plugin-slots-logic.spec.ts.
+ * picture rule, pure logic, are in plugin-slots-logic.spec.ts; the section's layout and its
+ * reach by keyboard and remote are in plugin-slots-layout.spec.ts.
  */
 
-/** A library query with results (the synthetic samples' "Test Pattern" titles). */
-const Q = "test";
 /** A query nothing in the libraries matches. */
 const NOTHING = "zqxjv";
-const HOSTILE = "<b>bold</b><img src=x onerror=alert(1)>";
-/** A 64 × 16 PNG. */
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAQCAYAAACm53kpAAABK0lEQVR42u3WwUcfcBzG8f6SiBERsUNExBijQ8SIiOgQI8b4ETuMMUZEdBh5IiJihxERY0wdIsaIGPtHnr3+j30P78tzfB0+3+/U9OS2M3qmWc1NbjOvBT3Xom1Jy1rRC9tLvdKq1mzreq0Nbdq2tK0d7dreaE9v9c420b7e64Ptoz7psw5shzrSsb7YTnSqM53bLnSpr/pmu9K1bvTd9kM/dad724N+6bcebU/6o7+aGgADYAAEQAAEQAAUQAEUQAEEQAAEQAAUQAEUQAEEQAAEQAAUQAEUQAEEQAAEQAAUQAEUQAEEQAAEQAAUQAEUQAEEQAAEQAAUQAEUQAEEQAAEQAAUQAEUQAEEQAAEQAAUQAEUQAfAABgA4wgOgAEw/gHjFRgAA+A/BfgHtR8+lxAjxdQAAAAASUVORK5CYII=",
-  "base64",
-);
-
-type Fulfill = Parameters<Route["fulfill"]>[0];
-type FakePlugin = { id: string; title: string; imageHosts?: string[] };
-
-/** `/ui/extensions` lists these plugins, each with a `search_results` slot at `/search`, in this order. */
-async function fakeExtensions(page: Page, plugins: FakePlugin[]) {
-  await page.route("**/api/v1/ui/extensions", (route) =>
-    route.fulfill({
-      json: {
-        plugins: plugins.map((p) => ({
-          id: p.id,
-          name: p.title,
-          slots: [{ slot: "search_results", title: p.title, route: "/search" }],
-          pages: [],
-          scripts: [],
-          imageHosts: p.imageHosts ?? [],
-        })),
-      },
-    }),
-  );
-}
-
-type SlotCalls = { get: string[]; post: { q: string; body: unknown; contentType: string | undefined }[] };
-
-/** Answers plugin `id`'s slot route: `get(q)` for results, `post(body)` for actions. Records each call. */
-async function fakeSlot(
-  page: Page,
-  id: string,
-  answers: { get: (q: string) => Fulfill | Promise<Fulfill>; post?: (body: { action: string; item: string }) => Fulfill | Promise<Fulfill> },
-): Promise<SlotCalls> {
-  const calls: SlotCalls = { get: [], post: [] };
-  await page.route(
-    (url) => url.pathname === `/api/v1/plugins/${id}/http/search`,
-    async (route) => {
-      const request = route.request();
-      const q = new URL(request.url()).searchParams.get("q") ?? "";
-      if (request.method() === "GET") {
-        calls.get.push(q);
-        await route.fulfill(await answers.get(q));
-        return;
-      }
-      const body: { action: string; item: string } = request.postDataJSON();
-      calls.post.push({ q, body, contentType: request.headers()["content-type"] });
-      if (!answers.post) throw new Error("an action on a slot without actions");
-      await route.fulfill(await answers.post(body));
-    },
-  );
-  return calls;
-}
-
-const results = (items: unknown[]): Fulfill => ({ json: { items } });
 
 type MatchBody = { items: { kind: string; ids: Record<string, string> }[] };
 
@@ -90,61 +31,12 @@ async function fakeMatch(page: Page, answer: (body: MatchBody) => Fulfill | Prom
   return calls;
 }
 
-const region = (page: Page, title: string) => page.getByRole("region", { name: title });
-/** A toast saying `text` (the toasts' region, where Radix also keeps a copy for screen readers outside it). */
-const toast = (page: Page, text: string) => page.getByRole("region", { name: /^Notifications/ }).getByText(text, { exact: true });
-const libraryResults = (page: Page) => page.locator("main a[href^='/item/']").first();
-
 /** Every request the page makes, by URL. */
 function requests(page: Page) {
   const seen: Request[] = [];
   page.on("request", (r) => seen.push(r));
   return seen;
 }
-
-/** Fails the test if any dialog (an injected `alert`) opens. */
-function noDialogs(page: Page) {
-  const opened: string[] = [];
-  page.on("dialog", (d) => {
-    opened.push(d.message());
-    void d.dismiss();
-  });
-  return opened;
-}
-
-const DUNE = {
-  id: "tmdb-438631",
-  title: "Dune",
-  subtitle: "2021 · Movie",
-  status: "Available",
-  actions: [
-    { id: "request", label: "Request" },
-    { id: "later", label: "Watch later" },
-  ],
-};
-
-test("a plugin's section shows under the library's results, with its heading and items", async ({ page }) => {
-  await signIn(page);
-  await fakeExtensions(page, [{ id: "seerr", title: "Seerr" }]);
-  const calls = await fakeSlot(page, "seerr", { get: () => results([DUNE, { id: "2", title: "Arrival" }]) });
-  await page.goto(`/search?q=${Q}`);
-  await expect(libraryResults(page)).toBeVisible();
-  const section = region(page, "Seerr");
-  await expect(section.getByRole("heading", { level: 2, name: "Seerr" })).toBeVisible();
-  await expect(section.getByText("Dune", { exact: true })).toBeVisible();
-  await expect(section.getByText("2021 · Movie")).toBeVisible();
-  await expect(section.getByText("Available")).toBeVisible();
-  await expect(section.getByText("Arrival", { exact: true })).toBeVisible();
-  await expect(section.getByRole("button", { name: "Request: Dune" })).toBeVisible();
-  // Not library titles: no links, no card menu.
-  await expect(section.getByRole("link")).toHaveCount(0);
-  await expect(section.getByRole("button", { name: /More|menu/i })).toHaveCount(0);
-  // Below the library's results, and after the page's h1 in the heading order.
-  const libraryBox = await page.locator("main ul[data-nav-group='grid']").first().boundingBox();
-  const sectionBox = await section.boundingBox();
-  expect(sectionBox!.y).toBeGreaterThan(libraryBox!.y);
-  expect(calls.get).toEqual([Q]);
-});
 
 test("plugins aren't asked below two characters, nor per keystroke, and a superseded request is canceled", async ({ page }) => {
   await signIn(page);
@@ -556,72 +448,3 @@ test("no result shows before the lookup has answered", async ({ page }) => {
   expect(await seenTitles()).toEqual(["No match given after"]);
 });
 
-test("the actions are reachable by keyboard and remote", async ({ page }, info) => {
-  await signIn(page);
-  await fakeExtensions(page, [{ id: "seerr", title: "Seerr" }]);
-  await fakeSlot(page, "seerr", { get: () => results([DUNE]), post: () => ({ json: { message: "Requested Dune" } }) });
-  await page.goto(`/search?q=${Q}`);
-  const section = region(page, "Seerr");
-  const button = section.getByRole("button", { name: "Request: Dune" });
-  await expect(button).toBeVisible();
-  const focused = (el: typeof section) => el.evaluate((e) => e === document.activeElement || e.contains(document.activeElement));
-  // Tab from the search field reaches it.
-  await page.getByRole("searchbox", { name: "Search titles" }).focus();
-  for (let i = 0; i < 200 && !(await focused(button)); i++) await page.keyboard.press("Tab");
-  await expect(button).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(toast(page, "Requested Dune")).toBeVisible();
-  if (info.project.name === "tv") {
-    // A remote: Down from the library's last result reaches the section's actions, and they move between each other.
-    await page.locator("main ul[data-nav-group='grid'] a[href^='/item/'][title]").last().focus();
-    for (let i = 0; i < 20 && !(await focused(section)); i++) await page.keyboard.press("ArrowDown");
-    await expect(section.locator("button:focus")).toHaveCount(1);
-    await section.getByRole("button", { name: "Watch later: Dune" }).focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect(button).toBeFocused();
-  }
-});
-
-test("accessibility and layout with long and hostile texts", async ({ page }, info) => {
-  await signIn(page);
-  const dialogs = noDialogs(page);
-  await fakeExtensions(page, [{ id: "long", title: "A plugin with a rather long section title that keeps going", imageHosts: ["img.allowed.test"] }]);
-  await page.route("https://img.allowed.test/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
-  const word = "Supercalifragilisticexpialidocious".repeat(4);
-  await fakeSlot(page, "long", {
-    get: () =>
-      results([
-        { ...DUNE, image: "https://img.allowed.test/poster.png" },
-        {
-          id: "long",
-          title: `${word} ${"A very long title ".repeat(10)}`,
-          subtitle: "1984 · Movie · ".repeat(12),
-          status: "Partially available in 4K",
-          actions: [
-            { id: "a", label: "Request in 4K and HD both" },
-            { id: "b", label: word.slice(0, 40) },
-            { id: "c", label: "Report an issue" },
-          ],
-        },
-        { id: "hostile", title: HOSTILE, status: "Pending" },
-      ]),
-  });
-  await page.goto(`/search?q=${Q}`);
-  const section = region(page, "A plugin with a rather long section title that keeps going");
-  await expect(section.getByRole("listitem")).toHaveCount(3);
-  await section.scrollIntoViewIfNeeded();
-  await settled(page);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow, `the page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
-  // Every row stays inside the section.
-  const sectionBox = (await section.boundingBox())!;
-  for (const row of await section.getByRole("listitem").all()) {
-    const box = (await row.boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(sectionBox.x + sectionBox.width + 0.5);
-  }
-  const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  const violations = axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
-  expect(violations).toEqual([]);
-  expect(dialogs).toEqual([]);
-  await section.screenshot({ path: `/state/screens/e2e/pw-${info.project.name}-plugin-slots.png` });
-});
