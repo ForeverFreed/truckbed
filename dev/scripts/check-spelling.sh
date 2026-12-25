@@ -86,7 +86,9 @@ while read -r british us; do
     [[ -n "$british" ]] && US[$british]="$us"
 done <<<"$PAIRS"
 
-hits="$(git grep -InwiE "$regex" -- . "${EXCLUDE[@]}" || true)"
+# git grep ends with 1 when nothing matches, and with more when it can't search.
+hits="$(git grep -InwiE "$regex" -- . "${EXCLUDE[@]}")" || [[ $? -eq 1 ]] \
+    || { echo "spelling: git grep failed, so nothing was checked" >&2; exit 1; }
 
 if [[ -z "$hits" ]]; then
     echo "spelling: no British spellings"
