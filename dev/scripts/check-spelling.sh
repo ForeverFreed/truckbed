@@ -75,7 +75,7 @@ EXCLUDE=(
     ':!crates/db/migrations'
     # Third-party and verbatim texts.
     ':!LICENSE*' ':!plugin-api/LICENSE-*' ':!apps/ui/public/licenses'
-    ':!docs/IDEA.md' ':!plugin-api/testing/legacy'
+    ':!docs/IDEA.md'
     # Lockfiles; this script itself lists the British forms.
     ':!*.lock' ':!pnpm-lock.yaml' ':!dev/scripts/check-spelling.sh'
 )

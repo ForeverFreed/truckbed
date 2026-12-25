@@ -1,5 +1,5 @@
-//! The plugins API against the real test plugins (`plugin-api/testing/probe`, and
-//! `plugin-api/testing/legacy`, built against interface 1.0). The tests that need them are
+//! The plugins API against real plugins (`plugin-api/testing/probe`, and
+//! `plugin-api/examples/webhook` as one without routes). The tests that need them are
 //! ignored by default (`dev/truckbed check` runs them): `TRUCKBED_TEST_PLUGINS` points at the
 //! built plugins.
 
@@ -905,10 +905,11 @@ async fn saving_settings_does_not_wait_for_a_running_call() {
     );
 }
 
-/// A plugin built against interface 1.0 (no routes) installs and runs as before.
+/// A plugin that provides neither routes nor UI is listed without any, and nothing answers
+/// below its `/http/`.
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
-async fn plugins_built_for_interface_1_0_still_load() {
+async fn a_plugin_without_routes_serves_none() {
     let h = harness(true).await;
     let admin = h.admin().await;
     let r = h
@@ -916,23 +917,23 @@ async fn plugins_built_for_interface_1_0_still_load() {
             Method::POST,
             "/api/v1/plugins",
             Some(&admin),
-            Body::from(built("legacy")),
+            Body::from(built("webhook")),
             &[],
         )
         .await;
     let p = r.json_at(StatusCode::CREATED);
-    assert_eq!(p["id"], "legacy");
-    assert_eq!(p["provides"], json!(["tasks"]));
+    assert_eq!(p["id"], "webhook");
+    assert_eq!(p["provides"], json!(["events", "tasks"]));
     assert_eq!(p["routes"], json!([]));
     assert_eq!(
         p["capabilities"],
-        json!({"network": [], "storage": true, "events": [], "routes": false, "ui": false, "scripts": false})
+        json!({"network": ["*"], "storage": false, "events": ["item_added", "item_played", "library_scan_finished", "user_created"], "routes": false, "ui": false, "scripts": false})
     );
     assert_eq!(p["ui"], json!({"slots": [], "pages": [], "scripts": []}));
     let r = h
         .send(
             Method::POST,
-            "/api/v1/plugins/legacy/enable",
+            "/api/v1/plugins/webhook/enable",
             Some(&admin),
             Some(json!({"capabilities": p["capabilities"]})),
             &[],
@@ -941,25 +942,8 @@ async fn plugins_built_for_interface_1_0_still_load() {
     assert_eq!(r.json_ok()["state"], "enabled");
     let r = h
         .send(
-            Method::POST,
-            "/api/v1/plugins/legacy/tasks/store",
-            Some(&admin),
-            None,
-            &[],
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::ACCEPTED);
-    wait_for("the task to run", Duration::from_secs(5), async || {
-        truckbed_db::plugins::storage_get(&h.state.db, "legacy", "ran")
-            .await
-            .unwrap()
-            .ok_or_else(|| "nothing stored yet".to_owned())
-    })
-    .await;
-    let r = h
-        .send(
             Method::GET,
-            "/api/v1/plugins/legacy/http/anything",
+            "/api/v1/plugins/webhook/http/anything",
             Some(&admin),
             None,
             &[],

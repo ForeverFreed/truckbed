@@ -427,4 +427,4 @@ The interface is versioned (`truckbed:plugin@1.1.0`). Within version 1 nothing i
 
 UI extensions need no interface of their own: the manifest names them and `routes` serves them, so they need 1.1.
 
-A plugin built against 1.0 has no `routes` export; it loads and runs as before, and can't list routes. The server's tests load one (`plugin-api/testing/legacy`).
+A plugin built against 1.0 has no `routes` export; it loads and runs as before, and can't list routes.
