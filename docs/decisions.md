@@ -235,6 +235,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Replacing a session:** a playback request can name the caller's session it replaces (`replacesSession`). That one ends first, so changing quality, audio or burned-in subtitles needs no second slot.
 - **A video counts by the encoder it starts with.** The per-user cap counts both kinds. A video whose encoder falls back to software keeps the slot it holds.
 - **A full kind is refused:** with every graphics-card slot taken the next such transcode gets 503, even when a software slot is free. Rejected: running it on the software encoder, and a setting to choose.
+- **A finished title gives its slot back** *(planned)*: when a title has played to its end and nothing follows it, the player ends the playback instead of reporting it as paused, so a page left open on the end of a film holds no conversion. Playing it again starts a new playback. A playback paused at its very start reports like any other paused one, so it is held and ended by the same rules, without a resume point being stored for it.
 - **The old key** `transcoding.max_transcodes` in a `truckbed.toml` still starts the server: it sets both caps and is dropped at the next save. It goes with the other leftovers from before the first release *(planned, [policy](#api-and-bridge-compatibility-policy))*.
 
 ### Every playback is a session
