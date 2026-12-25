@@ -6,15 +6,15 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 
 ## Hard rules
 
-- **Two toolchains.** Day-to-day work and `dev/truckbed check host` use the host toolchain: rustup (`rust-toolchain.toml`), Node (`.node-version`) and pnpm (`packageManager`). ffmpeg, the real-tool tests, the license notices and the browser tests run only in the dev image (`dev/truckbed <command>`). Don't install system packages or global tools without asking the owner.
+- **Two toolchains.** Day-to-day work uses the host toolchain: rustup (`rust-toolchain.toml`), Node (`.node-version`) and pnpm (`packageManager`). The check, ffmpeg, the real-tool tests, the license notices and the browser tests run only in the dev image (`dev/truckbed <command>`). Don't install system packages or global tools without asking the owner.
 - **Separate build folders.** The host builds into `target/`, the dev image into `dev/state/target`. Never point one side at the other's folder: a binary built on one side links that side's libc.
 - **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. TruckBed is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
-- **`dev/truckbed check` (the full check) must pass on the final tree of any work that changes code, scripts, tests or build files,** before it is merged into `main` or handed over. A commit that only touches prose docs (`*.md`) doesn't need it.
-- **The full check has two parts.** `check host` runs without Docker: spelling, fmt, clippy (Linux, and the Windows target where its tools are installed), licenses, plugins, tests, codegen drift, UI typecheck/lint (with knip)/build. `check image` runs the Windows-target clippy, real-tool tests, license notices and browser tests in the dev image.
-- **Neither part is a gate by itself.** `check host` is for CI's side-by-side jobs, a contributor without Docker, and several worktrees building at once: each runs it and the specs it touches, and the full check runs once on the merged tree.
+- **`dev/truckbed check` must pass on the final tree of any work that changes code, scripts, tests or build files,** before it is merged into `main` or handed over. A commit that only touches prose docs (`*.md`) doesn't need it.
+- **There is one check.** It runs every step once, in the dev image: toolchain pins, spelling, fmt, licenses, clippy (Linux and Windows targets), plugins, UI typecheck/lint (with knip)/build, Rust and real-tool tests, codegen drift, license notices, browser tests.
+- **Several worktrees building at once** each run the tests and browser specs their change touches; the check runs once, on the merged tree.
 - **A UI change also runs the specs it touches** before the commit: `dev/truckbed ui-e2e tests/<spec>.ts`.
-- **`dev/truckbed check push` must pass before every push,** and is run only then. It is the full check with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs): what CI runs on Linux x86_64. A pass of the full check on every CPU doesn't replace it ([decision](docs/decisions.md#full-check-for-everyday-work-push-check-before-a-push)).
+- **`dev/truckbed check push` must pass before every push,** and is run only then. It is the same check with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs): what CI runs on Linux x86_64 (there the Windows job does the Windows lint). A pass on every CPU doesn't replace it ([decision](docs/decisions.md#full-check-for-everyday-work-push-check-before-a-push)).
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
@@ -90,10 +90,10 @@ Comments are documentation, and the repo is public.
 - **One API test binary.** The API's integration tests are modules of `crates/api/tests/api/main.rs`: a new file goes in that folder and gets a `mod` line there. A file directly under `tests/` becomes a test binary of its own and links the whole server again.
 - **Shared e2e server.** Every spec runs against one server, in parallel, except `*.firstrun.spec.ts`, which get a server of their own that isn't set up. A test that changes what other tests' pages show (a server setting, an installed plugin, a paused worker, a theme offered to everyone) goes in a `*.alone.spec.ts` file and restores the server in a `finally`; otherwise fake the answer with `page.route`.
 - **Spec routing.** A spec runs at every tier unless `ROUTED` in `apps/ui/playwright.config.ts` names the tiers it depends on: one for behavior that is the same at every size. Pure logic with no page goes in `LOGIC`. A whole spec is never skipped at runtime. `tests/routing.spec.ts` checks the names.
-- **Iterate narrow, finish wide.** While fixing a failing spec, rerun that spec (`dev/truckbed ui-e2e tests/<spec>.ts`), not the whole check. Run the full check once, on the final tree, and the push check (`dev/truckbed check push`) once before the push.
+- **Iterate narrow, finish wide.** While fixing a failing spec, rerun that spec (`dev/truckbed ui-e2e tests/<spec>.ts`), not the whole check. Run the check once, on the final tree, and `dev/truckbed check push` once before the push.
 - **Pixel baselines** are updated with a narrowed run (`dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots`), for every tier, and the PNGs are looked at before they are committed.
 - **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest. Dependabot (`.github/dependabot.yml`) updates them.
-- **Toolchain pins move together.** The Rust version in `rust-toolchain.toml` and the Node major in `.node-version` match the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile`; the host part fails when they differ.
+- **Toolchain pins move together.** The Rust version in `rust-toolchain.toml` and the Node major in `.node-version` match the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile`; the check fails when they differ.
 
 ## UI rules
 
