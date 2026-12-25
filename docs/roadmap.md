@@ -240,8 +240,7 @@ What is still open in features that are built: paths nobody has tried, known lim
 
 [Decision](decisions.md#every-playback-is-a-session).
 
-- With the real hls.js engine, the reports are covered only through the fake engine's tests.
-- A playback paused at 0:00 sends no reports, so a direct play's session ends after 90 seconds and a converted one's after about five minutes. A new one starts at the next play.
+- With the real hls.js engine, only the end of a title is covered; the other reports are covered through the fake engine's tests.
 
 ### Themes
 
@@ -397,7 +396,6 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **RUST-075** (`crates/transcode`). Reported while fixing, not re-checked: when a file's last frame can't be read within 5 s the playlist may list a last segment that is never made; a repackaged MPEG-TS file can have sound up to 0.5 s before the picture after a seek; HEVC with parameter sets inside the stream is tagged `hvc1` without removing them; in a file with very close keyframes, segments made by different jobs can differ by one frame at the join. Try each on a real file before changing anything.
 - **RUST-076** (`crates/plugin-host/src/lib.rs`). Reported while fixing, not re-checked: the plugin host puts whole URLs into its error messages, and a URL can carry a key. A plugin setting that pairs an address with a key keeps the key when the address changes, as notification destinations did. If an admin's connection drops while a plugin is switched on or off, the handler can stop between the database write and the change in memory.
 - **RUST-077** (`crates/settings/src/lib.rs`, `crates/server/src/startup.rs`). Reported while fixing, not re-checked: a plugin's text setting that looks like a number still arrives from the environment as a number; two servers that share only a custom `transcoding.transcode_dir` aren't noticed; the keyframe pass of the library index runs outside the shared ffprobe limit; the sign-in throttle keeps a typed name of any length for a minute.
-- **RUST-082** (`crates/api/src/playbacks.rs`). A finished title left open reports itself paused, so a converted one keeps its conversion slot until the paused timeout, or for as long as the page stays open when that is 0.
 - **RUST-083** (`crates/api/src/dto.rs`, `crates/api/src/routes/invites.rs`). `POST /users`, `PATCH /users/{id}` and `POST /invites` ignore fields they don't know, so a script that sends `allLibraries: false` with a new account gets one that sees all of its role's libraries. Decide before the first tag whether requests refuse unknown fields.
 - **RUST-084** (`crates/api/src/routes/users.rs`, `KEPT_WHEN_LEFT_OUT`). `PUT /me/preferences` keeps three language fields when a request leaves them out, for clients from before they existed.
 - **RUST-085** (`crates/db/src/items.rs`). `DESIGN.md` §15 asks for locale-aware sorting; the server sorts by a key with accents removed and only English articles dropped.

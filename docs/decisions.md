@@ -251,7 +251,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A video counts by the encoder it starts with.** The per-user cap counts both kinds. A video whose encoder falls back to software keeps the slot it holds.
 - **A full kind is refused:** with every graphics-card slot taken the next such transcode gets 503, even when a software slot is free. Rejected: running it on the software encoder, and a setting to choose.
 - **A cap of 0 turns that kind off** *(planned)*: a ladder leaves its qualities out, and a playback whose own video needs it gets 422 `conversion_off` before the stream it replaces ends, so the player keeps what it was playing. Repackaging a copied video isn't conversion and goes on.
-- **A finished title gives its slot back** *(planned)*: when a title has played to its end and nothing follows it, the player ends the playback instead of reporting it as paused, so a page left open on the end of a film holds no conversion. Playing it again starts a new playback. A playback paused at its very start reports like any other paused one, so it is held and ended by the same rules, without a resume point being stored for it.
+- **A finished title gives its slot back:** when a title has played to its end, the player ends the playback instead of reporting it as paused, so a page left open on the end of a film holds no conversion. Playing it again, or going back from the end, starts a new playback. A playback paused at its very start reports like any other paused one, so it is held and ended by the same rules, without a resume point being stored for it.
 
 ### Every playback is a session
 
@@ -261,7 +261,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Why:** a file played as-is had no session, so it couldn't be counted, limited, stopped or put in a history.
 - **A change of quality, audio or burned-in subtitles** (`replacesSession`) carries the same playback on under a new session id. It isn't a stop and a start.
 - **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
-- **How a session ends:** the player ends it, an admin stops it, it stays paused longer than `playback.paused_timeout_minutes` (when set), or its player has gone. Direct play: 90 seconds without a report or a request for the file. Converted: no request for the idle time and, while paused, no report for 90 seconds.
+- **How a session ends:** the player ends it (as it closes, or once the title has played to its end), an admin stops it, it stays paused longer than `playback.paused_timeout_minutes` (when set), or its player has gone. Direct play: 90 seconds without a report or a request for the file. Converted: no request for the idle time and, while paused, no report for 90 seconds.
 - **A direct-play URL** carries its session and stops answering when the session ends.
 - **The original file is served only to a live direct playback** of the same account. A request without a session, or with the session of a converted playback, is refused, so the remote stream limit and the bitrate limit can't be skipped.
 - **Rejected:** the converted streams' idle time (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.

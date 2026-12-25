@@ -145,8 +145,8 @@ folder (`/cache/transcodes` in the container image).
 
 Every playback that is converted or repackaged writes its video here, in a folder of its own
 (`session-…`), while it plays. That folder is deleted when the playback ends: when the player
-or an admin stops it, when it was [paused for too long](#conversions-at-once), or when its
-player has gone. The server takes a player for gone after five minutes without a request; a
+ends it (as it closes, or once the title has played to its end), when an admin stops it, when
+it was [paused for too long](#conversions-at-once), or when its player has gone. The server takes a player for gone after five minutes without a request; a
 paused one asks for nothing, so it must also have stopped reporting for 90 seconds. At startup
 the server deletes the `session-…` folders a previous run left behind; nothing else in the
 folder is touched.
