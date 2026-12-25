@@ -1,46 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./fixtures";
+import { NEEDS_FIXING, openTranscoding, saveBar as bar } from "./settings";
 import { settled } from "./wait";
 
 /**
  * Save changes with a value that needs fixing (DESIGN.md §6.5, §11): the page leads to it, also
- * inside a closed Advanced section. No setting is saved, and the admin's preferences (which
- * remember whether Advanced is open) are answered here.
+ * inside a closed Advanced section. No setting is saved.
  */
 
-const bar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
 const save = (page: Page) => bar(page).getByRole("button", { name: "Save changes" }).click();
 const advanced = (page: Page) => page.getByRole("main").getByRole("button", { name: "Advanced", exact: true });
 const qualities = (page: Page) => page.getByLabel("Qualities per playback");
-const NEEDS_FIXING = "1 value needs fixing before you can save.";
-
-/** Server → Transcoding with Advanced closed; every save the page sends. */
-async function openTranscoding(page: Page) {
-  await signIn(page);
-  await page.route("**/api/v1/me/preferences", async (route) => {
-    if (route.request().method() === "PUT") return route.fulfill({ json: route.request().postDataJSON() as object });
-    const response = await route.fetch();
-    return route.fulfill({ response, json: { ...((await response.json()) as object), disclosure: {} } });
-  });
-  const saves: unknown[] = [];
-  await page.route(/\/api\/v1\/settings\/\w+$/, (route) => {
-    if (route.request().method() === "GET") return route.fallback();
-    saves.push(route.request().postDataJSON());
-    return route.fulfill({ status: 500, json: { code: "internal", message: "not in this test" } });
-  });
-  await page.goto("/admin/transcoding");
-  await expect(advanced(page)).toHaveAttribute("aria-expanded", "false");
-  return saves;
-}
 
 test("an invalid value inside the closed Advanced section is shown and focused", async ({ page }) => {
   const saves = await openTranscoding(page);
   await advanced(page).click();
   await qualities(page).fill("0");
-  // Leaving the field makes the save bar a line taller. During a click on a button right above
-  // the bar, that would cover the button before the mouse is released.
-  await qualities(page).blur();
-  await expect(bar(page)).toContainText(NEEDS_FIXING);
   await advanced(page).click();
   await expect(qualities(page)).toHaveCount(0);
 

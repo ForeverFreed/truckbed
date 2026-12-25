@@ -17,6 +17,7 @@ import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Switch } from "@/components/Toggle";
 import { i18n } from "@/i18n";
+import { useAfterPress } from "@/lib/afterPress";
 import { cx } from "@/lib/cx";
 import { errorDetail, errorText } from "@/lib/errors";
 import { useAccess } from "@/lib/session";
@@ -241,11 +242,11 @@ export function SchemaForm({
     return null;
   };
 
-  const blur = (f: SettingField) => {
+  const blur = useAfterPress((f: SettingField) => {
     if (!(f.id in draft)) return;
     const err = validate(f, draft[f.id]);
     if (err) setErrors((e) => ({ ...e, [f.id]: err }));
-  };
+  });
 
   // Each refused save leads to the first field to fix, once Advanced is open if that's where it is.
   const formRef = useRef<HTMLFormElement>(null);
