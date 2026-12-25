@@ -3,10 +3,10 @@ import { signIn, signInAs } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
- * Several optimistic changes at once (DESIGN.md §1.2): they are saved one after the other, and
- * what shows meanwhile is all of them. Answers to an earlier one, a refetch in between and an
- * earlier one failing leave the later ones alone. Requests are held and refused in the browser;
- * every test has an account of its own.
+ * Several optimistic changes at once (DESIGN.md §1, principle 2): they are saved one after the
+ * other, and what shows meanwhile is all of them. Answers to an earlier one, a refetch in between
+ * and an earlier one failing leave the later ones alone. Requests are held and refused in the
+ * browser; every test has an account of its own.
  */
 
 /** Requests the test lets through (or answers itself) one at a time, in the order they came. */

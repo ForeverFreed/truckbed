@@ -28,7 +28,7 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       ...jsxA11y.flatConfigs.recommended.rules,
-      // Every user-facing string comes from i18n (DESIGN.md §14).
+      // Every user-facing string comes from i18n (DESIGN.md §15).
       // Only JSX text and the attributes people read or hear are checked; props like
       // variant="primary" or autoComplete="off" aren't copy.
       "i18next/no-literal-string": [

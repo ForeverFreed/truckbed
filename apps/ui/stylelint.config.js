@@ -31,9 +31,9 @@ export default {
         "font-size": ["/px$/"],
         "z-index": ["/^-?\\d+$/"],
       },
-      { message: "Use a type/z-index token (DESIGN.md §4.2, §4.6)" },
+      { message: "Use a type/z-index token (DESIGN.md §4.3, §4.8)" },
     ],
-    // Logical properties so RTL works (DESIGN.md §14).
+    // Logical properties so RTL works (DESIGN.md §15).
     "property-disallowed-list": [
       [
         ...chromium85Bans["property-disallowed-list"][0],
@@ -53,7 +53,7 @@ export default {
         "width", "height", "min-width", "max-width", "min-height", "max-height",
         "margin-top", "margin-bottom", "padding-top", "padding-bottom",
       ],
-      { message: "Use the logical property (DESIGN.md §14), or physical left/right plus a [dir=rtl] override where Lightning CSS can't lower it for Chromium 85 (§18.1)" },
+      { message: "Use the logical property (DESIGN.md §15), or physical left/right plus a [dir=rtl] override where Lightning CSS can't lower it for Chromium 85 (§18.1)" },
     ],
     // `:focus-visible` alone drops the whole rule on Chromium 85; pair :focus with :not(:focus-visible).
     "selector-disallowed-list": [["/(^|[^(]):focus-visible/"], { message: "Bare :focus-visible: use :focus plus :focus:not(:focus-visible) (DESIGN.md §18.1)" }],

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { audit, signIn, signInAs, trackErrors } from "./fixtures";
 
 /**
- * Every main screen at every layout tier (DESIGN.md §3, §19): no accessibility violations
+ * Every main screen at every layout tier (DESIGN.md §4.9, §19): no accessibility violations
  * (axe, WCAG 2.2 A/AA), no horizontal overflow, no script errors. Screenshots go to
  * /state/screens/e2e for review.
  */

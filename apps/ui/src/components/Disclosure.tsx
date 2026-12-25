@@ -5,7 +5,8 @@ import { Icon } from "./Icon";
 import s from "./Disclosure.module.css";
 
 /**
- * "More info" / "Advanced" / "Details" sections, collapsed by default (DESIGN.md §2.3).
+ * Sections collapsed by default: the details panel (technical media details, an error's
+ * technical reason) and "Advanced" (DESIGN.md §2.3).
  */
 export function Disclosure({
   summary,
