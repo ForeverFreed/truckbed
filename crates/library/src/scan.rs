@@ -542,7 +542,7 @@ pub async fn apply(
                 },
             )
             .await?;
-        title.store_ids(id, &movie.ids).await?;
+        title.batch.set_name_ids(id, movie.ids.iter()).await?;
         for file in &movie.files {
             title.store_file(id, file).await?;
         }
@@ -564,7 +564,10 @@ pub async fn apply(
                 path: series.path.as_deref(),
             })
             .await?;
-        title.store_ids(series_id, &series.ids).await?;
+        title
+            .batch
+            .set_name_ids(series_id, series.ids.iter())
+            .await?;
         for season in series.seasons.values() {
             let identity = format!("season:{}:{}", series.identity, season.number);
             let name = if season.number == 0 {
@@ -681,19 +684,6 @@ impl Title {
             });
         }
         Ok(id)
-    }
-
-    async fn store_ids(&mut self, item_id: i64, ids: &NameIds) -> Result<(), DbError> {
-        for (provider, value) in [
-            ("tmdb", &ids.tmdb),
-            ("imdb", &ids.imdb),
-            ("tvdb", &ids.tvdb),
-        ] {
-            if let Some(value) = value {
-                self.batch.set_external_id(item_id, provider, value).await?;
-            }
-        }
-        Ok(())
     }
 
     async fn store_file(&mut self, item_id: i64, file: &FoundFile) -> Result<(), DbError> {

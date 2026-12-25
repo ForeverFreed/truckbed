@@ -9,11 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use truckbed_core::events::Event;
-use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind};
+use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind, MatchSource};
 use truckbed_db::filter::ListQuery;
 use truckbed_db::items::{self, ItemSummary};
 use truckbed_db::user_data::{self, UserItemData};
-use truckbed_db::{Db, libraries, media, playlists, sqlx, users};
+use truckbed_db::{Db, libraries, matches, media, playlists, sqlx, users};
 use truckbed_events::EventBus;
 
 use crate::scan::{self, Found, FoundFile, Plan, PlannedMovie, ScanReport};
@@ -1119,6 +1119,117 @@ async fn movies_that_were_taken_for_pieces_come_apart() {
     assert_eq!((dune.title.as_str(), dune.overview), ("Dune Part 2", None));
     assert_eq!(dune.metadata_refreshed_at, None);
     assert_eq!(items::external_ids(&f.db, sequel).await.unwrap(), vec![]);
+}
+
+/// The title, the year and the ids in the names on disk are kept beside what a title shows,
+/// whatever it was matched with, and follow the names.
+#[tokio::test]
+async fn a_scan_stores_the_name_on_disk_beside_the_title() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    let first = "Blade Runner 2049 (2017)/Blade Runner [tmdbid-335984] [imdbid-tt1856101].mkv";
+    f.add(first);
+    f.scan().await;
+    let item = f.item_of(first).await;
+    let stored = async || matches::get(&f.db, item).await.unwrap().unwrap();
+    let new = stored().await;
+    assert_eq!(new.scan_title, "Blade Runner 2049");
+    assert_eq!(new.scan_year, Some(2017));
+    let ids = [("imdb", "tt1856101"), ("tmdb", "335984")].map(|(p, v)| (p.into(), v.into()));
+    assert_eq!(new.name_ids, ids.into());
+    assert_eq!(new.ids, matches::Ids::new(), "nothing was looked up");
+
+    // Matched with the wrong film.
+    let wrong = items::ItemMetadata {
+        title: Some("Blade Runner".into()),
+        year: Some(1982),
+        ..Default::default()
+    };
+    items::set_metadata(&f.db, item, &wrong).await.unwrap();
+    // Another name for the file in the same folder: the same title.
+    let second = "Blade Runner 2049 (2017)/Blade Runner [tmdbid-1].mkv";
+    f.remove(first);
+    f.add(second);
+    f.manager.scan(f.library, false).await.unwrap();
+    assert_eq!(f.item_of(second).await, item);
+    let shown = items::get(&f.db, item).await.unwrap().unwrap();
+    assert_eq!(
+        (shown.title.as_str(), shown.year),
+        ("Blade Runner", Some(1982))
+    );
+    let now = stored().await;
+    assert_eq!(now.scan_title, "Blade Runner 2049");
+    assert_eq!(now.scan_year, Some(2017));
+    assert_eq!(now.name_ids, [("tmdb".into(), "1".into())].into());
+
+    let mut f = Fixture::new(LibraryKind::Shows).await;
+    f.add("Show (2015) {tvdb-280619}/Season 01/Show - S01E02 - The Big Empty.mkv");
+    f.scan().await;
+    let names = async |kind| {
+        let all = items::list_by_kind(&f.db, f.library, kind).await.unwrap();
+        matches::get(&f.db, all[0].id).await.unwrap().unwrap()
+    };
+    let show = names(ItemKind::Series).await;
+    assert_eq!(show.name_ids, [("tvdb".into(), "280619".into())].into());
+    assert_eq!(
+        (show.scan_title.as_str(), show.scan_year),
+        ("Show", Some(2015))
+    );
+    assert_eq!(names(ItemKind::Season).await.scan_title, "Season 1");
+    assert_eq!(names(ItemKind::Episode).await.scan_title, "The Big Empty");
+}
+
+/// Scans leave a title's match alone: the pick, the entry's ids and its texts. A title whose
+/// name on disk became another one loses the entry, and keeps the pick.
+#[tokio::test]
+async fn a_scan_keeps_a_pick_and_the_entrys_ids() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    let film = "Heat (1995) [tmdbid-1]/Heat.mkv";
+    let dune = "Dune Part 2.mkv";
+    f.add(film);
+    f.add(dune);
+    f.scan().await;
+    let entry = [("imdb", "tt0113277"), ("tmdb", "949")].map(|(p, v)| (p.into(), v.into()));
+    let picked = matches::NewMatch {
+        pick: matches::PickChange::Set {
+            provider: "tmdb",
+            value: "949",
+        },
+        source: Some(MatchSource::Hand),
+        ids: &entry.into(),
+        another: true,
+        metadata: Some(&items::ItemMetadata {
+            title: Some("Picked".into()),
+            ..Default::default()
+        }),
+    };
+    let (film, dune) = (f.item_of(film).await, f.item_of(dune).await);
+    for item in [film, dune] {
+        matches::set(&f.db, item, &picked).await.unwrap().unwrap();
+    }
+    f.scan().await;
+    for item in [film, dune] {
+        let stored = matches::get(&f.db, item).await.unwrap().unwrap();
+        assert_eq!(stored.pick, Some(("tmdb".into(), "949".into())));
+        assert_eq!(stored.ids, *picked.ids);
+        assert_eq!(stored.source, Some(MatchSource::Hand));
+        assert_eq!(
+            items::get(&f.db, item).await.unwrap().unwrap().title,
+            "Picked"
+        );
+    }
+
+    // As when a sequel went by the first movie's name.
+    sqlx::query("UPDATE items SET identity = ? WHERE id = ?")
+        .bind(format!("movie:{}", f.path("Dune").to_string_lossy()))
+        .bind(dune)
+        .execute(f.db.pool())
+        .await
+        .unwrap();
+    f.scan().await;
+    let stored = matches::get(&f.db, dune).await.unwrap().unwrap();
+    assert_eq!(stored.ids, matches::Ids::new());
+    assert_eq!(stored.pick, Some(("tmdb".into(), "949".into())));
+    assert_eq!(stored.source, Some(MatchSource::Hand));
 }
 
 /// Pieces that arrive out of order are titles of their own until they are complete. The

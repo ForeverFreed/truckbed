@@ -12,8 +12,8 @@ use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind};
 use truckbed_db::images;
 use truckbed_db::items::{self, Item, ItemMetadata};
-use truckbed_db::media;
 use truckbed_db::{Db, DbError};
+use truckbed_db::{matches, media};
 use truckbed_events::EventBus;
 use truckbed_library::MetadataRefresher;
 use truckbed_library::naming;
@@ -443,7 +443,11 @@ impl MetadataService {
         title: &str,
         year: Option<i32>,
     ) -> Result<Option<(i64, K::Details)>, MetadataError> {
-        let ids = self.ids(item_id).await?;
+        let Some(stored) = matches::get(&self.db, item_id).await? else {
+            return Ok(None);
+        };
+        let mut ids = stored.name_ids;
+        ids.extend(stored.ids);
         let id = if let Some(id) = ids.get("tmdb").and_then(|id| id.parse().ok()) {
             Some(id)
         } else if let Some(imdb) = ids.get("imdb")

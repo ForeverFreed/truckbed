@@ -1252,7 +1252,7 @@ pub async fn match_external(
 // ---- the scanner's batch ------------------------------------------------------------------
 
 /// The scanner's writes for one title (a movie, or a series with its seasons and
-/// episodes): items, their external ids, files and sidecar subtitle sets, in one
+/// episodes): items, the ids in their names, files and sidecar subtitle sets, in one
 /// `BEGIN IMMEDIATE` transaction. Nothing is written unless [`Self::commit`] is reached;
 /// dropped before that, the batch rolls back.
 ///
@@ -1346,14 +1346,27 @@ impl ScanBatch {
         Ok(())
     }
 
-    /// [`set_external_id`] in the batch.
-    pub async fn set_external_id(
+    /// Stores the ids in a title's folder or file name (`(provider, id)`), in place of the
+    /// ones of the scan before. The ids of the entry the title is matched with are a
+    /// refresh's to write ([`crate::matches`]).
+    pub async fn set_name_ids(
         &mut self,
         item_id: i64,
-        provider: &str,
-        value: &str,
+        ids: impl Iterator<Item = (&str, &str)>,
     ) -> Result<()> {
-        set_external_id_on(&mut self.tx, item_id, provider, value).await
+        sqlx::query("DELETE FROM item_name_ids WHERE item_id = ?")
+            .bind(item_id)
+            .execute(&mut *self.tx)
+            .await?;
+        for (provider, value) in ids {
+            sqlx::query("INSERT INTO item_name_ids (item_id, provider, value) VALUES (?, ?, ?)")
+                .bind(item_id)
+                .bind(provider)
+                .bind(value)
+                .execute(&mut *self.tx)
+                .await?;
+        }
+        Ok(())
     }
 
     /// [`crate::media::upsert_file`] in the batch.

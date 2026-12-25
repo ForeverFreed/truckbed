@@ -143,6 +143,19 @@ pub struct NameIds {
     pub tvdb: Option<String>,
 }
 
+impl NameIds {
+    /// Each id there is, as `(provider, id)`.
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [
+            ("tmdb", &self.tmdb),
+            ("imdb", &self.imdb),
+            ("tvdb", &self.tvdb),
+        ]
+        .into_iter()
+        .filter_map(|(provider, id)| Some((provider, id.as_deref()?)))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedTitle {
     pub title: String,
@@ -182,6 +195,16 @@ fn extract_ids(name: &str) -> NameIds {
         }
     }
     ids
+}
+
+/// The provider ids in a text someone typed: the ones a folder of that name would have, or an
+/// id alone without its brackets (`tmdbid-603`).
+pub fn typed_ids(text: &str) -> NameIds {
+    let ids = extract_ids(text);
+    if ids != NameIds::default() {
+        return ids;
+    }
+    extract_ids(&format!("[{}]", text.trim()))
 }
 
 /// Turns `Alien.1979.1080p.BluRay` or `Alien (1979) [tmdbid-348]` into ("Alien", 1979).
@@ -662,6 +685,49 @@ mod tests {
         assert_eq!(parsed.year, Some(1979));
         assert_eq!(parsed.ids.tmdb.as_deref(), Some("348"));
         assert_eq!(parsed.ids.imdb.as_deref(), Some("tt0078748"));
+    }
+
+    /// What someone types is an id in the forms a name on disk has, and in no other.
+    #[test]
+    fn an_id_is_read_with_and_without_brackets() {
+        let read = |text: &str| -> Vec<(&str, String)> {
+            let ids = typed_ids(text);
+            ids.iter().map(|(p, v)| (p, v.to_owned())).collect()
+        };
+        for id in [
+            "tmdbid-603",
+            "tmdb-603",
+            "TMDB: 603",
+            "[tmdbid-603]",
+            "{tmdb-603}",
+            " (tmdbid=603) ",
+            "The Matrix (1999) [tmdbid-603]",
+        ] {
+            assert_eq!(read(id), [("tmdb", "603".to_owned())], "{id}");
+            // The same form in a folder's name.
+            let named = parse_title(&format!("[{}]", id.trim()));
+            if !id.contains(['[', '{', '(']) {
+                assert_eq!(named.ids, typed_ids(id), "{id}");
+            }
+        }
+        assert_eq!(read("imdbid-tt0133093"), [("imdb", "tt0133093".to_owned())]);
+        assert_eq!(read("tvdb-81189"), [("tvdb", "81189".to_owned())]);
+        assert_eq!(
+            read("Alien [tmdbid-348] {imdb-tt0078748}"),
+            [("tmdb", "348".to_owned()), ("imdb", "tt0078748".to_owned())]
+        );
+        for text in [
+            "",
+            "603",
+            "tt0133093",
+            "Blade Runner 2049",
+            "The Matrix tmdbid-603",
+            "tmdbid-603 The Matrix",
+            "https://www.themoviedb.org/movie/603",
+            "wikidata-Q83495",
+        ] {
+            assert_eq!(read(text), [], "{text}");
+        }
     }
 
     #[test]
