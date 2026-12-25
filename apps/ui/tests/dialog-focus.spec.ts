@@ -152,6 +152,7 @@ test("the command palette gives focus back to the card it was opened on, or to t
   const open = async () => {
     await page.keyboard.press("Control+k");
     await expect(palette.getByRole("combobox")).toBeFocused();
+    await opened(palette);
   };
   // Nothing has focus yet.
   await open();

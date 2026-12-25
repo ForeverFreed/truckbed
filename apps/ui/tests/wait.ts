@@ -49,10 +49,12 @@ export async function idle(page: Page) {
 }
 
 /**
- * A dialog, sheet or menu is open and has taken focus: from then on Esc, Back and a press
- * outside are its own. A key pressed in the frame before closes what is under it instead.
+ * A dialog, sheet or menu is open, has taken focus and has drawn: from then on Esc, Back and a
+ * press outside are its own. A key pressed in the frame it appears closes what is under it
+ * instead, and it only starts to listen for presses outside a moment after it has focus.
  */
 export async function opened(overlay: Locator) {
   await expect(overlay).toBeVisible();
   await expect.poll(() => overlay.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await idle(overlay.page());
 }
