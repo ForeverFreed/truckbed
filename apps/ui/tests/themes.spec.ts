@@ -28,20 +28,20 @@ test("a user picks a theme of their own, and it is worn at once and after a relo
 
     const setting = page.locator("#setting-theme");
     await setting.getByRole("radio", { name: "My own" }).click();
-    await setting.locator('[data-theme-card="paper"]').click();
-    await expect.poll(() => worn(page)).toBe("paper");
+    await setting.locator('[data-theme-card="light"]').click();
+    await expect.poll(() => worn(page)).toBe("light");
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "light");
     await expect
       .poll(async () => {
         const res = await page.request.get("/api/v1/me/preferences");
         return res.status() === 200 ? ((await res.json()) as { theme?: Choice | null }).theme?.theme : `status ${res.status()}`;
       })
-      .toBe("paper");
+      .toBe("light");
 
     await page.reload();
     await settled(page);
-    expect(await worn(page)).toBe("paper");
-    await expect(setting.locator('[data-theme-card="paper"]')).toHaveAttribute("aria-checked", "true");
+    expect(await worn(page)).toBe("light");
+    await expect(setting.locator('[data-theme-card="light"]')).toHaveAttribute("aria-checked", "true");
     await expectNoViolations(page, "Display settings in a light theme");
 
     // Back to the server's theme.
@@ -85,20 +85,20 @@ test("a role that fixes the theme offers no choice, and one that narrows it offe
     await expect(setting).toContainText("TruckBed Dark");
     await expect(setting.getByRole("radio")).toHaveCount(0);
     // The server refuses a theme from this role, whatever a client offers.
-    const refused = await page.request.put("/api/v1/me/preferences", { data: { theme: { ...DEFAULT, theme: "paper" } } });
+    const refused = await page.request.put("/api/v1/me/preferences", { data: { theme: { ...DEFAULT, theme: "light" } } });
     expect(refused.status(), "a fixed role can't save a theme").toBe(403);
 
     const context = await browser.newContext();
     try {
       const narrow = await context.newPage();
-      await signIn(narrow, await admin.viewer(info, { chooseTheme: true, allThemes: false, themeIds: ["midnight", "paper"] }));
+      await signIn(narrow, await admin.viewer(info, { chooseTheme: true, allThemes: false, themeIds: ["midnight", "light"] }));
       await narrow.goto("/settings/display");
       await settled(narrow);
       const own = narrow.locator("#setting-theme");
       await own.getByRole("radio", { name: "My own" }).click();
       await expect(own.locator("[data-theme-card]")).toHaveCount(2);
       await expect(own.locator('[data-theme-card="midnight"]')).toBeVisible();
-      await expect(own.locator('[data-theme-card="paper"]')).toBeVisible();
+      await expect(own.locator('[data-theme-card="light"]')).toBeVisible();
     } finally {
       await context.close();
     }
@@ -109,19 +109,19 @@ test("a role that fixes the theme offers no choice, and one that narrows it offe
 
 /** Answers `GET /appearance` as a server with this theme would; the real server's theme stays as it is. */
 async function serverSays(page: Page, choice: Choice) {
-  const fjord = { id: "fjord", name: "Fjord", builtin: true, animated: false, scheme: "dark" };
+  const midnight = { id: "midnight", name: "Midnight", builtin: true, animated: false, scheme: "dark" };
   const light = { id: "light", name: "Light", builtin: true, animated: false, scheme: "light" };
-  await page.route("**/api/v1/appearance", (route) => route.fulfill({ json: { choice, source: "server", themes: [fjord, light] } }));
+  await page.route("**/api/v1/appearance", (route) => route.fulfill({ json: { choice, source: "server", themes: [midnight, light] } }));
 }
 
 test("signed-out pages wear the server's theme, and a pair follows the device", async ({ browser }) => {
   const context = await browser.newContext({ colorScheme: "dark" });
   try {
     const page = await context.newPage();
-    await serverSays(page, { matchDevice: true, theme: "fjord", darkTheme: "fjord", lightTheme: "light" });
+    await serverSays(page, { matchDevice: true, theme: "midnight", darkTheme: "midnight", lightTheme: "light" });
     await page.goto("/login");
     await settled(page);
-    expect(await worn(page)).toBe("fjord");
+    expect(await worn(page)).toBe("midnight");
     await expectNoViolations(page, "Sign-in in a dark theme other than the default");
 
     await page.emulateMedia({ colorScheme: "light" });
@@ -140,6 +140,31 @@ test("signed-out pages wear the server's theme, and a pair follows the device", 
     await page.goto("/login");
     await expect.poll(() => worn(page)).toBe("light");
     release();
+  } finally {
+    await context.close();
+  }
+});
+
+test("a remembered theme this version doesn't have is not worn while the server hasn't answered", async ({ browser }) => {
+  const context = await browser.newContext({ colorScheme: "light" });
+  try {
+    const page = await context.newPage();
+    const gone = { id: "paper", name: "Paper", builtin: true, animated: false, scheme: "light", colors: null };
+    const remembered = { choice: { ...DEFAULT, theme: gone.id }, source: "server", themes: [gone] };
+    await page.addInitScript((saved) => localStorage.setItem("truckbed.theme", saved), JSON.stringify(remembered));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/v1/appearance", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto("/login");
+    await expect(page.getByLabel("Username")).toBeVisible();
+    // The default theme's colors, with what belongs to a dark theme.
+    expect(await worn(page)).toBeUndefined();
+    await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+    release();
+    await expect.poll(() => worn(page)).toBe("dark");
   } finally {
     await context.close();
   }
