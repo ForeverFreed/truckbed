@@ -556,72 +556,57 @@ The arrows do the same on the scrub bar (on a TV `↑/↓` leave it, §12.4); on
 Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 
 ### 12.2 Touch
-44×44 minimum targets. Swipe for rows, pull-to-refresh on lists, long-press for context menu. No hover-dependent UI.
-- **Press feedback:** a finger on anything tappable (links, buttons, rows, cards, menu items, switches) shows a ripple over that control at once, growing from where the finger landed in `--press` and fading when it lifts; with reduced motion the control is tinted without growing. It waits 80 ms, so the start of a scroll doesn't flash the row under the finger, and a tap shorter than that shows it on release. One layer does it for every control (`lib/pressFeedback.ts`); components add nothing, and the browser's own tap flash is off. Mouse and keyboard keep hover and focus.
-- **The page doesn't stretch** or bounce when pulled past its top or bottom (`overscroll-behavior-y: none`): bars fixed to the screen would stretch with it.
-- **Targets:** on a coarse pointer every control is at least `--hit-min` both ways: buttons, chips, text fields, selects, menu items, disclosure triggers, table header buttons, a row's "See all", the phone brand link, tabs, sliders (the seek bar and the volume), the problems indicator, a toast's action, palette options, the profile button, click-to-copy values, the settings areas' page links, episode titles; a switch, checkbox or radio's label is its target and is that tall. Column-resize handles are for mouse and keyboard, so touch screens hide them. A control whose own size is smaller adds `shared.fingertip`. `tests/targets.ts` measures every interactive element on the main screens, in the player and its menus, a toast, the palette and the problems panel, on a phone and on a tablet (`touch.spec.ts`, `touch-tablet.spec.ts`).
-- **Rows** scroll with the finger (native overflow, snapping to cards); the arrow buttons only appear for a fine pointer.
-- **Pull-to-refresh** on Home, a library and Search: pull down at the top of the page past `--pull-distance` and let go to refetch the page's data. A round indicator slides from under the top bar (turns `--accent-text` once far enough, spins while refreshing; with reduced motion it doesn't move or spin). Touch only, never a mouse or pen. The browser's own pull-to-reload is off (`overscroll-behavior-y` in `base.css`).
-- **Long-press** (500 ms) on a card opens its menu.
-- **Bottom sheets:** on phones (< 600 px) menus open as bottom sheets (the Dialog's sheet, §6.7) with full-width, fingertip-tall items. Choosing an item closes the sheet first, then acts, so Back history stays clean.
+No hover-dependent UI. Swipe for rows, long-press for a card's menu.
+- **Press feedback:** a finger on anything tappable shows a ripple over that control at once, in `--press`; with reduced motion a tint. One layer does it for every control (`lib/pressFeedback.ts`); components add nothing, and the browser's own tap flash is off.
+- **The page doesn't stretch** or bounce when pulled past its top or bottom: bars fixed to the screen would stretch with it.
+- **Targets:** on a coarse pointer every control is at least `--hit-min` both ways, tested in `tests/targets.ts`. A control whose own size is smaller adds `shared.fingertip`. A switch, checkbox or radio's label is its target. Column-resize handles are for mouse and keyboard, so touch hides them.
+- **Pull-to-refresh** (`PullToRefresh`) on Home, a library and Search refetches the page's data. Touch only. The browser's own is off.
+- **Bottom sheets:** on phones menus open in the Dialog's sheet (§6.7), with full-width, fingertip-tall items. Choosing an item closes the sheet first, then acts, so Back history stays clean.
 
 ### 12.3 Keyboard
 - **MUST:** Everything reachable and operable by keyboard in a logical order.
 - **MUST:** Visible focus ring on every focusable element: 2px `--accent-text` outline, 2px offset. Never `outline: none` without a replacement.
-- Skip-to-content link. Arrow keys move between the cards of a row or grid (by position, see §12.4); Tab moves between sections.
+- Skip-to-content link. Arrow keys move between the cards of a row or grid; Tab moves between sections.
 
 ### 12.4 TV / D-pad / gamepad (10-foot mode)
-- Auto-enabled for TV clients or by setting. Scales type ×1.5, larger cards, larger focus state (scale 1.08 + ring).
-- Spatial navigation with arrow keys; focus never lost or trapped; Back always goes back.
-- No text-heavy UIs; no hover; no tiny targets; no right-click-only actions (menu button opens context menu).
-- Overscan-safe margins (5%).
-
-**How it works:**
-- **Mode, per device.** It belongs to the screen, not the account (one person uses a phone and a TV), so it's kept in the browser (`localStorage`), never in server preferences. My settings → Display → **TV layout**: Automatic (on when the browser is a TV: webOS/Web0S, Tizen, SMART-TV, Android/Google TV, Fire TV `AFT…`, BRAVIA, HbbTV), On, Off. `?tv=1`, `?tv=0`, `?tv=auto` in any URL set it too (for testing; remembered). Applied as `data-tv` on `<html>` before the first paint, which switches the token block in §4.9.1.
-- **Look.** Type ×1.5 through the root size; controls, icons and cards scale with it (switches, checkboxes and radios are sized in rem, so they grow with their labels; table columns' default widths scale too). A focused card grows to 1.08 with the 2px `--accent-text` ring (transform only; with reduced motion it changes size without animating). The shell (sidebar, top bar, content, player chrome) keeps 5% in from every edge; the top bar paints the band above it, so rows don't scroll through the overscan area.
-- **Sidebar.** The full sidebar (labels help at 10 feet), as on desktop: expanded by default at ≥ 1200 px, collapsible and remembered. Left from the leftmost element of the page reaches it; Right returns into the page.
-- **Spatial navigation** (`lib/spatialNav.ts`, in-house, ~2 KB): arrows move focus to the nearest focusable element in that direction (overlapping elements first, then the smallest gap; the center offset breaks ties). With nothing focused (a new page focuses `<main>`), the first press enters the page at its main thing: its first card, or an element marked as the way in (the details page's Play). Moves stay inside the topmost open dialog. They never happen while typing (a text field keeps Left/Right until its caret reaches the end), inside menus and listboxes (Radix moves those), or on keys a control already used. Up/Down leave a horizontal slider or a select instead of changing it. Up/Down inside a grid stay in it while the grid goes on that way: when a virtualized grid hasn't rendered the next row yet (presses outrunning rendering: a held key, a slow TV), the move waits for that row, up to a second, and absorbs presses meanwhile, instead of jumping out to the toolbar. Where nothing lies further up or down, the page scrolls instead, so text-only stretches and loading rows come into view. The focused element scrolls into view (rows sideways; vertical moves center it), smoothly unless reduced motion. Outside 10-foot mode arrows only move between the cards of a row (`data-nav-group="row"`, sideways) or a grid (`"grid"`), and Tab moves between sections. OK (Enter) ticks a checkbox, as Space does on a keyboard.
-- **Focus is never lost.** When the focused element leaves the page (a list re-rendered or virtualized it away), its nearest neighbor gets focus, or `<main>`; never `<body>`. Dialogs return focus to what opened them; menus to the card. Back to a list puts focus back on the card or link you left from, as well as the scroll position.
-- **Back.** webOS Back (461 `GoBack`), Tizen Back (10009 `XF86Back`), `BrowserBack`, and Backspace when not typing all act as browser Back: an open menu, popover or dialog closes first; on the app's first page nothing happens (never leave the app by accident). Tizen's media keys are registered by the packaged Tizen app *(planned, on hold)*; the player already accepts them.
-- **Plugin pages.** The page's frame is one stop for spatial navigation (the page's way in, so the first press on a new page enters it) and for Tab, which goes from the app into the page's own controls. Inside, every key is the page's: arrows don't leave the frame, and Back (or Escape) that the page doesn't use itself leaves the page.
-- **Player.** Any key shows the controls. With no control focused, Left/Right seek and OK plays/pauses; Up/Down focus Play/Pause (on a TV; keyboards keep Up/Down for volume). On a control, arrows move between controls and rows (the scrub bar and volume keep Left/Right). When the controls hide, focus returns to the player, so Left/Right seek again. Back closes a menu, then leaves the player.
+- No text-heavy UIs, no hover, no tiny targets, no right-click-only actions.
+- **Mode, per device.** It belongs to the screen, not the account, so it's kept in the browser: Automatic (on when the browser is a TV or the shell says so), On or Off in My settings → Display. `?tv=1`, `?tv=0`, `?tv=auto` in any URL set it too. It is `data-tv` on `<html>`.
+- **Look.** Type, controls, icons and cards scale through tokens (§4.9.1); a component sized in rem grows with its text. A focused card grows by `--card-scale` with the focus ring. The shell keeps 5% in from every edge.
+- **Spatial navigation** (`lib/spatialNav.ts`): arrows move focus to the nearest focusable element in that direction. With nothing focused, the first press enters the page at its first card or the element marked as the way in (`data-nav-entry`).
+- Moves stay inside the topmost open dialog, and never happen while typing or in a widget with its own arrow keys. Up/Down leave a horizontal slider or a select instead of changing it.
+- Up/Down stay in a grid while it goes on that way, waiting for a row that isn't rendered yet: presses can outrun a virtualized grid. Where nothing lies further, the page scrolls.
+- Rows and grids of actions carry `data-nav-group` (`"row"`, `"grid"`), which also gives keyboards their arrow keys outside 10-foot mode. A region that drives its own keys carries `data-nav-manual`.
+- OK (Enter) also ticks a checkbox, as Space does on a keyboard. Holding it opens a card's menu.
+- **Focus is never lost or trapped.** When the focused element leaves the page, its nearest neighbor gets focus, or `<main>`; never `<body>`. Going back to a list puts focus back on the card or link you left from.
+- **Back.** Remote Back keys, `BrowserBack` and Backspace when not typing act as browser Back: an open menu, popover or dialog closes first; on the app's first page nothing happens (never leave the app by accident).
+- **A plugin page's frame** is one stop. Inside, every key is the page's: arrows don't leave the frame, and Back or Escape that the page doesn't use leaves the page.
+- **Player.** Any key shows the controls. With no control focused, Left/Right seek, OK plays/pauses and Up/Down focus Play/Pause. On a control, arrows move between controls. When the controls hide, focus returns to the player.
 
 ---
 
 ## 13. Accessibility (WCAG 2.2 AA minimum)
 
 - Contrast: text ≥ 4.5:1, large text and UI components ≥ 3:1, in every theme (§4.2).
-- Semantic HTML first (`button`, `nav`, `main`, `dialog`, lists, headings in order); ARIA only to fill gaps.
-- All images: meaningful `alt` (title name for posters) or `alt=""` if decorative.
-- Live regions for toasts, async results, and player state changes.
-  - A region is mounted before it has something to say, and only its text changes.
-  - What is said about a control that has no region of its own goes through the page's one announcer (`lib/announce.ts`).
-- **More contrast** (`prefers-contrast: more`): `--border` and `--text-2` become `--text-1`, so edges and secondary text are as strong as the main text. Cards, panels and floating layers set apart only by tone get a hairline (`--tone-edge`), and so does the current page in the sidebar and in the settings list.
-- **Forced colors** (`forced-colors: active`, Windows' contrast themes): the color tokens become system colors and `--tone-edge` is drawn. What only a fill or a shadow showed is an edge or a fill in system colors:
-  - filled in `Highlight`: a switch that is on, the played part of sliders and progress bars, a chip that is on, the highlighted menu item, the current page in a list, the phone tab's bar;
-  - drawn as an edge: switch, slider and progress tracks, buttons, chips, badges, the palette's highlighted option, a selected card's ring, a selected row's edge;
-  - in `CanvasText`: the marks of a button that is on, the active tab's bar, a picked radio;
-  - scrims are the system's background; pictures of a theme, logo previews and QR codes keep their own colors.
-- **MUST:** A new mark drawn by a fill, a shadow or a gradient gets its forced-colors form in the same change, and a new panel set apart by tone gets `border: var(--tone-edge)`. The values are at the end of `tokens.css`; `tests/look-contrast-modes.spec.ts` checks both modes. Chromium 85 ignores both queries.
+- Semantic HTML first (`button`, `nav`, `main`, `dialog`, lists, headings in order); ARIA only to fill gaps. Every custom control has the right role, name and state.
+- All images: meaningful `alt`, or `alt=""` when decorative or named beside it.
+- Pointer targets ≥ 24px, a table's sort buttons and resize handles included, and `--hit-min` on touch (§12.2).
+- **Live regions** for toasts, async results and player state changes. A region is mounted before it has something to say, and only its text changes. What is said about a control that has no region of its own goes through the page's one announcer (`lib/announce.ts`).
+- **More contrast** (`prefers-contrast: more`): edges and secondary text are as strong as the main text, and what is set apart only by tone gets a hairline (`--tone-edge`).
+- **Forced colors** (`forced-colors: active`): the tokens become system colors. What only a fill showed is a fill in `Highlight` or an edge, and what is on, current or picked keeps its mark. Pictures of a theme, logo previews and QR codes keep their own colors.
+- **MUST:** A new mark drawn by a fill, a shadow or a gradient gets its forced-colors form in the same change, and a new panel set apart by tone gets `border: var(--tone-edge)`. `tests/look-contrast-modes.spec.ts` checks both modes. Chromium 85 ignores both queries.
 - Respect `prefers-reduced-motion` and OS font scaling. Layout survives 200% zoom without horizontal scrolling (except tables).
-- Captions/subtitles styling user-adjustable (size, color, background, edge), in My settings → Subtitles and styled through `::cue`:
-  - size: small/medium/large (`--text-cue-small`, `--text-cue`, `--text-cue-large`);
-  - background: the `--scrim` box, on by default;
-  - color: white (`--text-1`, default), yellow, cyan, green (`--cue-yellow`, `--cue-cyan`, `--cue-green`, all about as light as white);
-  - letter edges: outline (`--cue-outline`, default), drop shadow (`--cue-shadow`), raised (`--cue-raised`), depressed (`--cue-depressed`), none. Edges apply with or without the box.
-  Burned-in subtitles (image formats, "original styling" ASS) keep the file's own look.
-- Every interactive custom control has the right role, name, and state.
-- **Tested:** the end-to-end sweep runs axe's WCAG 2.0, 2.1 and 2.2 A/AA rules on every main screen at every tier (`apps/ui/tests/axe.ts`). Criteria axe can't judge (focus not hidden by sticky bars, sign-in without a memory test) have no automated test.
+- **Subtitles** follow the viewer's size (`--text-cue*`, which scales with the viewport), color (`--cue-yellow`, `--cue-cyan`, `--cue-green`, or `--text-1`), background (`--scrim`) and letter edges (the other `--cue-*`), through `::cue`. Burned-in ones keep the file's own look.
+- **Tested:** axe's WCAG 2.0, 2.1 and 2.2 A/AA rules run on every main screen at every tier (`apps/ui/tests/axe.ts`). Criteria axe can't judge (focus not hidden by sticky bars, sign-in without a memory test) have no automated test.
 
 ---
 
 ## 14. Writing & voice
 
 - **Plain, calm, short.** Sentence case everywhere ("Add library", not "Add Library").
-- Talk to the user as "you". The app doesn't say "I" or "we" except in error messages if needed ("We couldn't reach the server" → prefer "Can't reach the server").
+- Talk to the user as "you". The app doesn't say "I" or "we" ("Can't reach the server", not "We couldn't reach the server").
 - Error messages: what happened + what to do. No blame, no jokes, no "Oops!", no exclamation marks.
-- No jargon in everyday flows. Use "Quality", not "Bitrate"; "Couldn't play this video", not "Transcode failed (ffmpeg exit 1)". The jargon goes in "Details".
-- Numbers: use digits. Units with a space: `4.2 GB`, `12 Mbps`. Relative dates for recent (`2 hours ago`, `Yesterday`), absolute after 7 days (`Mar 3`, add year if not current).
+- No jargon in everyday flows. "Quality", not "Bitrate"; "Couldn't play this video", not "Transcode failed (ffmpeg exit 1)". The jargon goes in "Details".
+- Numbers: use digits. Units with a space: `4.2 GB`, `12 Mbps`. Relative dates for recent (`2 hours ago`, `yesterday`), absolute after 7 days (`Mar 3`, with the year if not current).
 - Pluralize correctly ("1 episode", "2 episodes"). Never "1 episode(s)".
 
 **Glossary.** One term per concept:
@@ -639,29 +624,27 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 ## 15. Internationalization
 
 - **MUST:** No hard-coded strings in components; all copy in locale files.
-- **MUST:** Every value is a whole phrase a translator can reorder, with its variables interpolated. No fragments that only read right glued onto other text, no leading or trailing spaces, no leading colon. A control whose name needs more words than fit on screen uses `SpokenLabel` with two whole phrases.
+- **MUST:** Every value is a whole phrase a translator can reorder, with its variables interpolated: no fragments, no leading or trailing spaces, no leading colon. A control whose name needs more words than fit uses `SpokenLabel` with two whole phrases.
 - Layouts tolerate +40% string length (German, Finnish). Buttons and tabs grow; they never truncate their label.
 - Dates, times, numbers, file sizes via `Intl` formatting with user locale.
-- RTL supported via logical CSS properties (`margin-inline-start`, not `margin-left`). Icons with direction (back arrows, progress) mirror; media controls and timelines do **not**.
-- Sorting uses locale-aware collation; ignore leading articles ("The", "A") by user setting.
+- RTL through logical CSS properties (Section 18.1). Icons with direction (back arrows, progress) mirror; media controls and timelines do **not**.
+- Sorting uses locale-aware collation and ignores leading articles ("The", "A").
 - CJK, Arabic, Cyrillic and emoji in *titles* (user data) render correctly with font fallbacks.
 
 ---
 
 ## 16. Performance budgets
 
-**Report-only for now (owner, 2026-12-02):** until the app is more finished, `check-budget.mjs` prints the size classes below without failing the build (`over` instead of `FAIL`; `TRUCKBED_ENFORCE_BUDGETS=1` enforces them). Don't cut features or opt out of React Compiler to fit them; they'll be revisited before a release. The Chromium 85 CSS guards in the same script still fail the build, and the runtime targets further down (LCP, INP, CLS, local re-renders) still apply.
-
-- Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter (report-only for now, see above). Route-level code splitting. The HLS engine is lazy and budgeted separately, and so are admin-only screens (the Server area, the problems indicator): everyday clients and TVs never download them, so they mustn't hide growth in what everyone loads.
-- The power-user layer (§10: palette, shortcut sheet, More filters, bulk bar, smart-view dialog) loads only when opened and has its own on-demand budget, for the same reason.
-- Account pages a device opens once in a while (first-run setup, the signed-out pages besides sign-in, My settings → Security, the passkey helper) are lazy and budgeted as account JS (a class the CI budget script reports, still awaiting a decision: [open questions](docs/roadmap.md#open-questions)). Sign-in itself stays in the initial bundle and must stay small.
-- Prefer a small hand-rolled hook over a library mode that costs initial JS: the unsaved-changes guard uses the router's navigator and a guard history entry instead of a data router (`useBlocker` would add ~18 KB gzip to the initial bundle).
+- **Size budgets are [report-only](docs/decisions.md#size-budgets-are-report-only):** `apps/ui/scripts/check-budget.mjs` prints each class without failing the build. Don't cut features or opt out of React Compiler to fit them. Its Chromium 85 CSS guards still fail the build.
+- Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling. Route-level code splitting. Sign-in stays in the initial bundle and must stay small.
+- **Lazy, with a budget of their own:** the HLS engine, admin-only screens, the power-user layer (§10) and account pages a device opens once in a while. Everyday clients and TVs don't download them, and they mustn't hide growth in what everyone loads.
+- Prefer a small hand-rolled hook over a library mode that costs initial JS.
 - Largest Contentful Paint on home (LAN, mid-range laptop): ≤ 1.5s. Interaction to Next Paint: ≤ 200ms.
 - No layout shift from images, fonts or late-loading rows (CLS ≈ 0).
-- Moving focus or hovering one card MUST NOT re-render the whole grid or row (matters on weak TV hardware). Keep focus/hover state local to the card; use `React.memo` on cards and rows where profiling shows a need. Check with the React DevTools profiler in TV mode; `tests/perf.spec.ts` checks it on every run (renders counted through the React DevTools hook on the production build, nothing added to the bundle).
+- **MUST NOT:** Moving focus or hovering one card re-renders the whole grid or row (weak TV hardware). Keep focus/hover state local to the card; `tests/perf.spec.ts` checks it.
 - Grids/lists virtualized past ~200 items. Libraries of 50,000+ items must stay smooth.
 - Fonts: `font-display: swap`, preloaded, subset.
-- No external network requests from the client except to the user's own server. The one exception is pictures of a plugin's results from the hosts an admin approved for that plugin (§6.11).
+- No external network requests from the client except to the user's own server. The one exception is pictures of a plugin's results from its approved hosts (§6.11).
 
 ---
 
@@ -670,36 +653,31 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 When building or reviewing a view, walk this list.
 
 **Content**
-- Title is 1 character / 200 characters / all caps / RTL / contains emoji or symbols.
+- Title is 1 character / 200 characters / all caps / RTL / contains emoji or symbols; duplicate titles (two "Dune"s).
 - No artwork; artwork fails mid-session; extreme aspect ratio artwork; very bright artwork behind white text.
-- Missing year, runtime, rating, synopsis, cast — any combination.
-- Series with 0 seasons, 1 episode, 1,000+ episodes, missing episodes, specials, season 0, multi-episode files (E01-E02).
+- Missing year, runtime, rating, synopsis — any combination.
+- Series with 0 seasons, 1 episode, 1,000+ episodes, missing episodes, specials (season 0), multi-episode files (E01-E02).
 - Movie with multiple versions/editions; item with dozens of audio/subtitle tracks; tracks with no language tag.
 - Library with 0 items / 1 item / 100,000 items.
-- Duplicate titles (two "Dune"s); collections containing one item.
-- Music: compilations, various artists, missing track numbers, multi-disc.
-- Very long cast lists; person with no photo.
 
 **Users & state**
-- New user with no history (no Continue Watching: hide the row, don't show it empty).
+- New user with no history.
 - Item finished on another device while this page is open (update state on focus/reconnect).
 - Item deleted while user is on its details page or playing it.
-- Two admins editing the same setting simultaneously (last-write warning).
-- Non-admin who deep-links to an admin URL.
+- Two admins editing the same setting simultaneously (§6.5).
+- Someone who deep-links to a page their role doesn't open (§2.4).
 - Session expires mid-action (preserve the action, re-auth, resume).
-- Parental controls hide an item that appears in a "Similar" row (filter server-side; never show then hide).
 
 **Environment**
 - Phone portrait/landscape, foldables, 4K monitor at 100% scaling, ultra-wide, TV.
-- 200% zoom, large OS font, reduced motion.
-- More contrast (edges and secondary text as strong as the main text) and forced colors (no fills or shadows but the system's): what is on, current, picked and highlighted still shows (§13).
+- 200% zoom, large OS font, reduced motion, more contrast, forced colors (§13).
 - Slow server (2s+ responses), server unreachable, flapping connection.
-- Browser without the needed codec (show a clear message, offer transcode).
+- Browser without the needed codec.
 - Keyboard-only, screen reader, remote-only.
 
 **Actions**
 - Double-click / double-submit any button.
-- Destructive action on 1 item vs 500 items (bulk progress + partial failure report: "Deleted 497 of 500. 3 failed. View details").
+- An action on 1 item vs 500 items (bulk progress + partial failure report: "Done for 497 of 500. 3 failed").
 - Undo after navigating away (undo still works from the toast for its lifetime).
 - Search with no query, whitespace only, special characters, very long query.
 
@@ -707,36 +685,30 @@ When building or reviewing a view, walk this list.
 
 ## 18. Implementation conventions
 
-- **Stack:** React 19 + Vite, TypeScript strict mode, function components and hooks only. No class components, with one exception: the error boundary (`apps/ui/src/components/Boundary.tsx`), because React catches a render's error only in a class. With the reload message (`ErrorBoundary`) it wraps the pages inside the shell, and the app as a whole for what is outside it (sign-in, the player); as `Optional` it wraps each piece the shell loads after the page. Its code and strings stay in the initial bundle. Static SPA build (`vite build`) served by the Rust server; no Node at runtime.
-- **Styling:** one `Component.module.css` next to each component, using tokens only; lint rules: stylelint (no raw hex/rgb, px font sizes, or magic z-index outside `tokens.css`), ESLint with `jsx-a11y` and `react-hooks`. **MUST NOT:** Tailwind or other utility-CSS, CSS-in-JS (styled-components, Emotion), or inline `style={{}}` except for truly dynamic values (e.g. progress width, artwork aspect).
-- **Data:** all server calls go through TanStack Query hooks in `apps/ui/src/api/`, which wrap the generated client `@truckbed/api-client`. No `fetch` inside components. This gives the cached, stale-while-revalidate behavior Section 9 requires.
-- **Routing:** React Router. Filters, sort, tabs and open panels live in the URL (search params), per Section 5.2.
-- **Structure:**
-  - `apps/ui/src/styles/tokens.css` — all tokens (Section 4)
-  - `apps/ui/src/styles/base.css` — resets, font-face, focus ring, reduced-motion rules
-  - `apps/ui/src/styles/shared.module.css` — the few classes several components share (Section 6)
-  - `apps/ui/src/components/` — shared components (Section 6), Radix wrappers included
-  - `apps/ui/src/api/` — TanStack Query hooks over `@truckbed/api-client`
-  - `apps/ui/src/player/` — the `Player` interface and the browser's engine (video element + hls.js); the player screen and its controls use only the interface, never an engine or the element's playback API
-  - `apps/ui/src/plugins/` — what plugins add to the app: a page's frame (its `srcdoc`, policy and the bridge, both sides of it) and the script loader
-  - `apps/ui/src/platform/` — everything device-specific (TV detection, remote Back keys, full screen, media keys, playback capabilities) and the bridge a native shell injects (`window.truckbedShell`, versioned)
-  - `apps/ui/src/i18n/` — locale files (Section 15)
-  - `apps/ui/src/routes/` — pages only; no one-off styled components here
-- **State:** server state in TanStack Query, URL state in the router, small UI state in component state or context. No global state library unless this document is updated first.
-- One component per concern; variants via props, not copy-paste.
-- Visual regression screenshots (Playwright) for each shared component in every state at `xs`, `md`, `lg`, and TV mode. Today: pixel baselines of the main screens (home, library grid and list, details, search, a settings page, the paused player) at all four tiers, `tests/pixels.spec.ts`, kept in `tests/__screenshots__`.
-- Storybook (React) page per component showing all variants and states. This is the living gallery contributors compare against. **Not built yet** ([roadmap](docs/roadmap.md#web-ui-tv-mode-and-touch)); until it is, compare against the page-level pixel baselines above.
-- Accessibility checks (axe via Playwright) run in CI on every route.
+- **Components:** TypeScript strict mode, function components and hooks only. One class component exists, the error boundary (`apps/ui/src/components/Boundary.tsx`), because React catches a render's error only in a class. `Optional` wraps each deferred piece of the shell in it.
+- **Styling:** one `Component.module.css` next to each component, using tokens only; stylelint and ESLint enforce it. **MUST NOT:** Tailwind or other utility-CSS, CSS-in-JS, or inline `style={{}}` except for truly dynamic values (progress width, artwork color).
+- **Data:** all server calls go through TanStack Query hooks in `apps/ui/src/api/`, which wrap the generated client `@truckbed/api-client`. No `fetch` inside components.
+- **Structure** (under `apps/ui/src/`):
+  - `styles/` — tokens and themes (Section 4), resets, fonts, shared classes (Section 6)
+  - `components/` — shared components (Section 6), Radix wrappers included
+  - `api/` — TanStack Query hooks over `@truckbed/api-client`
+  - `player/` — the `Player` interface and the browser's engine; the player screen uses only the interface, never an engine or the element's playback API
+  - `platform/` — everything device-specific and the bridge a native shell injects (`window.truckbedShell`, versioned)
+  - `plugins/` — a plugin page's frame and bridge, and the script loader
+  - `i18n/` — locale files (Section 15)
+  - `routes/` — pages only; no one-off styled components here
+- **State:** server state in TanStack Query, URL state in the router (Section 5.2), small UI state in component state or context. No global state library unless this document is updated first.
+- **Visual regression:** pixel baselines of the main screens at all four tiers (`tests/pixels.spec.ts`, kept in `tests/__screenshots__`). Accessibility checks (§13) run in CI on every route.
 
 ### 18.1 The Chromium 85 floor
-Smart TVs don't update their browser engine, so the oldest supported TV sets the CSS and JS floor. JS is compiled down to `chrome85` by Vite; CSS goes through Lightning CSS with the same target. In practice:
-- **Write** logical longhands (`margin-inline-start`, `padding-block-end`, `inline-size`), `inset`, and nesting freely: Chromium 85 has the longhands, and the build lowers the rest.
-- **MUST NOT** use the logical shorthands (`padding-inline`, `margin-block`, `inset-inline`, `scroll-padding-inline`…): they need Chromium 87, and the build can only lower them when the values are literals, never tokens. Write both longhands.
+Smart TVs don't update their browser engine, so the oldest supported TV sets the CSS and JS floor. Vite compiles JS down to `chrome85`; CSS goes through Lightning CSS with the same target. In practice:
+- **Write** logical longhands (`margin-inline-start`, `padding-block-end`, `inline-size`), `inset`, and nesting freely.
+- **MUST NOT** use the logical shorthands (`padding-inline`, `margin-block`, `inset-inline`…): they need Chromium 87, and the build can only lower them when the values are literals, never tokens. Write both longhands.
 - **MUST NOT** use direction-dependent offsets and radii (`inset-inline-start`/`-end`, `border-start-start-radius`…): the build lowers them to `:lang()` selectors Chromium 85 drops, so the rule silently does nothing. Write `left`/`right` (or the physical radius) with a `[dir="rtl"] &` override.
-- **MUST NOT** use the `lh`/`rlh` units (Chromium 109) or viewport/container units newer than `vh`/`vw`.
-- **MUST NOT** use `aspect-ratio` (Chromium 88; use the padding-box technique for reserved artwork boxes), `:is()`/`:where()`/`:has()`, container queries, or `:focus-visible` on its own. Focus styles go on `:focus`, and `:focus:not(:focus-visible)` removes them for mouse users on newer engines (on Chromium 85 that rule is dropped, so every focus shows, which is right for a remote).
-- **MUST NOT** rely on JS APIs newer than Chromium 85 without a polyfill (e.g. `Array.prototype.at`, `Object.hasOwn`, `structuredClone`). None is needed yet; the first one creates `apps/ui/src/polyfills.ts`, imported first in `main.tsx`.
-- Stylelint enforces the CSS bans, the budget script rejects built CSS that still contains a Chromium 87 shorthand or a `:lang()` fallback, and a Chromium 85 smoke test (layout, sign-in, menus, navigation) catches the rest.
+- **MUST NOT** use the `lh`/`rlh` units or viewport/container units newer than `vh`/`vw`, `aspect-ratio` (use the padding-box technique), `:is()`/`:where()`/`:has()`, or container queries.
+- **MUST NOT** use `:focus-visible` on its own. Focus styles go on `:focus`, and `:focus:not(:focus-visible)` removes them for mouse users on newer engines. On Chromium 85 that rule is dropped, so every focus shows, which is right for a remote.
+- **MUST NOT** rely on JS APIs newer than Chromium 85 without a polyfill (e.g. `Array.prototype.at`, `Object.hasOwn`, `structuredClone`). None is needed yet; the first one goes in a polyfills module imported first in `main.tsx`.
+- Stylelint, the budget script's guards on the built CSS, and a Chromium 85 smoke test enforce this.
 
 ---
 
@@ -744,13 +716,13 @@ Smart TVs don't update their browser engine, so the oldest supported TV sets the
 
 **Tokens & consistency**
 - [ ] No hard-coded colors, sizes, spacing, radii, shadows, durations or z-indexes.
-- [ ] Reused existing components; no near-duplicates created.
+- [ ] Reused existing components and shared classes; no near-duplicates created.
 - [ ] Only one primary (accent) action on the screen.
 - [ ] `--accent` only as a fill; accent text, icons and focus rings use `--accent-text` (§4.1).
 - [ ] One icon set, consistent sizes and strokes; no emoji in UI.
 
 **States**
-- [ ] Loading (skeleton), empty (every variant), error, partial, offline, permission handled.
+- [ ] Every state of Section 9 handled, and the edge cases of Section 17 that apply.
 - [ ] Missing artwork and missing metadata render cleanly.
 - [ ] Long and short strings tested; nothing overflows or overlaps.
 
@@ -762,7 +734,7 @@ Smart TVs don't update their browser engine, so the oldest supported TV sets the
 
 **Disclosure**
 - [ ] Everyday flow has no jargon or advanced controls.
-- [ ] Advanced options reachable via ⓘ / Advanced section / context menu / command palette.
+- [ ] Advanced options reachable via a details panel / Advanced section / context menu / command palette.
 - [ ] UI for what the user's role doesn't manage is absent, and its data isn't asked for; nothing about files shows for a role without file details (§2.4).
 
 **Quality**
