@@ -1244,6 +1244,8 @@ pub struct ItemDetailDto {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressRequest {
+    /// With `state: paused`, 0 is a title that hasn't been started: its watch state stays as
+    /// it is.
     pub position_ms: i64,
     /// Lets the server mark the item played near the end (credits).
     pub duration_ms: Option<i64>,

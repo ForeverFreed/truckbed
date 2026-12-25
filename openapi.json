@@ -2128,7 +2128,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Reports the playback position and what the player is doing (call every ~10 s, paused or\nnot, and on pause, resume and stop).",
+        "summary": "Reports the playback position and what the player is doing (call every ~10 s, paused or\nnot, and on pause, resume and stop). A title that has played to its end is reported at its\nfull length once, which marks it watched, and its playback then ended with\n`DELETE /playback/{session}`. A report that says `paused` at position 0 keeps the playback\nlike any other, but nothing has been watched yet: the resume point, the watched mark and\nthe time the title was last played stay as they are.",
         "operationId": "progress",
         "parameters": [
           {
@@ -15593,7 +15593,8 @@
           },
           "positionMs": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "With `state: paused`, 0 is a title that hasn't been started: its watch state stays as\nit is."
           },
           "sessionId": {
             "type": [

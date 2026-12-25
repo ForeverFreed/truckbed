@@ -11,10 +11,22 @@ use truckbed_api::playbacks::PlaybackPolicy;
 
 /// A progress report on `session` with `state`; the answer's body.
 pub async fn report(h: &Harness, token: &str, item: i64, session: &str, state: &str) -> Value {
+    report_at(h, token, item, session, state, 4_000).await
+}
+
+/// [`report`] with the player at `position_ms`.
+pub async fn report_at(
+    h: &Harness,
+    token: &str,
+    item: i64,
+    session: &str,
+    state: &str,
+    position_ms: i64,
+) -> Value {
     h.post(
         &format!("/api/v1/items/{item}/progress"),
         Some(token),
-        json!({"positionMs": 4_000, "sessionId": session, "state": state}),
+        json!({"positionMs": position_ms, "sessionId": session, "state": state}),
     )
     .await
     .json_ok()
