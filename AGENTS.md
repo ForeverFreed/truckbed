@@ -6,20 +6,21 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 
 ## Hard rules
 
-- **Two toolchains.** Day-to-day work and `dev/truckbed check quick` use the host toolchain: rustup (`rust-toolchain.toml`), Node (`.node-version`) and pnpm (`packageManager`). ffmpeg, the real-tool tests, the license notices and the browser tests run only in the dev image (`dev/truckbed <command>`); Gradle, the Android SDK and the emulator only through `dev/android`. Don't install system packages or global tools without asking the owner.
+- **Two toolchains.** Day-to-day work and `dev/truckbed check host` use the host toolchain: rustup (`rust-toolchain.toml`), Node (`.node-version`) and pnpm (`packageManager`). ffmpeg, the real-tool tests, the license notices and the browser tests run only in the dev image (`dev/truckbed <command>`); Gradle, the Android SDK and the emulator only through `dev/android`. Don't install system packages or global tools without asking the owner.
 - **Separate build folders.** The host builds into `target/`, the dev image into `dev/state/target`. Never point one side at the other's folder: a binary built on one side links that side's libc.
 - **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. TruckBed is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
-- **`dev/truckbed check quick` must pass before every commit that changes code, scripts, tests or build files.** It runs on the host, without Docker: spelling, fmt, clippy (Linux, and the Windows target where its tools are installed), licenses, plugins, tests, codegen drift, UI typecheck/lint (with knip)/build. A commit that only touches prose docs (`*.md`) doesn't need it.
+- **`dev/truckbed check` (the full check) must pass on the final tree of any work that changes code, scripts, tests or build files,** before it is merged into `main` or handed over. A commit that only touches prose docs (`*.md`) doesn't need it.
+- **The full check has two parts.** `check host` runs without Docker: spelling, fmt, clippy (Linux, and the Windows target where its tools are installed), licenses, plugins, tests, codegen drift, UI typecheck/lint (with knip)/build. `check image` runs the Windows-target clippy, real-tool tests, license notices and browser tests in the dev image.
+- **Neither part is a gate by itself.** `check host` is for CI's side-by-side jobs, a contributor without Docker, and several worktrees building at once: each runs it and the specs it touches, and the full check runs once on the merged tree.
 - **A UI change also runs the specs it touches** before the commit: `dev/truckbed ui-e2e tests/<spec>.ts`.
-- **`dev/truckbed check push` must pass before every push,** and is run only then. It is the full check with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs): what CI runs on Linux x86_64 ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
-- **`dev/truckbed check` (the full check) is for work between pushes,** such as a merged branch: the quick check on the host, then `check image` in the dev image (the Windows-target clippy, real-tool tests, license notices, browser tests), on every CPU. It is faster than the push check and doesn't replace it.
+- **`dev/truckbed check push` must pass before every push,** and is run only then. It is the full check with the browser tests in a hosted CI runner's shape (4 workers, held to 4 CPUs): what CI runs on Linux x86_64. A pass of the full check on every CPU doesn't replace it ([decision](docs/decisions.md#full-check-for-everyday-work-push-check-before-a-push)).
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
 
 - **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart, `x-rescan` if existing titles only pick it up from a metadata refresh), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files; the env vars that do exist are listed under *Environment variables* below, and a new one gets added there. A technical setting's `x-docs` link points at a heading in `docs/settings.md`; renaming a heading breaks that link.
-- **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Handlers extract with `crate::extract`, not axum's own types. Every handler carries a `#[utoipa::path]`, so it appears in the contract.
+- **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Handlers extract with `crate::extract`, not axum's own types. Every handler carries a `#[utoipa::path]`, so it appears in the contract. A route's request and answer types live beside it (as in `routes/history.rs`): new ones go there, and one in `dto.rs` moves when it is changed.
 - **UI:** `DESIGN.md` is the source of truth for all UI work, and a living document: change it when the owner changes the design.
   - **Reading order.** Read `DESIGN.md` §0–3 first and finish with the §19 checklist.
   - **Building blocks.** Build from `@/components` (Radix wrappers), CSS Modules over `src/styles/tokens.css`, Lucide icons and React Router.
@@ -92,7 +93,7 @@ Comments are documentation, and the repo is public.
 - **Iterate narrow, finish wide.** While fixing a failing spec, rerun that spec (`dev/truckbed ui-e2e tests/<spec>.ts`), not the whole check. Run the full check once, on the final tree, and the push check (`dev/truckbed check push`) once before the push.
 - **Pixel baselines** are updated with a narrowed run (`dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots`), for every tier, and the PNGs are looked at before they are committed.
 - **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest. Dependabot (`.github/dependabot.yml`) updates them.
-- **Toolchain pins move together.** The Rust version in `rust-toolchain.toml` and the Node major in `.node-version` match the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile`; the quick check fails when they differ.
+- **Toolchain pins move together.** The Rust version in `rust-toolchain.toml` and the Node major in `.node-version` match the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile`; the host part fails when they differ.
 
 ## UI rules
 

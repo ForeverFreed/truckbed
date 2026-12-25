@@ -60,7 +60,7 @@ fi
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
 # The UI build empties dist and writes only the npm packages' license notices; About links to the
-# server's too, so they are written here when missing (after a quick check, say).
+# server's too, so they are written here when missing (after the check's host part alone, say).
 [ -f apps/ui/dist/licenses/third-party-server.html ] || dev/scripts/notices.sh
 dev/scripts/gen-media.sh --ensure "$MEDIA"
 # The test plugin the plugins pages install (tests/plugins.alone.spec.ts), built by dev/scripts/plugins.sh.

@@ -18,9 +18,9 @@ Linux is the main development platform. Install on your machine:
 
 - **rustup.** It reads [`rust-toolchain.toml`](rust-toolchain.toml) and installs the pinned Rust, rustfmt, clippy and targets the first time you run `cargo`.
 - **Node 24** ([`.node-version`](.node-version)) and **pnpm through corepack** (`corepack enable`). The pnpm version comes from `packageManager` in `package.json`.
-- **The MinGW-w64 C compiler** (`x86_64-w64-mingw32-gcc`), optional: without it `dev/truckbed check quick` says it skipped the Windows-target lint, which CI still runs.
+- **The MinGW-w64 C compiler** (`x86_64-w64-mingw32-gcc`), optional: without it `dev/truckbed check host` says it skipped the Windows-target lint, which CI still runs.
 - **`cargo-deny`** at the version `ARG CARGO_DENY` pins in `dev/Dockerfile` (`cargo install --locked cargo-deny@<version>`).
-- **bash**, and **Docker** for the dev container behind `dev/truckbed`. The container holds what depends on the machine: ffmpeg, headless Chromium and the browser tests. You don't install those. The quick check runs without Docker.
+- **bash**, and **Docker** for the dev container behind `dev/truckbed`. The container holds what depends on the machine: ffmpeg, headless Chromium and the browser tests. You don't install those. `dev/truckbed check host`, the half of the check that needs only the toolchain, runs without Docker.
 
 The host builds into `target/` and the container into `dev/state/target`, so don't point one at the other's folder.
 
@@ -37,7 +37,7 @@ Make room for the first run. Measured on Linux x86_64, from empty build folders,
 
 | First run of | Disk | Time |
 |---|---|---|
-| `dev/truckbed check quick` | 14 GB in `target/`, 0.4 GB in `node_modules` | 18 minutes with `CARGO_BUILD_JOBS=4` while other builds ran |
+| `dev/truckbed check host` | 14 GB in `target/`, 0.4 GB in `node_modules` | 18 minutes with `CARGO_BUILD_JOBS=4` while other builds ran |
 | `dev/truckbed image` | 4.3 GB | not measured |
 | `dev/truckbed ui-e2e tests/settings.spec.ts`, after the two above | 2.7 GB in `dev/state/target`, 0.8 GB of crates, 0.7 GB of test browsers | 6 minutes |
 
@@ -48,7 +48,7 @@ The last two are for browser specs, so only for changes that need them. Build fo
 1. Fork the repository and create a branch from `main`.
 2. Make your change, with tests for what it fixes or adds.
 3. Update the docs that describe what you changed, in the same pull request.
-4. Run `dev/truckbed check quick`: formatting, lints, the license check, the Rust tests, codegen drift and the UI build, on your machine. It has to pass. If your change touches the UI, run the browser specs it affects too, after the quick check, which builds the UI they use: `dev/truckbed ui-e2e tests/<spec>.ts`. CI runs the quick check and the dev container's part (the tests that run the real ffmpeg, the license notices and every browser test) on your pull request, so you don't need the full `dev/truckbed check`.
+4. Run `dev/truckbed check`, the full check: formatting, lints, the license check, the Rust tests, codegen drift and the UI build on your machine, then the tests that run the real ffmpeg, the license notices and every browser test in the dev container. It has to pass. Without Docker, `dev/truckbed check host` runs the first half alone, and CI runs both halves on your pull request.
 5. Open a pull request that says what the change does and why. Keep it to one subject; two unrelated fixes are two pull requests.
 
 ## Rules

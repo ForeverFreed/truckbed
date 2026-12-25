@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # Everything CI checks, in one place, so `dev/truckbed check push` locally == CI. Two parts:
-#   check.sh quick    the host part: what needs only the pinned toolchain (rust-toolchain.toml,
-#                     .node-version, packageManager). For each commit. Runs on the host
-#                     (dev/truckbed check quick) and in the dev container alike. It lints the
+#   check.sh host     the host part: what needs only the pinned toolchain (rust-toolchain.toml,
+#                     .node-version, packageManager). Runs on the host
+#                     (dev/truckbed check host) and in the dev container alike. It lints the
 #                     Windows build where that lint's tools are installed, and otherwise says
 #                     that it skipped it.
 #   check.sh image    the dev image part: the Windows lint (required here), the tests that run
 #                     the real ffmpeg and ffprobe, the license notices and the browser tests.
 #                     Runs only in the dev container (dev/truckbed check image), and builds
 #                     everything it uses itself.
-#   check.sh docs     only the two checks of the quick check that read the docs: the spelling,
+#   check.sh docs     only the two checks of the host part that read the docs: the spelling,
 #                     and the settings' help links naming headings that exist. CI runs it for a
 #                     change that touches only docs (dev/truckbed check docs).
 #   check.sh          both parts, one after the other, in the dev container.
-# The full check is `dev/truckbed check`: the quick check on the host, then the image part in the
-# dev container, on every CPU. What must pass before a push is `dev/truckbed check push`: the same,
-# with the browser tests in a hosted CI runner's shape (dev/scripts/ui-e2e.sh).
+# The full check is `dev/truckbed check`: the host part on the host, then the image part in the
+# dev container, on every CPU. It must pass before work is merged. What must pass before a push is
+# `dev/truckbed check push`: the same, with the browser tests in a hosted CI runner's shape
+# (dev/scripts/ui-e2e.sh). The host part alone is for CI's jobs, a machine without Docker and
+# several worktrees building at once.
 # A part that passes ends by deleting build output no build has used for a week
 # (dev/scripts/prune-target.sh), so the build folder doesn't keep every old version of every crate.
 set -euo pipefail
@@ -23,12 +25,12 @@ cd "$(dirname "$0")/../.."
 
 mode="${1:-full}"
 case "$mode" in
-    full | quick | image | docs) ;;
-    *) echo "usage: check.sh [quick|image|docs]" >&2; exit 2 ;;
+    full | host | image | docs) ;;
+    *) echo "usage: check.sh [host|image|docs]" >&2; exit 2 ;;
 esac
 
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
-skipped() { printf '\n\033[1;33m==> skipped by the quick check: %s\033[0m\n' "$*"; }
+skipped() { printf '\n\033[1;33m==> skipped by the host part: %s\033[0m\n' "$*"; }
 
 # The Windows lint is clippy for x86_64-pc-windows-gnu: it lints the cfg(windows) code the Linux
 # build never compiles (and flags what only cfg(unix) code uses). CI's Windows job (MSVC) is the one
@@ -48,7 +50,7 @@ windows_lint() {
     step "clippy (Windows target, x86_64-pc-windows-gnu)"
     cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 }
-# Why the quick check left the Windows lint out; empty when it ran.
+# Why the host part left the Windows lint out; empty when it ran.
 windows_skip=
 
 spelling() {
@@ -67,7 +69,7 @@ docs_part() {
     grep -q '^test result: ok\. 1 passed' <<<"$out" || { echo "the test $test didn't run" >&2; exit 1; }
 }
 
-quick_part() {
+host_part() {
     step "toolchain versions (rust-toolchain.toml and .node-version against the Dockerfiles)"
     local rust node file found v mismatch=0
     rust="$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' rust-toolchain.toml)"
@@ -195,12 +197,12 @@ prune() {
 }
 
 case "$mode" in
-    quick)
-        quick_part
+    host)
+        host_part
         prune
         [ -z "$windows_skip" ] || skipped "the Windows lint (clippy for x86_64-pc-windows-gnu): $windows_skip"
         skipped "tests that need real tools, third-party license notices, UI end-to-end (the dev image part: dev/truckbed check image, or the specs your change touches: dev/truckbed ui-e2e tests/<spec>.ts)"
-        step "quick check passed (dev/truckbed check push runs before a push, and CI runs the same)"
+        step "host part passed (the full check is dev/truckbed check; before a push, dev/truckbed check push)"
         ;;
     image)
         image_part
@@ -213,7 +215,7 @@ case "$mode" in
         step "docs checks passed"
         ;;
     full)
-        quick_part
+        host_part
         image_part
         prune
         step "all checks passed"

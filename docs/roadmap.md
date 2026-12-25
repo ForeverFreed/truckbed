@@ -16,10 +16,7 @@ When work changes the status of an area, update this file in the same commit.
 
 ## Audit: medium findings *(planned)*
 
-A plan, not started. An audit in December 2026 left medium findings open, of which this plan still holds 16; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
-
-**Still to settle**
-- Wave 4's simplifications are each proposed before they are done.
+What is left of a plan. An audit in December 2026 left medium findings open, of which this plan still holds 14; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
 
 **Wave 2: what is left of it**
 - **The bulk bar after the whole list** (`apps/ui/src/components/BulkBar.tsx`): after selecting a title, a keyboard user tabs through every other card to reach "Mark watched". It waits for a decision on whether a list is one tab stop. UICOMP-021.
@@ -27,10 +24,13 @@ A plan, not started. An audit in December 2026 left medium findings open, of whi
 **Wave 4: cuts, simplifications and docs** (each cut is its own commit)
 - **Four themes** ([decision](decisions.md#themes)): TruckBed Dark, Light, Midnight and Aurora. SCOPE-007.
 - **The Android shell out of the tree** ([decision](decisions.md#android-shell)): tagged, removed, and its open problems (stuck on a server with no way back to the picker, Connect anyway after a redirect, the dev server without sample media, the build that fails without a message) written under [Desktop and mobile apps](#desktop-and-mobile-apps) for when it returns. SCOPE-013, TSLOGIC-024, TSLOGIC-025, E2EBUILD-014.
-- **Simplifications, proposed first:** a list setting with one possible effect, two settings that end a paused playback, the number of settings, three files that became catch-alls, `DESIGN.md`'s length. SCOPE-017, SCOPE-018, SCOPE-019, SCOPE-030, SCOPE-034.
-- **Docs:** what `DESIGN.md` and two decisions describe that isn't built or was retired, the compatibility policy's start, and "built, untried" as a status in the README. DOCS-004, DOCS-005, DOCS-006, SCOPE-002, SCOPE-011.
+- **Settings** ([an owner's choice](decisions.md#a-setting-is-an-owners-choice)): `hardware_encode_off` removed, four engine values made constants, and only the paused timeout ends a paused playback. SCOPE-017, SCOPE-018, SCOPE-019.
+- **Leftovers from before a release** ([policy](decisions.md#api-and-bridge-compatibility-policy)): the old account and role fields, the retired settings key and the old sort name removed; the policy says when it starts. SCOPE-002.
+- **`crates/db/src/items.rs` split** into files, images and filter modules, with no change in behavior. SCOPE-030.
+- **`DESIGN.md` cut** to principles, tokens, component contracts and rules that span screens, about a third of its length; what it describes that isn't built moves here. SCOPE-034, DOCS-004.
+- **Docs:** "built, untried" as a status in the README. SCOPE-011.
 
-**After each wave:** the quick check and `dev/truckbed check image` on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
+**After each wave:** the full check on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
 
 ## Status
 
@@ -390,12 +390,12 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **TB-027** (`apps/ui/scripts/check-budget.mjs`). The header of `check-budget.mjs` still calls the account JS class "PROPOSED, pending a decision" although the script reports it like the others; settle the open question in `docs/roadmap.md` and drop the wording.
 - **TB-045** (`crates/api/src/routes/items.rs`, `apps/ui/tests/power.spec.ts`). Marking many titles at once (`POST /items/bulk/played`) writes them one transaction at a time; 260 titles took 5 s on a loaded machine, and the multi-select test then fails waiting for its toast in a narrowed run (5 s; the full run allows 15 s). Write them in one transaction.
 - **TB-046** (`apps/ui/playwright.config.ts`). The pixel comparison's threshold of 0.01 was measured on one machine: a hosted runner that draws slightly differently would show it on its first run. `maxDiffPixelRatio: 0.002` still lets a wrong color pass on a small area, and a wrong accent on Home isn't caught. The wait for the sample libraries (60 s) failed once on a loaded machine.
-- **TB-044** (`dev/truckbed`). Reported while fixing, not re-checked: `dev/truckbed server` started right after a quick check serves a UI build without the server's license notices, so About's link to them is broken until `dev/truckbed ui` has run. Add the notices as the browser tests do. The CI changes of December 2026 (the docs-only job, the queue of pushes, what publishing waits for) are proven only by the first push that carries them.
+- **TB-044** (`dev/truckbed`). Reported while fixing, not re-checked: `dev/truckbed server` started right after `dev/truckbed check host` serves a UI build without the server's license notices, so About's link to them is broken until `dev/truckbed ui` has run. Add the notices as the browser tests do. The CI changes of December 2026 (the docs-only job, the queue of pushes, what publishing waits for) are proven only by the first push that carries them.
 - **TB-043** (`apps/capacitor/build.sh`). `dev/android build` fails without a message when the host's pnpm made `node_modules`: the container's `pnpm install` wants to remove the folder, has no terminal to ask on, and its output is thrown away. Show pnpm's errors, and settle how the host and the container share `node_modules` (the same pnpm on both sides, or the container's own folder). Until then, run Gradle directly: `dev/android sh 'cd apps/capacitor/android && ./gradlew --no-daemon assembleDebug'`.
 - **TB-036** (`.github/workflows/ci.yml`). The `image` job pushes the multi-arch image on a `v*` tag, but asks for no SBOM, provenance or signature, and nothing creates a GitHub release. Turn on provenance and SBOM and add the release step, once the tag scheme and signing are decided. Its `docker/metadata-action` tags and labels haven't run yet: check them on the first tag push.
 
 **Tooling to consider**
-- `cargo-machete` in the quick check, so an unused crate dependency fails the check instead of waiting for a review (knip already does this for the UI). It needs the tool on the host and in both Dockerfiles.
+- `cargo-machete` in the host part, so an unused crate dependency fails the check instead of waiting for a review (knip already does this for the UI). It needs the tool on the host and in both Dockerfiles.
 
 ### Documentation
 

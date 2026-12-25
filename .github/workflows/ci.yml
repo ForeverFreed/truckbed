@@ -6,14 +6,14 @@ name: CI
 # - the Linux checks, the Windows job and a test build of the release image run on every other
 #   push to main and PR, on version tags and on demand; the Windows job also runs weekly, so a
 #   new toolchain or runner image shows up without a push;
-# - the quick check (lints, Rust tests, codegen drift, the UI build) runs on x86_64 and aarch64,
+# - the host part (lints, Rust tests, codegen drift, the UI build) runs on x86_64 and aarch64,
 #   on the runner's own toolchain; the dev image part (the tests that run the real ffmpeg, the
 #   license notices, the browser tests) runs on x86_64 only, since it exercises the UI and the
 #   tools, not the architecture;
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
 #   for version tags (v*) and on demand, and only when every job above has passed.
-# `dev/truckbed check push` runs the same Linux checks locally before every push (the quick check
+# `dev/truckbed check push` runs the same Linux checks locally before every push (the host part
 # on the host, then the dev image part, with the browser tests in a runner's shape), and lints the
 # Windows build, which the Windows job here builds and tests. The Rust and Node versions come from rust-toolchain.toml and .node-version.
 # Actions are pinned by commit, with the version in a comment.
@@ -93,7 +93,7 @@ jobs:
   # The full jobs' `if`s start with `!cancelled()`, so they also run when `changes` fails: a
   # skipped job would satisfy a required check.
 
-  # `dev/truckbed check quick`, as on a developer's machine: the toolchain the repo pins, installed
+  # `dev/truckbed check host`, as on a developer's machine: the toolchain the repo pins, installed
   # on the runner, and no container.
   check:
     needs: changes
@@ -139,7 +139,7 @@ jobs:
           node-version-file: .node-version
       # pnpm, at the version package.json's packageManager names.
       - run: corepack enable
-      - run: dev/truckbed check quick
+      - run: dev/truckbed check host
 
   # `dev/truckbed check image`: what depends on the machine, in the dev image, so its ffmpeg,
   # fonts and browser libraries are the ones the baselines were made with. It builds all it

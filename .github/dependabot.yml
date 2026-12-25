@@ -31,7 +31,7 @@ updates:
         patterns: ["*"]
   # dev/Dockerfile and docker/Dockerfile share their base images (Rust, Node, Debian), so
   # they move together. rust-toolchain.toml and .node-version name the same versions and the
-  # quick check compares them, so a pull request that moves Rust or Node needs the pin file
+  # check's host part compares them, so a pull request that moves Rust or Node needs the pin file
   # changed with it.
   - package-ecosystem: docker
     directories: ["/dev", "/docker"]

@@ -179,6 +179,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Messages reach the player in its progress answer.** They are kept with the playback (the newest five), so a change of stream doesn't lose one; an event to the viewer (`playback_message`, without the text) makes the player report at once.
 - **Stop takes an optional message.** The viewer of a stopped playback sees it with the "stopped" notice.
 - **Paused too long:** `playback.paused_timeout_minutes` (default 0, off) ends a playback paused for longer, and the player says why.
+- **Only that setting ends a paused playback** *(planned)*: a paused converted stream stops its encoder when nothing asks for segments, and the playback stays until the paused timeout, or for good when that is 0. Playing again starts the encoder where the viewer is.
 - **The shutdown text** is the setting `playback.shutdown_message`; empty, players get a standard sentence.
 - **Shutdown message:** when the server stops or restarts it tells every player, with the owner's text if one is set. The server doesn't wait for it to be read; the message stays on the player until the server answers again.
 - **Rejected:** messages to accounts that aren't playing anything; a wait before shutdown, configurable or fixed.
@@ -225,15 +226,15 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-03*
 
-- **Decision:** `transcoding.max_transcodes` counts videos being converted, not ffmpeg processes. A transcode holds a slot from start to end; a remux takes one only while a lower quality of its ladder is encoded. A session runs at most two encoders (the quality playing and the one being switched to); a third stops the one asked for least recently.
+- **Decision:** the server counts videos being converted, not ffmpeg processes, against two caps: `transcoding.max_cpu_transcodes` for videos the software encoder converts and `transcoding.max_gpu_transcodes` for videos the graphics card encodes. A transcode holds a slot from start to end; a remux takes one only while a lower quality of its ladder is encoded. A session runs at most two encoders (the quality playing and the one being switched to); a third stops the one asked for least recently.
 - **Per user:** `transcoding.max_transcodes_per_user` (default 3, 0 for none) is how many of those slots one account may hold, so one person can't take them all.
 - **Why:** a count of sessions let remuxes encode for free, and a check followed by an await let simultaneous starts all pass. Slots are taken in one step (`crates/transcode/src/slots.rs`).
 - **Rejected:** one slot per ffmpeg process. A quality switch briefly needs two encoders, so a full server couldn't switch quality at all.
 - **Refused, not queued:** a start over either limit gets 503 with `Retry-After`.
 - **Replacing a session:** a playback request can name the caller's session it replaces (`replacesSession`). That one ends first, so changing quality, audio or burned-in subtitles needs no second slot.
-- **A cap per encoder kind:** `transcoding.max_cpu_transcodes` for videos the software encoder converts and `transcoding.max_gpu_transcodes` for videos the graphics card encodes. A video counts by the encoder it starts with. The per-user cap counts both. A video whose encoder falls back to software keeps the slot it holds.
+- **A video counts by the encoder it starts with.** The per-user cap counts both kinds. A video whose encoder falls back to software keeps the slot it holds.
 - **A full kind is refused:** with every graphics-card slot taken the next such transcode gets 503, even when a software slot is free. Rejected: running it on the software encoder, and a setting to choose.
-- **The old key** `transcoding.max_transcodes` in a `truckbed.toml` still starts the server: it sets both caps and is dropped at the next save.
+- **The old key** `transcoding.max_transcodes` in a `truckbed.toml` still starts the server: it sets both caps and is dropped at the next save. It goes with the other leftovers from before the first release *(planned, [policy](#api-and-bridge-compatibility-policy))*.
 
 ### Every playback is a session
 
@@ -268,6 +269,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A codec the GPU can't do** is listed grayed out with the reason, not hidden.
 - **Decoding off** for a codec decodes it on the CPU and still encodes on the GPU.
 - **Encoding** has a switch for each codec the server encodes to, which is H.264 only. Off, video is converted by the software encoder, which also decodes on the CPU.
+- **Encoding loses its switch** *(planned)*: with one codec to encode to, turning it off is what "Processor only" already does. `transcoding.hardware_encode_off` goes until the server encodes a second codec; the decoding switches stay, since they work around driver faults.
 - **Consequences:** the settings take codec names from one list (`VideoCodec`) that the backends' tables are written in, and refuse any other name. The hardware report lists every codec in it with what the card can do, so the page draws the switches without knowing the backends. With encoding off, the report still describes the card and says HDR is tone-mapped on the processor.
 
 ### Scans are quick; the index is separate
@@ -513,7 +515,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-11-30*
 
 - **Decision:** [`DESIGN.md`](../DESIGN.md) decides the UI. Where another doc disagrees, it wins.
-- **Look:** dark only for v1, [the logo's red](#the-accent-is-a-fill-and-a-text-color) as the accent, Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons. [Themes](#themes) come after v1.
+- **Look:** [the logo's red](#the-accent-is-a-fill-and-a-text-color) as the accent, Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons, and [built-in and custom themes](#themes), dark and light.
+- **What it holds** *(planned)*: principles, tokens, component contracts and rules that span more than one screen. One screen's copy and layout live in the components, the strings files and the tests, not in prose that repeats them. What isn't built is on the roadmap, not in `DESIGN.md`.
 - **Stack:** React Router, TanStack Query, react-i18next, Radix Primitives behind our own wrappers, and CSS Modules over one global token file.
 - **Scope:** desktop, tablet, phone and TV (10-foot) are all v1 requirements.
 
@@ -556,6 +559,15 @@ Several controls were told apart only by a faint fill or by color, under the con
 - **More contrast and forced colors are built.** `prefers-contrast: more` strengthens edges and makes secondary text main text. `forced-colors` gives what only a fill draws (switch, slider, progress, selection, highlight) an edge in system colors.
 - **The theme rules cover the pairs these marks rely on**, so a custom theme is checked for them too.
 
+### A setting is an owner's choice
+
+*2026-12-25*
+
+- **Decision:** a value is a setting when a server's owner has a reason to change it for their hardware, network or household. A value only the developer would tune is a constant in the code.
+- **Four settings become constants** *(planned)*: the streaming segment length, how far conversion runs ahead of the player, how long a converted stream's encoder waits for requests, and the seconds between two system measurements.
+- **Kept as settings,** because owners differ on them: the shutdown grace period, files analyzed at once, how long a playback must run to count as watched, how far Continue watching looks back, and the web app folder.
+- **Why:** every setting is a combination nobody tests, and two of these constrained each other. "Change every setting in one interface" doesn't make every constant a setting.
+
 ### Size budgets are report-only
 
 *2026-11-30, amended 2026-12-01 and 2026-12-02*
@@ -579,6 +591,7 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 *2026-12-02. The principle is decided; the numbers are proposed ([open question](roadmap.md#open-questions)).*
 
+- **In force from the first tagged release** *(planned)*: until then a breaking change is free, and what was kept for clients that never existed goes: the account and role fields from before roles were configurable, the retired `transcoding.max_transcodes` key and the UI's old `sort=year`. The migrations stay as they are, so a database made by any commit still opens.
 - **HTTP API:** `/api/v1` changes are additive only (new endpoints, optional fields, enum values clients must tolerate). Removing or changing meaning needs a deprecation of at least two minor releases or six months, whichever is longer, ending in `/api/v2`.
 - **Discovery** *(planned)*: the public `GET /system/info` reports the supported API version range and feature flags, so clients check features instead of versions.
 - **Client identification** *(planned)*: clients send their kind and version in a header; the server can refuse one below a minimum version with a clear error code.
@@ -646,7 +659,7 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 *2026-12-02, amended 2026-12-03*
 
-- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64 and aarch64: `dev/truckbed check quick` with the pinned toolchain installed on the runner; x86_64 also `dev/truckbed check image` in the dev image, the browser and real-tool tests, which exercise the UI and ffmpeg and not the architecture), the Windows job (clippy, build, tests, with the toolchain from `rust-toolchain.toml`) and a test build of the release image for amd64, which is started once and must report healthy.
+- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64 and aarch64: `dev/truckbed check host` with the pinned toolchain installed on the runner; x86_64 also `dev/truckbed check image` in the dev image, the browser and real-tool tests, which exercise the UI and ffmpeg and not the architecture), the Windows job (clippy, build, tests, with the toolchain from `rust-toolchain.toml`) and a test build of the release image for amd64, which is started once and must report healthy.
 - **Weekly:** the Windows job and the advisory lookup, which also runs on version tags and on demand.
 - **Publishing:** the release image (amd64 + arm64) is pushed only for `v*` tags and on demand, so nothing is published from `main`.
 - **Every push to `main` gets a result:** up to 100 pushes wait their turn behind the run in progress. Only a pull request's newer push cancels its older run.
@@ -654,14 +667,15 @@ Several controls were told apart only by a faint fill or by color, under the con
 - **Why:** Windows is a supported platform and the Linux check only lints its `cfg(windows)` code (clippy for `x86_64-pc-windows-gnu`), without building or running it; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
 - **Updates:** Dependabot (`.github/dependabot.yml`) opens weekly pull requests for crates, npm packages, the pinned actions and the base images.
 
-### Quick check per commit, full check per push
+### Full check for everyday work, push check before a push
 
-- **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the license notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full check (the quick check, then `check image` in the dev image) runs before a push as `dev/truckbed check push`, and CI runs the same two parts.
-- **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
-- **Consequences:** a regression only the browser tests or the real-tool tests see can sit in local commits until the push. Find it then and fix it in a new commit.
-- **The Windows lint needs no setup from contributors:** the quick check runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
+- **Decision:** two checks are rules. `dev/truckbed check` (the full check: the host part, then `check image` in the dev image) must pass on the final tree of a piece of work, before it is merged into `main` or handed over. `dev/truckbed check push`, the same in a CI runner's shape, must pass before a push. CI runs the same two parts.
+- **Why:** on every CPU the full check is short enough to run for each piece of work, and it finds what only the browser tests or the real-tool tests see before that reaches `main`. A fast check as the only gate let such regressions sit in local commits until the push.
+- **No check gates a single commit.** Commits on the way run the tests and browser specs they touch, so a commit inside a piece of work may not pass the full check alone.
+- **The host part is not a gate by itself.** `dev/truckbed check host` (everything except the real-tool tests, the license notices and the browser tests; no Docker) stays for three uses: CI's Linux jobs, which run the two parts side by side; a contributor without Docker; and several worktrees building at once, where each runs it with the specs it touches and the full check runs once on the merged tree.
+- **The Windows lint needs no setup from contributors:** the host part runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
 - **The full check has two shapes.** `dev/truckbed check` uses every CPU for the browser tests (8 workers), for checking merged work between pushes. `dev/truckbed check push` gives them a hosted CI runner's shape (4 workers, held to 4 CPUs), so load and order match CI; it takes about twice as long and runs once, right before a push. A pass on every CPU doesn't stand in for it: tests that only fail under a runner's load have reached CI that way.
-- **Contributors run the quick check;** CI runs the dev image part on the pull request. The push check stays the maintainer's rule.
+- **Contributors run the full check, or the host part without Docker;** CI runs both parts on the pull request. The push check stays the maintainer's rule.
 - **Docs-only changes get a small CI job:** spelling, and the test that every setting's help link names a heading that exists.
 - **The pixel comparison has an explicit per-pixel threshold** (0.01), low enough that a background, accent or text color a few steps off fails, shown by tests that change one.
 
@@ -669,13 +683,13 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 *2026-12-09*
 
-- **Decision:** day-to-day work and the quick check use rustup, Node and pnpm on the developer's machine, pinned by `rust-toolchain.toml`, a Node version file and `packageManager`.
-- **The dev image stays for what depends on the machine:** the browser tests (pixel baselines, the Chromium 85 smoke) and the tests that run the real ffmpeg and ffprobe. The full check is the quick check on the host plus those in the image.
-- **CI** runs the quick check with the pinned toolchain installed on the runner, on x86_64 and aarch64, and the browser and real-tool tests in the dev image on x86_64.
+- **Decision:** day-to-day work and the host part use rustup, Node and pnpm on the developer's machine, pinned by `rust-toolchain.toml`, a Node version file and `packageManager`.
+- **The dev image stays for what depends on the machine:** the browser tests (pixel baselines, the Chromium 85 smoke) and the tests that run the real ffmpeg and ffprobe. The full check is the host part plus those in the image.
+- **CI** runs the host part with the pinned toolchain installed on the runner, on x86_64 and aarch64, and the browser and real-tool tests in the dev image on x86_64.
 - **Android:** `dev/android` keeps the SDK, Gradle and the emulator in their containers. Its throwaway server is built in the dev image, by `dev/android server` itself.
 - **Why:** a host toolchain is what Rust contributors expect, and editors and incremental builds work without a container in between. Text rendering follows the machine's FreeType, fontconfig and fonts, so pixel baselines taken on one machine fail on another; the real-tool tests should run the ffmpeg the release image ships ([Debian 13](#debian-13-base)). CI has to run what contributors run, or the host path breaks unnoticed. The Android SDK has no single pin file, and its container keeps its adb server apart from the developer's own.
 - **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version); keeping all of CI in the dev image (the host path would go untested); the Android SDK on the host.
-- **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml` and in the `FROM rust:` lines of the two Dockerfiles, and the quick check fails when they differ, so a Dependabot bump of the base images needs the pin file bumped in the same pull request. The same holds for Node and `.node-version`.
+- **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml` and in the `FROM rust:` lines of the two Dockerfiles, and the host part fails when they differ, so a Dependabot bump of the base images needs the pin file bumped in the same pull request. The same holds for Node and `.node-version`.
 
 ### Dependency licenses and advisories
 

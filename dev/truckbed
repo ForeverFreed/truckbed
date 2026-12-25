@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# TruckBed's dev entry point. The quick check runs on the host toolchain (rustup, Node and pnpm,
+# TruckBed's dev entry point. The check's host part runs on the host toolchain (rustup, Node and pnpm,
 # pinned by rust-toolchain.toml, .node-version and packageManager); everything else runs in the
 # dev container, whose image (dev/Dockerfile) adds ffmpeg and headless Chromium.
 #   dev/truckbed image               -> build the dev image
-#   dev/truckbed check quick         -> on the host: fmt, clippy, licenses, plugins, tests, codegen drift,
+#   dev/truckbed check host          -> on the host: fmt, clippy, licenses, plugins, tests, codegen drift,
 #                                       UI typecheck/lint/build/budget (no Docker). The Windows-target
 #                                       clippy runs where its tools are installed
 #   dev/truckbed check image         -> in the container: the Windows-target clippy, the real-tool tests,
@@ -11,8 +11,8 @@
 #                                       itself
 #   dev/truckbed check docs          -> on the host: the two checks that read the docs (spelling, the
 #                                       settings' help links), as CI runs them for a docs-only change
-#   dev/truckbed check               -> the full check: the quick check on the host, then the image part,
-#                                       on every CPU. For work between pushes
+#   dev/truckbed check               -> the full check: the host part on the host, then the image part,
+#                                       on every CPU. Before work is merged
 #   dev/truckbed check push          -> the full check as CI runs it: the browser tests take a hosted
 #                                       runner's shape (4 workers, on 4 CPUs). Before a push
 #   dev/truckbed ui-e2e [args]       -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built);
@@ -46,7 +46,7 @@ case "${1:-}" in
         exec docker build --network host --label "$HASH_LABEL=$(dockerfile_hash)" -t "$IMAGE" - <"$DEV_DIR/Dockerfile"
         ;;
     check)
-        if [[ "${2:-}" == quick || "${2:-}" == docs ]]; then
+        if [[ "${2:-}" == host || "${2:-}" == docs ]]; then
             exec "$DEV_DIR/scripts/check.sh" "$2"
         fi
         ;;
@@ -118,11 +118,11 @@ case "${1:-}" in
                     shape=(-e E2E_RUNNER_SHAPE=1)
                     passed="all checks passed, with the browser tests in a CI runner's shape"
                 fi
-                "$DEV_DIR/scripts/check.sh" quick
+                "$DEV_DIR/scripts/check.sh" host
                 docker run "${common[@]}" "${shape[@]}" "$IMAGE" dev/scripts/check.sh image
                 printf '\n\033[1;35m==> %s\033[0m\n' "$passed"
                 ;;
-            *) echo "usage: dev/truckbed check [quick|image|docs|push]" >&2; exit 2 ;;
+            *) echo "usage: dev/truckbed check [host|image|docs|push]" >&2; exit 2 ;;
         esac
         ;;
     codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
@@ -147,6 +147,6 @@ case "${1:-}" in
             -e TRUCKBED_API_PROXY="${TRUCKBED_API_PROXY:-http://host.docker.internal:8420}" \
             "$IMAGE" pnpm --filter @truckbed/ui dev --host 0.0.0.0 "$@"
         ;;
-    "") echo "usage: dev/truckbed <image|check [quick|image|docs|push]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
+    "") echo "usage: dev/truckbed <image|check [host|image|docs|push]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
     *) run "$IMAGE" "$@" ;;
 esac
