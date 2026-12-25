@@ -38,6 +38,22 @@ type Tier = "xs" | "md" | "lg" | "tv";
 export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
   // Touch input: a phone.
   { tiers: ["xs"], specs: ["touch.spec.ts"] },
+  // The same through a form's dialog or a menu, both a sheet at the bottom of a phone's screen, over
+  // its tab bar: the form most in their way.
+  {
+    tiers: ["xs"],
+    specs: [
+      "add-destination.spec.ts",
+      "add-library.spec.ts",
+      "add-to-playlist.spec.ts",
+      "add-user.spec.ts",
+      "folder-picker.spec.ts",
+      "forms.spec.ts",
+      "invites.spec.ts",
+      "marks.spec.ts",
+      "plugin-approval.spec.ts",
+    ],
+  },
   // The same touch targets, on a tablet.
   { tiers: ["md"], specs: ["touch-tablet.spec.ts"] },
   // The player's engine and messages to players: the same at every tier.
