@@ -37,6 +37,7 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
   color: var(--text-2);
@@ -92,6 +93,7 @@
   justify-content: center;
   min-block-size: var(--space-9);
   padding: var(--space-5);
+  border: var(--tone-edge);
   border-radius: var(--radius-lg);
   background: var(--surface-1);
 }

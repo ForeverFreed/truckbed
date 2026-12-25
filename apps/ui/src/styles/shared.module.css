@@ -91,3 +91,10 @@
     transform: rotate(360deg);
   }
 }
+
+/* Forced colors: the mark on a row a link points at is an edge. */
+@media (forced-colors: active) {
+  .highlight::before {
+    border: var(--focus-ring) solid Highlight;
+  }
+}

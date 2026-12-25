@@ -196,3 +196,22 @@
   inline-size: var(--control-lg);
   block-size: var(--control-lg);
 }
+
+/* Forced colors: a button's fill is gone, so it gets an edge. A filled one keeps its fill, in the
+   system's colors, without the backing the browser paints behind text. */
+@media (forced-colors: active) {
+  .button,
+  .iconButton {
+    border: var(--tone-edge);
+  }
+
+  .primary,
+  .dangerSolid {
+    forced-color-adjust: none;
+  }
+
+  /* The gap that shows the spinner turning; a transparent edge would be drawn. */
+  .spinner {
+    border-block-start-color: Canvas;
+  }
+}

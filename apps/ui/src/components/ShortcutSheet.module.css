@@ -51,6 +51,7 @@
 .key {
   min-inline-size: var(--space-5);
   padding: 0 var(--space-1);
+  border: var(--tone-edge);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-1);

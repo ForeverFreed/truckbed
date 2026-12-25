@@ -29,6 +29,8 @@ export function colorsOf(theme: ThemeLook): ThemeColors {
   const probe = document.createElement("div");
   probe.setAttribute("data-theme", theme.id);
   probe.hidden = true;
+  // Forced colors (DESIGN.md §13) would put the system's in place of the theme's.
+  probe.style.forcedColorAdjust = "none";
   document.body.append(probe);
   const style = getComputedStyle(probe);
   const colors = {} as ThemeColors;

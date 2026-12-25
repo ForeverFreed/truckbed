@@ -312,3 +312,21 @@
     display: none;
   }
 }
+
+/* Forced colors: a selected row's fill and shadow are gone; the edge is drawn instead. */
+@media (forced-colors: active) {
+  .selectedRow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    inline-size: var(--selection-ring);
+    background: Highlight;
+
+    [dir="rtl"] & {
+      left: auto;
+      right: 0;
+    }
+  }
+}

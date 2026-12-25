@@ -35,6 +35,7 @@
   max-block-size: var(--radix-select-content-available-height);
   overflow-y: auto;
   padding: var(--space-1);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);
@@ -105,5 +106,18 @@
   .trigger,
   .item {
     min-block-size: var(--hit-min);
+  }
+}
+
+/* Forced colors: the highlighted one is filled in the system's highlight color, and all in it follows. */
+@media (forced-colors: active) {
+  .item[data-highlighted] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .item[data-highlighted] * {
+    color: inherit;
   }
 }

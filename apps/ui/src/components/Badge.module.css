@@ -86,3 +86,26 @@
     justify-content: center;
   }
 }
+
+/* Forced colors: badges and chips have an edge in place of their fill; a chip that is on is filled. */
+@media (forced-colors: active) {
+  .badge {
+    outline: var(--tone-edge);
+  }
+
+  .chip {
+    border: var(--tone-edge);
+  }
+
+  .toggle[aria-pressed="true"],
+  .active {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .toggle[aria-pressed="true"] .count,
+  .active .count {
+    color: inherit;
+  }
+}

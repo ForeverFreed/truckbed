@@ -83,6 +83,7 @@
   z-index: var(--z-base);
   margin-block-end: var(--space-1);
   padding: var(--space-1) var(--space-2);
+  border: var(--tone-edge);
   border-radius: var(--radius-sm);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);
@@ -97,5 +98,12 @@
     left: auto;
     right: clamp(var(--space-6), var(--hover), calc(100% - var(--space-6)));
     transform: translateX(50%);
+  }
+}
+
+/* Forced colors: the track is an outline, filled up to the value. */
+@media (forced-colors: active) {
+  .track {
+    outline: var(--tone-edge);
   }
 }

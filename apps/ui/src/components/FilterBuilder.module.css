@@ -3,6 +3,7 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
+  border: var(--tone-edge);
   border-radius: var(--radius-md);
   background: var(--surface-1);
 }

@@ -14,6 +14,7 @@
   overflow-y: auto;
   transform: translate(-50%, -50%);
   padding: var(--space-5);
+  border: var(--tone-edge);
   border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);

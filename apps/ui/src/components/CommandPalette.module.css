@@ -16,6 +16,7 @@
   flex-direction: column;
   inline-size: min(var(--palette-w), calc(100vw - var(--space-6)));
   max-block-size: 72vh;
+  border: var(--tone-edge);
   border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-float);
@@ -179,4 +180,12 @@
   border-block-start: var(--hairline) solid var(--border);
   color: var(--text-2);
   font: var(--text-small);
+}
+
+/* Forced colors: the highlighted option's fill and shadow are gone. */
+@media (forced-colors: active) {
+  .active {
+    outline: var(--focus-ring) solid Highlight;
+    outline-offset: calc(var(--focus-ring) * -1);
+  }
 }
