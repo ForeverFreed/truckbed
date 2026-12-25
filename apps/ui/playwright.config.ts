@@ -79,6 +79,26 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
   },
   // Remote control and TV-mode render profiling.
   { tiers: ["tv"], specs: ["dpad.spec.ts", "perf.spec.ts"] },
+  // Two forms: a phone's (tab bar, page list for a sub-nav, sheet for a menu, tap) and everyone else's.
+  // The pages themselves are audited at every tier by ui.spec.ts; these add a state of one.
+  {
+    tiers: ["xs", "lg"],
+    specs: [
+      "accounts.spec.ts",
+      "announcements.spec.ts",
+      "browse.spec.ts",
+      "codecs.spec.ts",
+      "languages.spec.ts",
+      "look-contrast-modes.spec.ts",
+      "look-fields.spec.ts",
+      "notifications.spec.ts",
+      "settings-areas.spec.ts",
+      "settings-import.spec.ts",
+      "settings-secret.spec.ts",
+      "settings.spec.ts",
+      "themes.spec.ts",
+    ],
+  },
 ];
 /** Pure logic, no page and no server: the `logic` project runs these once, in the tier phase. */
 export const LOGIC = [
