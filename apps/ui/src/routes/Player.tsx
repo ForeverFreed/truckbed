@@ -52,6 +52,9 @@ const ENGINE_EVENTS = ["ready", "pause", "play", "seeked", "seeking", "ended", "
 /** Burned-in subtitle timing restarts the stream this long after the last step. */
 const OFFSET_SETTLE_MS = 800;
 
+/** The controls hide this long after the last input while playing (DESIGN.md §8). */
+const HIDE_CONTROLS_MS = 3000;
+
 const NO_LEVELS: readonly PlayerLevel[] = [];
 
 /** What the viewer picked. Audio, quality and burned-in subtitles shape the stream: changing them starts a new session. */
@@ -153,6 +156,11 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const triedTranscode = useRef(false);
   /** `pointer`: a mouse or a pen. */
   const lastInput = useRef<"pointer" | "touch" | "key">("pointer");
+  /**
+   * When the controls' `HIDE_CONTROLS_MS` started (`performance.now()`): the last input, or what
+   * else starts them. Outside state, because a mouse on the move writes it by the hundred.
+   */
+  const activeAt = useRef(0);
   const [params] = useSearchParams();
   const user = useUser();
   // Playing from a playlist (`?playlist=`): the player holds it as its queue, and the queue's
@@ -691,6 +699,13 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     chapters: info?.chapters ?? file?.chapters ?? [],
   };
 
+  /** Input (not a finger's, which has its tap): the controls show, for `HIDE_CONTROLS_MS` from here. */
+  const showControls = () => {
+    activeAt.current = performance.now();
+    // Already `false` while they show, which React ignores: a move of the mouse renders nothing.
+    setIdle(false);
+  };
+
   // Esc (or a TV remote's Back) dismisses a message, then goes back; in full screen the
   // browser leaves full screen first, and open menus close themselves. Other keys:
   // `handlePlayerKey`.
@@ -698,7 +713,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const singleKeys = useShortcutsEnabled();
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     lastInput.current = "key";
-    setIdle(false);
+    showControls();
     if (e.defaultPrevented) return;
     // The viewer turned them off (DESIGN.md §10): these keys do nothing here either.
     if (!singleKeys && isSingleKey(e)) return;
@@ -758,11 +773,30 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     setIdle(true);
   };
   const hideWhenIdle = useEffectEvent(hideControls);
+  // The 3 s also start when the controls appear, when a menu closes or an error is gone, and at
+  // every `play`: while paused or starting up there is nothing to hide them for.
+  const failed = failure !== null;
   useEffect(() => {
-    if (idle || menuOpen) return;
-    const timer = window.setTimeout(hideWhenIdle, 3000);
-    return () => window.clearTimeout(timer);
-  }, [idle, menuOpen]);
+    if (!player || idle || menuOpen || failed) return;
+    let timer: number | undefined;
+    // Input meanwhile only moves `activeAt`: what is left of its 3 s is waited for here.
+    const check = () => {
+      const left = activeAt.current + HIDE_CONTROLS_MS - performance.now();
+      if (left > 0) timer = window.setTimeout(check, left);
+      else hideWhenIdle();
+    };
+    const start = () => {
+      window.clearTimeout(timer);
+      activeAt.current = performance.now();
+      check();
+    };
+    start();
+    const offPlay = player.on("play", start);
+    return () => {
+      offPlay();
+      window.clearTimeout(timer);
+    };
+  }, [player, idle, menuOpen, failed]);
 
   // A finger on the picture shows the controls, or hides them; playing and pausing is the
   // button's. A mouse or pen moves over the picture, so its click has a use of its own.
@@ -838,11 +872,11 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         // Not for a finger: its tap shows the controls as it ends (`onPictureClick`). Shown as it
         // begins, they'd be under the finger in time to take the click that follows.
         onPointerMove={(e) => {
-          if (e.pointerType !== "touch") setIdle(false);
+          if (e.pointerType !== "touch") showControls();
         }}
         onPointerDown={(e) => {
           lastInput.current = e.pointerType === "touch" ? "touch" : "pointer";
-          if (e.pointerType !== "touch") setIdle(false);
+          if (e.pointerType !== "touch") showControls();
         }}
       >
         {/* The engine adds caption <track>s per session (`@/player/web.ts`); the rule can't see them. */}

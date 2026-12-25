@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, installFakeShell, leavePlayer, playDirect, sessionOf } from "./fakePlayer";
 import { openPlayer, setUp } from "./fixtures";
-import { hold } from "./hold";
+import { hold, refuse } from "./hold";
 import { idle } from "./wait";
 
 /**
@@ -188,6 +188,126 @@ test("the controls hide under a resting mouse and stay hidden; a click there bri
   await page.mouse.dblclick(720, 400);
   await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
   await page.evaluate(() => document.exitFullscreen());
+  await leavePlayer(page);
+});
+
+/** Whether the player's controls (or `part` of the screen, which fades with them) show and take clicks. */
+const controlsShown = (page: Page, part = page.getByRole("slider", { name: "Seek" })) => part.evaluate((el) => getComputedStyle(el).pointerEvents !== "none");
+
+/**
+ * Stops the page's clock (installed before the page opened) a minute on, so the controls of a
+ * title that plays have hidden. From then on time passes only when the test says so.
+ */
+async function stopClock(page: Page) {
+  await page.clock.pauseAt(Date.now() + 60_000);
+}
+
+/**
+ * Lets `ms` pass on the stopped clock, and what that set off be rendered. (Not `idle`: it waits
+ * for frames, which a stopped clock doesn't bring. React renders in a message of its own.)
+ */
+async function pass(page: Page, ms: number) {
+  await page.clock.runFor(ms);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++)
+      await new Promise<void>((resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => resolve();
+        port2.postMessage(null);
+      });
+  });
+}
+
+/** How long (ms) the controls stay from now on when nobody touches anything; `Infinity` for over ten seconds. */
+async function controlsStay(page: Page, part?: Parameters<typeof controlsShown>[1]) {
+  for (let ms = 0; ms <= 10_000; ms += 100) {
+    if (!(await controlsShown(page, part))) return ms;
+    await pass(page, 100);
+  }
+  return Infinity;
+}
+
+test("while playing, the controls hide 3 s after the last move of the mouse or key, not after they appeared", async ({ page }) => {
+  const movie = await setUp(page, "player-idle-input");
+  await installDirectShell(page);
+  await page.clock.install();
+  await playDirect(page, movie);
+  await stopClock(page);
+  let x = 700;
+  const inputs = { "the mouse": () => page.mouse.move((x += 10), 400), "a key": () => page.keyboard.press("m") };
+  for (const [what, input] of Object.entries(inputs)) {
+    await expect.poll(() => controlsShown(page), `hidden before ${what}`).toBe(false);
+    await input();
+    await expect.poll(() => controlsShown(page), `${what} shows them`).toBe(true);
+    await pass(page, 2900);
+    await input();
+    expect(await controlsStay(page), `since ${what} was last used`).toBe(3000);
+  }
+  await leavePlayer(page);
+});
+
+test("the controls stay while paused and while a menu is open, and hide 3 s after playing goes on or the menu closes", async ({ page }) => {
+  const movie = await setUp(page, "player-idle-pause");
+  await installDirectShell(page);
+  await page.clock.install();
+  await playDirect(page, movie);
+  await stopClock(page);
+  await page.keyboard.press("k");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  expect(await controlsStay(page), "paused").toBe(Infinity);
+  // Not with a key or a click, which are input: as from the lock screen.
+  await page.evaluate(() => (window as unknown as Engine).__fakePlayer.play());
+  expect(await controlsStay(page), "since playing went on").toBe(3000);
+
+  await page.mouse.move(700, 400);
+  await expect.poll(() => controlsShown(page)).toBe(true);
+  const quality = page.getByRole("button", { name: "Quality" });
+  await quality.click();
+  const menu = page.getByRole("menu", { name: "Quality" });
+  await expect(menu).toBeVisible();
+  expect(await controlsStay(page), "under an open menu").toBe(Infinity);
+  // Closed with the mouse. Esc would leave keyboard focus on the button, which keeps them up.
+  await quality.click();
+  await expect(menu).toHaveCount(0);
+  expect(await controlsStay(page), "since the menu closed").toBe(3000);
+  await leavePlayer(page);
+});
+
+test("the controls of a title that is slow to start hide 3 s after it plays", async ({ page }) => {
+  const movie = await setUp(page, "player-idle-slow");
+  await installDirectShell(page);
+  await page.clock.install();
+  const start = await hold(page, "**/api/v1/items/*/playback", "POST");
+  await openPlayer(page, movie);
+  await expect.poll(() => start.asked.length).toBe(1);
+  await stopClock(page);
+  expect(await controlsStay(page), "while it loads").toBe(Infinity);
+  start.release((route) => route.continue());
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  expect(await controlsStay(page), "since it plays").toBe(3000);
+  await leavePlayer(page);
+});
+
+test("the top bar stays over an error, and hides 3 s after Try again plays", async ({ page }) => {
+  const movie = await setUp(page, "player-idle-error");
+  await installDirectShell(page);
+  await page.clock.install();
+  await playDirect(page, movie);
+  await stopClock(page);
+  await page.mouse.move(700, 400);
+  await expect.poll(() => controlsShown(page)).toBe(true);
+  // An engine that fails while it plays still says it plays. The server refuses the new stream.
+  await page.route("**/api/v1/items/*/playback", refuse(503, "busy", "no free conversion"));
+  await page.evaluate(() => (window as unknown as Engine).__fakePlayer.fail("unsupported"));
+  const alert = page.getByRole("alert");
+  await expect(alert).toBeVisible();
+  const title = page.getByRole("heading", { level: 1 });
+  expect(await controlsStay(page, title), "over the error").toBe(Infinity);
+  await page.unroute("**/api/v1/items/*/playback");
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  await expect(alert).toHaveCount(0);
+  expect(await controlsStay(page, title), "since it plays").toBe(3000);
   await leavePlayer(page);
 });
 
@@ -781,7 +901,7 @@ function recordPlaybacks(page: Page) {
   return { starts, reports, ends, order };
 }
 
-type Engine = { __fakePlayer: { finish(): void; fail(kind: string): void; retry?: () => void } };
+type Engine = { __fakePlayer: { play(): void; finish(): void; fail(kind: string): void; retry?: () => void } };
 /** The fake engine plays the title to its end. */
 const finish = (page: Page) => page.evaluate(() => (window as unknown as Engine).__fakePlayer.finish());
 /** A request made now is answered: one the page sent before it would have been seen. */
