@@ -421,7 +421,8 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-069** (`apps/ui/index.html`, `apps/ui/vite.config.ts`). `DESIGN.md` §16 says fonts are preloaded; neither file preloads one.
 - **UI-070** (`apps/ui/src/api/client.ts`). `DESIGN.md` §17 asks that an action interrupted by an expired session is kept and resumed after signing in again; nothing resumes it.
 - **UI-071** (`apps/ui/src/components/Dialog.tsx`). `DESIGN.md` §6.7 asks for a typed confirmation before irreversible server-wide actions; no dialog uses one.
-- **UI-072** (`apps/ui/src/routes/settings/Settings.module.css`). Reported while fixing, not re-checked: leaving an invalid field makes the sticky save bar a line taller, so a press on a button right above the bar that takes the focus from the field lands on the bar and is lost. On tablets and TVs the bar can also cover the field being edited.
+- **UI-073** (`apps/ui/src/components/BulkBar.tsx`). Reported while fixing, not re-checked: the selection bar covers the card that has the focus after arrowing down (by 112 px on a phone, 60 on a tablet, 48 on a desktop), against `DESIGN.md` §13. Fix it together with the bar's tab order, which waits for a decision.
+- **UI-074** (`apps/ui/src/styles/base.css`). Reported while fixing, not re-checked: tabbing into the top bar on a scrolled page scrolls the page up (on a desktop from 600 px to 144), probably through the page's top scroll padding. Try a scroll margin on the page's content, as the save bar's form has.
 
 **Polish**
 - **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter, so mis-indented blocks and uneven wrapping come back. Choose one (and its line width: the code wraps at about 170 columns today), reformat once, and run its check in the UI lint.
