@@ -5,9 +5,9 @@
 //! title: its `item_id` and `series_id` go `NULL` when the title leaves the library.
 
 use sqlx::FromRow;
-use truckbed_core::model::{ItemKind, PlayMode};
+use truckbed_core::model::{ItemKind, Permissions, PlayMode};
 
-use crate::{Db, DbError, Result, parse_enum};
+use crate::{Db, DbError, Result, parse_enum, users};
 
 /// What a playback has done so far: written when the entry is made, and again as it runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -217,9 +217,14 @@ pub async fn get(db: &Db, id: i64) -> Result<Option<Entry>> {
 }
 
 /// Removes every entry of `user_id`, and every watched mark and resume position, in one
-/// transaction. Returns how many entries there were.
-pub async fn clear(db: &Db, user_id: i64) -> Result<u64> {
-    let mut tx = db.pool().begin().await?;
+/// transaction, for someone whose role holds `cap` (their own account's owner:
+/// [`Permissions::ALL`]). Returns how many entries there were; `None` when there is no such
+/// account. Refused when its role has a permission or a settings area beyond `cap`.
+pub async fn clear(db: &Db, user_id: i64, cap: Permissions) -> Result<Option<u64>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    if !users::in_reach(&mut tx, user_id, cap).await? {
+        return Ok(None);
+    }
     let removed = sqlx::query("DELETE FROM watch_history WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *tx)
@@ -230,14 +235,23 @@ pub async fn clear(db: &Db, user_id: i64) -> Result<u64> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(removed)
+    Ok(Some(removed))
 }
 
 /// Removes `user_id`'s entry `id` and resets its title's watched mark and resume position,
-/// in one transaction. `None` if `user_id` has no such entry; otherwise the title's id, if
-/// it is still in the library.
-pub async fn remove(db: &Db, user_id: i64, id: i64) -> Result<Option<Option<i64>>> {
-    let mut tx = db.pool().begin().await?;
+/// in one transaction, for someone whose role holds `cap` (as for [`clear`]). `None` if
+/// `user_id` has no such entry; otherwise the title's id, if it is still in the library.
+/// Refused when the account's role has a permission or a settings area beyond `cap`.
+pub async fn remove(
+    db: &Db,
+    user_id: i64,
+    id: i64,
+    cap: Permissions,
+) -> Result<Option<Option<i64>>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    if !users::in_reach(&mut tx, user_id, cap).await? {
+        return Ok(None);
+    }
     let item: Option<Option<i64>> = sqlx::query_scalar(
         "DELETE FROM watch_history WHERE id = ? AND user_id = ? RETURNING item_id",
     )
@@ -793,12 +807,24 @@ mod tests {
             .unwrap();
 
         // One entry: its title's position goes; the rest stays. Someone else's isn't found.
-        assert_eq!(remove(&f.db, f.user, other_entry).await.unwrap(), None);
         assert_eq!(
-            remove(&f.db, f.user, alien_entry).await.unwrap(),
+            remove(&f.db, f.user, other_entry, Permissions::ALL)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            remove(&f.db, f.user, alien_entry, Permissions::ALL)
+                .await
+                .unwrap(),
             Some(Some(f.alien))
         );
-        assert_eq!(remove(&f.db, f.user, alien_entry).await.unwrap(), None);
+        assert_eq!(
+            remove(&f.db, f.user, alien_entry, Permissions::ALL)
+                .await
+                .unwrap(),
+            None
+        );
         assert_eq!(
             user_data::get(&f.db, f.user, f.alien).await.unwrap(),
             Default::default()
@@ -814,7 +840,10 @@ mod tests {
         assert_eq!(list(&f.db, f.user, None, 10).await.unwrap().len(), 1);
 
         // Everything: entries, watched marks and positions, for this user only.
-        assert_eq!(clear(&f.db, f.user).await.unwrap(), 1);
+        assert_eq!(
+            clear(&f.db, f.user, Permissions::ALL).await.unwrap(),
+            Some(1)
+        );
         assert!(list(&f.db, f.user, None, 10).await.unwrap().is_empty());
         for id in [f.alien, f.heat, f.ep1] {
             assert_eq!(
@@ -832,7 +861,10 @@ mod tests {
             .execute(f.db.pool())
             .await
             .unwrap();
-        assert_eq!(remove(&f.db, f.user, gone).await.unwrap(), Some(None));
+        assert_eq!(
+            remove(&f.db, f.user, gone, Permissions::ALL).await.unwrap(),
+            Some(None)
+        );
     }
 
     #[tokio::test]

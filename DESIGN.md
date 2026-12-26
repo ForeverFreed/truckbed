@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.66.
+> **Status:** Living document. Version 0.67.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -536,7 +536,7 @@ The arrows do the same on the scrub bar (on a TV `↑/↓` leave it, §12.4); on
 - **Restart and metadata refresh:** changes that need one say so before saving. Until it's done, every Server page shows a notice that offers it, or says who can. A restart asks first and says what it does to playback.
 - **A grant that reaches further than its name** (a settings area, a plugin's scripts) carries a warning where it is given, always on screen and part of the control's description.
 - **What an admin changes reaches open apps** without a reload: a role's libraries, navigation and pages, themes, the logo.
-- **Security:** adding or turning off a way to sign in, new recovery codes, a new password and a new email address ask for the current password first (`PasswordConfirmDialog`). Removing a passkey only confirms. When the server requires a second step the user hasn't set up, nothing else of the app renders.
+- **Security:** adding, removing or turning off a way to sign in, new recovery codes, a new password and a new email address ask for the current password first (`PasswordConfirmDialog`). When the server requires a second step the user hasn't set up, nothing else of the app renders.
 
 ### 11.1 Signed-out pages
 - One frame for all of them: the server's brand (its logo alone, or TruckBed's whole mark with the server's name), a title, one short form or a result, on the page background (no card).
@@ -771,3 +771,4 @@ A change to a UI rule bumps the version at the top and adds a row: date, what ch
 | 2026-12-25 | v0.64: the document holds principles, tokens, component contracts and rules that span screens | It had grown into a second implementation: a copy change touched four files, and a stale sentence outranked the code |
 | 2026-12-25 | v0.65: §6.5 nothing moves under a press; §13 a sticky bar never covers the control that has the focus | An error shown on blur moved the button that was being pressed, and the click was lost; the save bar hid the field being edited |
 | 2026-12-25 | v0.66: §8 the controls' 3s count from the last input; a finished title ends its playback | The controls hid 3s after they appeared, however recently the mouse had moved; a film left open on its last frame held a conversion |
+| 2026-12-25 | v0.67: §11 removing a passkey asks for the current password | For an account whose only second step is a passkey, one request from an open session turned two-step sign-in off |

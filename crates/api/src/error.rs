@@ -145,6 +145,12 @@ impl From<truckbed_db::DbError> for ApiError {
                 R::LastAdmin | R::BuiltinRole | R::AdminRoleFixed | R::RoleInUse => {
                     ApiError::conflict(refusal.to_string())
                 }
+                R::UsernameTaken => {
+                    ApiError::new(StatusCode::CONFLICT, "username_taken", refusal.to_string())
+                }
+                R::EmailTaken => {
+                    ApiError::new(StatusCode::CONFLICT, "email_taken", refusal.to_string())
+                }
                 R::TooManyThemes => {
                     ApiError::new(StatusCode::CONFLICT, "theme_limit", refusal.to_string())
                 }
@@ -242,8 +248,8 @@ mod tests {
         assert_eq!(error.code(), "conflict");
         assert_eq!(error.message(), "already exists");
 
-        let named = ApiError::from(DbError::Conflict("username `sam`".into()));
+        let named = ApiError::from(DbError::Conflict("role name `Kids`".into()));
         assert_eq!(named.status, StatusCode::CONFLICT);
-        assert_eq!(named.message(), "already exists: username `sam`");
+        assert_eq!(named.message(), "already exists: role name `Kids`");
     }
 }

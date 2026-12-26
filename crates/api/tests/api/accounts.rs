@@ -11,9 +11,10 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 use truckbed_api::accounts::{AccountPolicy, MfaRequirement};
 use truckbed_auth::mail::{OutgoingEmail, SmtpConfig, SmtpSecurity};
+use truckbed_db::users::{self, UserUpdate};
 
-const ORIGIN: &str = "https://media.example.com";
-const HOST: &str = "media.example.com";
+pub const ORIGIN: &str = "https://media.example.com";
+pub const HOST: &str = "media.example.com";
 
 pub fn smtp() -> SmtpConfig {
     SmtpConfig {
@@ -53,6 +54,17 @@ pub async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> 
         )
         .await;
     r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
+}
+
+/// Gives the admin a confirmed address. In the database: through the API it is their own to
+/// change, and to confirm with the link that is sent to it.
+pub async fn confirmed_address(h: &Harness, id: i64, email: &str) {
+    let update = UserUpdate {
+        email: Some(Some(email.to_owned())),
+        email_verified: Some(true),
+        ..UserUpdate::default()
+    };
+    assert!(users::update(&h.state.db, id, &update).await.unwrap());
 }
 
 /// The query value (`?token=`, `?invite=`) of the first link in an email.
@@ -479,14 +491,7 @@ async fn an_admin_sends_the_reset_email() {
         .to_owned();
     let me = h.get("/api/v1/auth/me", Some(&admin)).await.json_ok();
     let admin_id = me["id"].as_i64().unwrap();
-    let r = h
-        .patch(
-            &format!("/api/v1/users/{admin_id}"),
-            Some(&admin),
-            json!({"email": "admin@example.com"}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    confirmed_address(&h, admin_id, "admin@example.com").await;
     let beyond = send(admin_id, &helper).await;
     assert_eq!(beyond.status, StatusCode::FORBIDDEN, "{}", beyond.text());
     // The same refusal as setting that account's password.
@@ -1065,7 +1070,7 @@ async fn test_email_uses_the_saved_settings() {
 // ---------------------------------------------------------------------------------------
 // Passkeys, with a software authenticator (ES256, "none" attestation).
 
-struct SoftAuthenticator {
+pub struct SoftAuthenticator {
     key: p256::ecdsa::SigningKey,
     credential_id: Vec<u8>,
     user_handle: Vec<u8>,
@@ -1085,7 +1090,7 @@ fn unb64(s: &str) -> Vec<u8> {
 }
 
 impl SoftAuthenticator {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             key: p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap(),
             credential_id: b"soft-credential-1".to_vec(),
@@ -1111,7 +1116,7 @@ impl SoftAuthenticator {
     }
 
     /// `navigator.credentials.create()`.
-    fn create(&mut self, options: &Value) -> Value {
+    pub fn create(&mut self, options: &Value) -> Value {
         let public_key = &options["publicKey"];
         assert_eq!(public_key["rp"]["id"], HOST);
         self.user_handle = unb64(public_key["user"]["id"].as_str().unwrap());
@@ -1159,7 +1164,7 @@ impl SoftAuthenticator {
     }
 
     /// `navigator.credentials.get()`.
-    fn get(&mut self, options: &Value) -> Value {
+    pub fn get(&mut self, options: &Value) -> Value {
         use p256::ecdsa::signature::Signer;
         let public_key = &options["publicKey"];
         self.counter += 1;
@@ -1321,10 +1326,10 @@ async fn passkeys_register_and_sign_in() {
     assert_eq!(renamed.status, StatusCode::NO_CONTENT);
     let removed = h
         .send(
-            Method::DELETE,
-            &format!("/api/v1/me/passkeys/{key_id}"),
+            Method::POST,
+            &format!("/api/v1/me/passkeys/{key_id}/remove"),
             Some(&sam),
-            None,
+            Some(json!({"password": "user-password"})),
             &[],
         )
         .await;

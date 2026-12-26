@@ -644,7 +644,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sets a new password with a reset link. Every device is signed out; sign in again.",
+        "summary": "Sets a new password with a reset link. Every device is signed out; sign in again. A link\nends when it is used, when the account gets a new password or another address by any other\nway, and after an hour.",
         "operationId": "confirm_reset",
         "requestBody": {
           "content": {
@@ -671,7 +671,7 @@
             }
           },
           "404": {
-            "description": "`link_invalid`",
+            "description": "`link_invalid`: unknown, ended, or sent to an address the account no longer has",
             "content": {
               "application/json": {
                 "schema": {
@@ -881,7 +881,7 @@
             }
           },
           "409": {
-            "description": "Username or email address taken",
+            "description": "`username_taken` or `email_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -943,7 +943,7 @@
             }
           },
           "404": {
-            "description": "`link_invalid`: unknown, used or expired",
+            "description": "`link_invalid`: unknown, used, expired, or sent to an address the account no longer has",
             "content": {
               "application/json": {
                 "schema": {
@@ -4192,7 +4192,7 @@
             }
           },
           "409": {
-            "description": "The email address is taken",
+            "description": "`email_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -4650,57 +4650,6 @@
       }
     },
     "/api/v1/me/passkeys/{id}": {
-      "delete": {
-        "tags": [
-          "users"
-        ],
-        "summary": "Removes one of your passkeys.",
-        "operationId": "delete_passkey",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Passkey id",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Removed"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
-          }
-        }
-      },
       "patch": {
         "tags": [
           "users"
@@ -4761,6 +4710,89 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/passkeys/{id}/remove": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Removes one of your passkeys. Asks for your password: without its last second step, an\naccount signs in with the password alone.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords",
             "content": {
               "application/json": {
                 "schema": {
@@ -10237,7 +10269,7 @@
             }
           },
           "409": {
-            "description": "Username taken",
+            "description": "`username_taken` or `email_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10316,7 +10348,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Changes an account. Resetting the password or disabling signs the user out everywhere.",
+        "summary": "Changes an account. Resetting the password or disabling signs the user out everywhere.\nYour own address and password aren't changed here but with `PATCH /me` and\n`PUT /auth/password`, which ask for your current password.",
         "operationId": "update_user",
         "parameters": [
           {
@@ -10370,7 +10402,7 @@
             }
           },
           "403": {
-            "description": "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role",
+            "description": "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role, email address or password",
             "content": {
               "application/json": {
                 "schema": {
@@ -10389,7 +10421,7 @@
             }
           },
           "409": {
-            "description": "It would remove the last admin, or disable your own account",
+            "description": "`email_taken`, or `conflict`: it would remove the last admin, or disable your own account",
             "content": {
               "application/json": {
                 "schema": {
@@ -17908,7 +17940,7 @@
               "string",
               "null"
             ],
-            "description": "A new address (confirmed, since someone who manages users set it); `\"\"` removes it."
+            "description": "A new address (confirmed, since someone who manages users set it); `\"\"` removes it.\nNot for your own account: change yours with `PATCH /me`."
           },
           "emailVerified": {
             "type": [
@@ -17944,7 +17976,7 @@
               "string",
               "null"
             ],
-            "description": "Sets a new password. Logs the user out everywhere."
+            "description": "Sets a new password. Logs the user out everywhere. Not for your own account: change\nyours with `PUT /auth/password`."
           },
           "roleId": {
             "type": [

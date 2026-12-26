@@ -89,8 +89,33 @@ test("an account made after its dialog closed is said, and the form opened since
 
 test("an account that couldn't be made is said after its dialog closed, not in the next one", async ({ page }) => {
   const create = await sendAndStartOver(page);
-  create.release(refuse(409, "conflict", "username `first` is taken"));
+  create.release(refuse(409, "username_taken", "test"));
   await expect(page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem").filter({ hasText: "That username is already taken" })).toBeVisible();
   await expect(dialogOf(page).getByText("That username is already taken")).toHaveCount(0);
   await expect(dialogOf(page).getByLabel("Username")).toHaveValue("second");
+});
+
+// The code decides which field it is about; the message names the other one.
+test("a username or an address another account has is said at its field", async ({ page }) => {
+  await signIn(page);
+  let answer = { code: "username_taken", message: "not the email address" };
+  await page.route("**/api/v1/users", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 409, json: answer }) : route.fallback(),
+  );
+  await page.goto("/admin/users");
+  await openAdd(page);
+  const dialog = dialogOf(page);
+  const username = dialog.getByLabel("Username");
+  const email = dialog.getByRole("textbox", { name: /^Email/ });
+  const create = dialog.getByRole("button", { name: "Create user" });
+  await username.fill("first");
+  await email.fill("first@example.test");
+  await dialog.getByLabel("Password").fill("a good password 1");
+  await create.click();
+  await expect(username).toHaveAccessibleDescription(/That username is already taken\./);
+  await expect(email).not.toHaveAttribute("aria-invalid", "true");
+  answer = { code: "email_taken", message: "not the username" };
+  await create.click();
+  await expect(email).toHaveAccessibleDescription(/Another account uses that email address\./);
+  await expect(username).not.toHaveAttribute("aria-invalid", "true");
 });

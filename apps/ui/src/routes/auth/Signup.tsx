@@ -8,7 +8,7 @@ import { Button } from "@/components/Button";
 import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
-import { usernameError } from "@/lib/accountFields";
+import { takenError, usernameError } from "@/lib/accountFields";
 import { browserName } from "@/lib/browserName";
 import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
@@ -147,11 +147,11 @@ function SignupForm({
           if (res.kind === "checkEmail") onCheckEmail(res.email, res.sent);
         },
         onError: (err) => {
+          const taken = takenError(err);
           if (hasCode(err, "signup_closed")) onClosed();
           else if (hasCode(err, "invite_invalid")) onBadInvite();
-          else if (isApiError(err, 409)) setErrors({ form: t("signup.taken") });
           else if (isApiError(err, 400)) setErrors({ form: t("signup.rejected", { reason: err.message }) });
-          else setErrors({ form: tooManyText(err) ?? errorText(err) });
+          else setErrors(taken ?? { form: tooManyText(err) ?? errorText(err) });
         },
       },
     );

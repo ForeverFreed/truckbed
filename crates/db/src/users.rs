@@ -93,7 +93,8 @@ pub struct NewUser {
     pub email_verified: bool,
 }
 
-/// Fields to change; `None` leaves a field as is.
+/// Fields to change; `None` leaves a field as is. A new password, or another address than the
+/// account has, ends its reset links.
 #[derive(Debug, Clone, Default)]
 pub struct UserUpdate {
     pub display_name: Option<String>,
@@ -323,11 +324,11 @@ async fn insert(
     .await
     .map_err(|e| match e {
         sqlx::Error::Database(d) if d.is_unique_violation() => {
-            if d.message().contains("email") {
-                DbError::Conflict("email address".into())
+            DbError::from(if d.message().contains("email") {
+                Refusal::EmailTaken
             } else {
-                DbError::Conflict(format!("username `{}`", new.username))
-            }
+                Refusal::UsernameTaken
+            })
         }
         e => e.into(),
     })?;
@@ -458,19 +459,39 @@ pub async fn count(db: &Db) -> Result<i64> {
 #[derive(FromRow)]
 struct Guarded {
     disabled: bool,
+    email: Option<String>,
     #[sqlx(flatten)]
     manages: ManagesRow,
 }
 
 async fn guarded(tx: &mut Transaction<'_, Sqlite>, id: i64) -> Result<Option<Guarded>> {
     Ok(sqlx::query_as(concat!(
-        "SELECT users.disabled, ",
+        "SELECT users.disabled, users.email, ",
         manages_columns!("r"),
         " FROM users JOIN roles r ON r.id = users.role_id WHERE users.id = ?"
     ))
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?)
+}
+
+/// Why nobody acts on an account that can do more than they can.
+pub const OUT_OF_REACH: &str =
+    "this account's role has a permission or settings area your own role doesn't have";
+
+/// Whether account `id` exists, for a write about it by someone whose role holds `cap`.
+/// Refused when the account's role has a permission or a settings area beyond `cap`. Runs
+/// inside the write's own transaction, begun `IMMEDIATE`: the role can't change in between.
+pub(crate) async fn in_reach(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: i64,
+    cap: Permissions,
+) -> Result<bool> {
+    match guarded(tx, id).await? {
+        None => Ok(false),
+        Some(account) if cap.covers(account.manages.permissions()?) => Ok(true),
+        Some(_) => Err(Refusal::Escalation(OUT_OF_REACH).into()),
+    }
 }
 
 /// Fails with [`Refusal::LastAdmin`] unless an enabled account other than `id` is in the
@@ -582,11 +603,18 @@ pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) 
     .execute(&mut *tx)
     .await
     .map_err(|e| match e {
-        sqlx::Error::Database(d) if d.is_unique_violation() => {
-            DbError::Conflict("email address".into())
-        }
+        sqlx::Error::Database(d) if d.is_unique_violation() => DbError::from(Refusal::EmailTaken),
         e => e.into(),
     })?;
+    // A reset link was for the password there was, at the address there was.
+    let lower = |address: &Option<String>| address.as_deref().map(str::to_ascii_lowercase);
+    let new_address = update
+        .email
+        .as_ref()
+        .is_some_and(|new| lower(new) != lower(&existing.email));
+    if update.password_hash.is_some() || new_address {
+        crate::accounts::end_reset_links(&mut tx, id).await?;
+    }
     if let Some(library_ids) = &update.library_ids {
         replace_own_libraries(&mut tx, id, library_ids).await?;
     }
@@ -702,7 +730,10 @@ mod tests {
 
         // A taken username creates nothing and leaves the invite's use.
         let taken = create_signup(&db, &test_support::new_user("admin"), signup).await;
-        assert!(taken.unwrap_err().is_unique_violation());
+        assert!(matches!(
+            taken.unwrap_err(),
+            DbError::Refused(Refusal::UsernameTaken)
+        ));
         assert_eq!(uses(db.clone()).await, 0);
 
         let id = create_signup(&db, &test_support::new_user("sam"), signup)
@@ -764,7 +795,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(dup.is_unique_violation());
+        assert!(matches!(dup, DbError::Refused(Refusal::UsernameTaken)));
 
         assert!(
             update(
@@ -846,7 +877,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(taken.is_unique_violation());
+        assert!(matches!(taken, DbError::Refused(Refusal::EmailTaken)));
         update(
             &db,
             id,

@@ -223,7 +223,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sets a new password with a reset link. Every device is signed out; sign in again. */
+        /**
+         * Sets a new password with a reset link. Every device is signed out; sign in again. A link
+         *     ends when it is used, when the account gets a new password or another address by any other
+         *     way, and after an hour.
+         */
         post: operations["confirm_reset"];
         delete?: never;
         options?: never;
@@ -1113,12 +1117,31 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Removes one of your passkeys. */
-        delete: operations["delete_passkey"];
+        delete?: never;
         options?: never;
         head?: never;
         /** Renames one of your passkeys. */
         patch: operations["rename_passkey"];
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Removes one of your passkeys. Asks for your password: without its last second step, an
+         *     account signs in with the password alone.
+         */
+        post: operations["remove_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/me/preferences": {
@@ -2406,7 +2429,11 @@ export interface paths {
         delete: operations["delete_user"];
         options?: never;
         head?: never;
-        /** Changes an account. Resetting the password or disabling signs the user out everywhere. */
+        /**
+         * Changes an account. Resetting the password or disabling signs the user out everywhere.
+         *     Your own address and password aren't changed here but with `PATCH /me` and
+         *     `PUT /auth/password`, which ask for your current password.
+         */
         patch: operations["update_user"];
         trace?: never;
     };
@@ -5260,7 +5287,10 @@ export interface components {
         UpdateUserRequest: {
             disabled?: boolean | null;
             displayName?: string | null;
-            /** @description A new address (confirmed, since someone who manages users set it); `""` removes it. */
+            /**
+             * @description A new address (confirmed, since someone who manages users set it); `""` removes it.
+             *     Not for your own account: change yours with `PATCH /me`.
+             */
             email?: string | null;
             /**
              * @description `true` confirms the address by hand, and lets an account that's waiting for its
@@ -5270,7 +5300,10 @@ export interface components {
             libraryAccess?: components["schemas"]["LibraryAccess"] | null;
             /** @description Replaces the account's own library list (`ownLibraryIds`). */
             libraryIds?: number[] | null;
-            /** @description Sets a new password. Logs the user out everywhere. */
+            /**
+             * @description Sets a new password. Logs the user out everywhere. Not for your own account: change
+             *     yours with `PUT /auth/password`.
+             */
             password?: string | null;
             /**
              * Format: int64
@@ -6055,7 +6088,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `link_invalid` */
+            /** @description `link_invalid`: unknown, ended, or sent to an address the account no longer has */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6229,7 +6262,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Username or email address taken */
+            /** @description `username_taken` or `email_taken` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6284,7 +6317,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `link_invalid`: unknown, used or expired */
+            /** @description `link_invalid`: unknown, used, expired, or sent to an address the account no longer has */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8687,7 +8720,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The email address is taken */
+            /** @description `email_taken` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9077,51 +9110,6 @@ export interface operations {
             };
         };
     };
-    delete_passkey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Passkey id */
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Removed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorBody"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorBody"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorBody"];
-                };
-            };
-        };
-    };
     rename_passkey: {
         parameters: {
             query?: never;
@@ -9170,6 +9158,73 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    remove_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Passkey id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirm"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `wrong_password` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Too many wrong passwords */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13686,7 +13741,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Username taken */
+            /** @description `username_taken` or `email_taken` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13793,7 +13848,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role */
+            /** @description The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role, email address or password */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13810,7 +13865,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description It would remove the last admin, or disable your own account */
+            /** @description `email_taken`, or `conflict`: it would remove the last admin, or disable your own account */
             409: {
                 headers: {
                     [name: string]: unknown;

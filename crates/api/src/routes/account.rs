@@ -16,11 +16,11 @@ use truckbed_auth::mail::OutgoingEmail;
 use truckbed_auth::mfa;
 use truckbed_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
 use truckbed_core::events::Event;
-use truckbed_core::model::{BuiltinRole, LibraryAccess};
+use truckbed_core::model::{BuiltinRole, LibraryAccess, Permissions};
 use truckbed_db::accounts::{self, EmailPurpose};
 use truckbed_db::roles::{self, RoleRef};
 use truckbed_db::sessions;
-use truckbed_db::users::{self, NewUser, UserUpdate};
+use truckbed_db::users::{self, NewUser};
 use utoipa::ToSchema;
 
 use super::auth::{client_ip, client_name, device_name, sign_in};
@@ -173,7 +173,7 @@ fn invite_invalid() -> ApiError {
         (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`signup_closed`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`invite_invalid`", body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "Username or email address taken", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`username_taken` or `email_taken`", body = truckbed_core::ApiErrorBody),
         (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn signup(
@@ -334,49 +334,26 @@ pub struct TokenRequest {
         (status = 200, body = LoginResponse),
         (status = 204, description = "Confirmed"),
         (status = 400, body = truckbed_core::ApiErrorBody),
-        (status = 404, description = "`link_invalid`: unknown, used or expired", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`link_invalid`: unknown, used, expired, or sent to an address the account no longer has", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn verify_email(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<TokenRequest>,
 ) -> ApiResult<Response> {
-    let token = accounts::take_email_token(
-        &state.db,
-        EmailPurpose::VerifyEmail,
-        &truckbed_auth::hash_token(&req.token),
-    )
-    .await?
-    .ok_or_else(link_invalid)?;
-    let user = users::get(&state.db, token.user_id)
+    let confirmed = accounts::confirm_address(&state.db, &truckbed_auth::hash_token(&req.token))
         .await?
         .ok_or_else(link_invalid)?;
-    // The address was changed since the link was sent: it confirms nothing now.
-    if !user
-        .email
-        .as_deref()
-        .is_some_and(|e| e.eq_ignore_ascii_case(&token.email))
-    {
-        return Err(link_invalid());
-    }
-    let was_waiting = user.awaiting_email;
-    users::update(
-        &state.db,
-        user.id,
-        &UserUpdate {
-            email_verified: Some(true),
-            awaiting_email: Some(false),
-            ..Default::default()
-        },
-    )
-    .await?;
-    state.bus.publish(Event::UserUpdated { user_id: user.id });
-    let user = users::get(&state.db, user.id)
-        .await?
-        .ok_or_else(link_invalid)?;
-    if was_waiting && !user.disabled {
-        let device = device_name(&headers, None);
-        return sign_in(&state, user, &device, "web", StatusCode::OK).await;
+    let user_id = confirmed.user_id;
+    state.bus.publish(Event::UserUpdated { user_id });
+    if confirmed.was_waiting {
+        let user = users::get(&state.db, user_id)
+            .await?
+            .ok_or_else(link_invalid)?;
+        if !user.disabled {
+            let device = device_name(&headers, None);
+            return sign_in(&state, user, &device, "web", StatusCode::OK).await;
+        }
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -443,7 +420,9 @@ async fn send_requested_reset(state: &AppState, login: &str) -> ApiResult<()> {
         && user.email_verified
         && let Some(email) = &user.email
     {
-        let link = crate::emails::send_reset_link(state, user.id, &user.display_name, email).await;
+        let cap = Permissions::ALL;
+        let link =
+            crate::emails::send_reset_link(state, user.id, &user.display_name, email, cap).await;
         tracing::info!(user_id = user.id, sent = ?link.as_ref().ok(), "password reset requested");
         link?;
     }
@@ -457,47 +436,33 @@ pub struct ResetConfirmRequest {
     pub new_password: String,
 }
 
-/// Sets a new password with a reset link. Every device is signed out; sign in again.
+/// Sets a new password with a reset link. Every device is signed out; sign in again. A link
+/// ends when it is used, when the account gets a new password or another address by any other
+/// way, and after an hour.
 #[utoipa::path(post, path = "/auth/password-reset/confirm", tag = "auth", security(), request_body = ResetConfirmRequest,
     responses(
         (status = 204, description = "Password changed"),
         (status = 400, description = "`invalid_password`", body = truckbed_core::ApiErrorBody),
-        (status = 404, description = "`link_invalid`", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`link_invalid`: unknown, ended, or sent to an address the account no longer has", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn confirm_reset(
     State(state): State<AppState>,
     Json(req): Json<ResetConfirmRequest>,
 ) -> ApiResult<StatusCode> {
     valid_password(&req.new_password)?;
-    let token = accounts::take_email_token(
-        &state.db,
-        EmailPurpose::ResetPassword,
-        &truckbed_auth::hash_token(&req.token),
-    )
-    .await?
-    .ok_or_else(link_invalid)?;
-    let user = users::get(&state.db, token.user_id)
+    let token = truckbed_auth::hash_token(&req.token);
+    // Looked at first, so that only a link that works costs a password hash. What counts is
+    // the look `reset_password` takes.
+    if !accounts::email_token_valid(&state.db, EmailPurpose::ResetPassword, &token).await? {
+        return Err(link_invalid());
+    }
+    let hash = truckbed_auth::hash_password(req.new_password).await?;
+    let user_id = accounts::reset_password(&state.db, &token, &hash)
         .await?
         .ok_or_else(link_invalid)?;
-    let hash = truckbed_auth::hash_password(req.new_password).await?;
-    let same_address = user
-        .email
-        .as_deref()
-        .is_some_and(|e| e.eq_ignore_ascii_case(&token.email));
-    users::update(
-        &state.db,
-        user.id,
-        &UserUpdate {
-            password_hash: Some(hash),
-            email_verified: same_address.then_some(true),
-            awaiting_email: same_address.then_some(false),
-            ..Default::default()
-        },
-    )
-    .await?;
-    sessions::delete_for_user(&state.db, user.id, None).await?;
-    state.bus.publish(Event::UserUpdated { user_id: user.id });
-    tracing::info!(user_id = user.id, "password reset with an email link");
+    sessions::delete_for_user(&state.db, user_id, None).await?;
+    state.bus.publish(Event::UserUpdated { user_id });
+    tracing::info!(user_id, "password reset with an email link");
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -513,6 +478,23 @@ pub struct MfaLoginRequest {
     pub code: String,
 }
 
+/// Whether an authenticator code or a recovery code is right for the account. A right one is
+/// used up.
+async fn code_is_right(state: &AppState, user_id: i64, code: &str) -> ApiResult<bool> {
+    if mfa::is_recovery_code(code) {
+        let hash = mfa::hash_recovery_code(code);
+        return Ok(accounts::use_recovery_code(&state.db, user_id, &hash).await?);
+    }
+    let totp = accounts::totp(&state.db, user_id).await?;
+    let Some(totp) = totp.filter(|t| t.enabled_at.is_some()) else {
+        return Ok(false);
+    };
+    match mfa::check_totp(&totp.secret, code, mfa::unix_secs()) {
+        Some(step) => Ok(accounts::use_totp_step(&state.db, user_id, step as i64).await?),
+        None => Ok(false),
+    }
+}
+
 /// Finishes a sign-in with an authenticator code or a recovery code. After 5 wrong codes
 /// the challenge ends: start again with the password.
 #[utoipa::path(post, path = "/auth/login/mfa", tag = "auth", security(), request_body = MfaLoginRequest,
@@ -526,7 +508,7 @@ pub async fn mfa_login(
     State(state): State<AppState>,
     Json(req): Json<MfaLoginRequest>,
 ) -> ApiResult<Response> {
-    // The attempt is counted before the challenge is taken: past the limit the challenge
+    // The attempt is counted before the challenge is held: past the limit the challenge
     // stays, and the right code works once the wait is over.
     let user_id = state
         .accounts
@@ -543,50 +525,45 @@ pub async fn mfa_login(
         .attempt(&format!("mfa:{user_id}"), None)
         .await
         .map_err(too_many)?;
-    let Some((
-        Pending::Mfa {
-            device,
-            client,
-            failures,
-            ..
-        },
-        expires,
-    )) = state.accounts.pending.take_with_expiry(&req.mfa_token)
-    else {
-        // Another request with the same challenge took it in between.
+    let Some(mut held) = state.accounts.pending.hold(&req.mfa_token) else {
+        // Another request with the same challenge got it in between.
         attempt.withdrawn();
         return Err(mfa_expired());
     };
-    let user = users::get(&state.db, user_id)
-        .await?
-        .filter(|u| !u.disabled)
-        .ok_or_else(mfa_expired)?;
-    let valid = if mfa::is_recovery_code(&req.code) {
-        accounts::use_recovery_code(&state.db, user.id, &mfa::hash_recovery_code(&req.code)).await?
-    } else {
-        match accounts::totp(&state.db, user.id).await? {
-            Some(totp) if totp.enabled_at.is_some() => {
-                match mfa::check_totp(&totp.secret, &req.code, mfa::unix_secs()) {
-                    Some(step) => accounts::use_totp_step(&state.db, user.id, step as i64).await?,
-                    None => false,
-                }
-            }
-            _ => false,
+    let Pending::Mfa {
+        device,
+        client,
+        failures,
+        ..
+    } = held.step()
+    else {
+        return Err(mfa_expired());
+    };
+    let checked = async {
+        let user = users::get(&state.db, user_id).await?;
+        let Some(user) = user.filter(|u| !u.disabled) else {
+            return Ok(None);
+        };
+        let valid = code_is_right(&state, user.id, &req.code).await?;
+        ApiResult::Ok(Some((user, valid)))
+    };
+    let (user, valid) = match checked.await {
+        Ok(Some(checked)) => checked,
+        Ok(None) => {
+            held.used();
+            return Err(mfa_expired());
+        }
+        Err(e) => {
+            // Nobody knows whether the code was right.
+            attempt.withdrawn();
+            return Err(e);
         }
     };
     if !valid {
         attempt.failed();
-        if failures + 1 < MAX_CODE_FAILURES {
-            state.accounts.pending.put_back(
-                req.mfa_token,
-                Pending::Mfa {
-                    user_id,
-                    device,
-                    client,
-                    failures: failures + 1,
-                },
-                expires,
-            );
+        *failures += 1;
+        if *failures >= MAX_CODE_FAILURES {
+            held.used();
         }
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -595,7 +572,9 @@ pub async fn mfa_login(
         ));
     }
     attempt.succeeded();
-    sign_in(&state, user, &device, &client, StatusCode::OK).await
+    let signed_in = sign_in(&state, user, device, client, StatusCode::OK).await?;
+    held.used();
+    Ok(signed_in)
 }
 
 fn mfa_expired() -> ApiError {
@@ -825,22 +804,28 @@ pub async fn passkey_finish(
             rp_id: started_on,
             state: ceremony,
         }) if started_on == rp_id => {
-            let Some(Pending::Mfa {
+            // The ceremony is over either way; the challenge the password earned is not.
+            let Some(mut held) = state.accounts.pending.hold(&mfa) else {
+                return Err(mfa_expired());
+            };
+            let Pending::Mfa {
                 user_id,
                 device,
                 client,
                 ..
-            }) = state.accounts.pending.take(&mfa)
+            } = held.step()
             else {
                 return Err(mfa_expired());
             };
-            let user = users::get(&state.db, user_id)
-                .await?
-                .filter(|u| !u.disabled)
-                .ok_or_else(mfa_expired)?;
-            let result = rp
-                .finish_passkey_authentication(&credential, &ceremony)
-                .map_err(|_| passkey_failed())?;
+            let user = users::get(&state.db, *user_id).await?;
+            let Some(user) = user.filter(|u| !u.disabled) else {
+                held.used();
+                return Err(mfa_expired());
+            };
+            let Ok(result) = rp.finish_passkey_authentication(&credential, &ceremony) else {
+                held.used();
+                return Err(passkey_failed());
+            };
             for (id, mut key) in stored_passkeys(&state, user.id, &rp_id).await? {
                 if key.cred_id() == result.cred_id() {
                     let updated = key.update_credential(&result) == Some(true);
@@ -851,7 +836,9 @@ pub async fn passkey_finish(
                     accounts::passkey_used(&state.db, id, json.as_deref()).await?;
                 }
             }
-            sign_in(&state, user, &device, &client, StatusCode::OK).await
+            let signed_in = sign_in(&state, user, device, client, StatusCode::OK).await?;
+            held.used();
+            Ok(signed_in)
         }
         _ => Err(passkey_failed()),
     }
@@ -1001,21 +988,28 @@ pub async fn quick_connect_poll(
         )
             .into_response());
     };
-    let Some(Pending::QuickConnect {
+    let Some(mut held) = state.accounts.pending.hold(&req.secret) else {
+        // Another poll got it in between.
+        return Err(expired());
+    };
+    let Pending::QuickConnect {
         device,
         client,
         approved_by: Some(user_id),
         ..
-    }) = state.accounts.pending.take(&req.secret)
+    } = held.step()
     else {
         return Err(expired());
     };
-    let user = users::get(&state.db, user_id)
-        .await?
-        .filter(|u| !u.disabled)
-        .ok_or_else(expired)?;
+    let user = users::get(&state.db, *user_id).await?;
+    let Some(user) = user.filter(|u| !u.disabled) else {
+        held.used();
+        return Err(expired());
+    };
+    let signed_in = sign_in(&state, user, device, client, StatusCode::OK).await?;
     tracing::info!(user_id, device = %device, "device signed in with quick connect");
-    sign_in(&state, user, &device, &client, StatusCode::OK).await
+    held.used();
+    Ok(signed_in)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

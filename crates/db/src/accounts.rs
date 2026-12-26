@@ -6,7 +6,7 @@ use sqlx::{AssertSqlSafe, FromRow};
 use truckbed_core::model::{LibraryAccess, Permissions};
 
 use crate::roles::{self, RoleRef};
-use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
+use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum, users};
 
 // ---------------------------------------------------------------------------------------
 // Invites
@@ -230,19 +230,24 @@ pub struct NewEmailToken<'a> {
     pub expires_at: i64,
 }
 
-/// Stores a link's token before its email is sent. `None`, with nothing stored, when one like
-/// it went out (or is being sent) less than `resend_after_ms` ago: a password reset for this
-/// account, or a confirmation of this address for this account. The check and the insert are
-/// one statement, so requests at the same moment send one email.
+/// Stores a link's token before its email is sent, for someone whose role holds `cap` (the
+/// account's owner: [`Permissions::ALL`]). `None`, with nothing stored, when one like it went
+/// out (or is being sent) less than `resend_after_ms` ago: a password reset for this account,
+/// or a confirmation of this address for this account. Refused when the account's role has a
+/// permission or a settings area beyond `cap`. The checks and the insert are one transaction,
+/// so requests at the same moment send one email.
 ///
 /// Say how sending went with [`email_token_sent`] or [`drop_email_token`].
 pub async fn claim_email_token(
     db: &Db,
     new: &NewEmailToken<'_>,
     resend_after_ms: i64,
+    cap: Permissions,
 ) -> Result<Option<i64>> {
     let now = now_ms();
-    Ok(sqlx::query_scalar(
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    users::in_reach(&mut tx, new.user_id, cap).await?;
+    let id = sqlx::query_scalar(
         "INSERT INTO email_tokens (user_id, purpose, token_hash, email, created_at, expires_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6
          WHERE NOT EXISTS (SELECT 1 FROM email_tokens
@@ -258,8 +263,10 @@ pub async fn claim_email_token(
     .bind(new.expires_at)
     .bind(now - resend_after_ms)
     .bind(new.purpose == EmailPurpose::ResetPassword)
-    .fetch_optional(db.pool())
-    .await?)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// The email with this link went out: the earlier links it replaces stop working. A
@@ -288,14 +295,26 @@ pub async fn drop_email_token(db: &Db, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Whether a link token is valid for this purpose. It stays.
+pub async fn email_token_valid(db: &Db, purpose: EmailPurpose, token_hash: &[u8]) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM email_tokens
+             WHERE token_hash = ? AND purpose = ? AND expires_at > ?)",
+    )
+    .bind(token_hash)
+    .bind(purpose.as_str())
+    .bind(now_ms())
+    .fetch_one(db.pool())
+    .await?)
+}
+
 /// Uses up a link token: returns it (and deletes it) when it's valid for this purpose. A
 /// used reset link takes the account's other reset links with it.
-pub async fn take_email_token(
-    db: &Db,
+async fn take_token(
+    conn: &mut sqlx::SqliteConnection,
     purpose: EmailPurpose,
     token_hash: &[u8],
 ) -> Result<Option<EmailToken>> {
-    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let token: Option<EmailToken> = sqlx::query_as(
         "DELETE FROM email_tokens WHERE token_hash = ? AND purpose = ? AND expires_at > ?
          RETURNING id, user_id, email, created_at, expires_at",
@@ -303,19 +322,93 @@ pub async fn take_email_token(
     .bind(token_hash)
     .bind(purpose.as_str())
     .bind(now_ms())
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?;
     if let Some(token) = &token
         && purpose == EmailPurpose::ResetPassword
     {
-        sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
-            .bind(token.user_id)
-            .bind(purpose.as_str())
-            .execute(&mut *tx)
-            .await?;
+        end_reset_links(conn, token.user_id).await?;
     }
-    tx.commit().await?;
     Ok(token)
+}
+
+/// Ends every reset link of an account. Runs inside the transaction that gives it a new
+/// password or another address.
+pub(crate) async fn end_reset_links(conn: &mut sqlx::SqliteConnection, user_id: i64) -> Result<()> {
+    sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
+        .bind(user_id)
+        .bind(EmailPurpose::ResetPassword.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// What a confirmation link did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfirmedAddress {
+    pub user_id: i64,
+    /// The account couldn't sign in until its address was confirmed.
+    pub was_waiting: bool,
+}
+
+/// Uses up a confirmation link and marks its address confirmed, in one step. `None`, with
+/// the account as it was, when the link isn't valid or went to an address the account
+/// doesn't have.
+pub async fn confirm_address(db: &Db, token_hash: &[u8]) -> Result<Option<ConfirmedAddress>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let Some(token) = take_token(&mut tx, EmailPurpose::VerifyEmail, token_hash).await? else {
+        return Ok(None);
+    };
+    let was_waiting: Option<bool> = sqlx::query_scalar(
+        "SELECT awaiting_email FROM users WHERE id = ? AND email = ? COLLATE NOCASE",
+    )
+    .bind(token.user_id)
+    .bind(&token.email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if was_waiting.is_some() {
+        sqlx::query(
+            "UPDATE users SET email_verified = 1, awaiting_email = 0, updated_at = ? WHERE id = ?",
+        )
+        .bind(now_ms())
+        .bind(token.user_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // A refused link is used up as well.
+    tx.commit().await?;
+    Ok(was_waiting.map(|was_waiting| ConfirmedAddress {
+        user_id: token.user_id,
+        was_waiting,
+    }))
+}
+
+/// Uses up a reset link and sets the account's password with it, in one step. Following the
+/// link proves the address it went to, so that counts as confirmed. Returns the account;
+/// `None`, with its password as it was, when the link isn't valid or went to an address the
+/// account doesn't have.
+pub async fn reset_password(
+    db: &Db,
+    token_hash: &[u8],
+    password_hash: &str,
+) -> Result<Option<i64>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let Some(token) = take_token(&mut tx, EmailPurpose::ResetPassword, token_hash).await? else {
+        return Ok(None);
+    };
+    let result = sqlx::query(
+        "UPDATE users SET password_hash = ?, email_verified = 1, awaiting_email = 0, updated_at = ?
+         WHERE id = ? AND email = ? COLLATE NOCASE",
+    )
+    .bind(password_hash)
+    .bind(now_ms())
+    .bind(token.user_id)
+    .bind(&token.email)
+    .execute(&mut *tx)
+    .await?;
+    // A refused link is used up as well.
+    tx.commit().await?;
+    Ok((result.rows_affected() > 0).then_some(token.user_id))
 }
 
 pub async fn delete_expired_email_tokens(db: &Db) -> Result<u64> {
@@ -548,9 +641,14 @@ pub async fn delete_passkey(db: &Db, user_id: i64, id: i64) -> Result<bool> {
     Ok(result.rows_affected() > 0)
 }
 
-/// Removes every second sign-in step of a user (admin reset for a lost device).
-pub async fn reset_mfa(db: &Db, user_id: i64) -> Result<()> {
-    let mut tx = db.pool().begin().await?;
+/// Removes every second sign-in step of a user (admin reset for a lost device), for someone
+/// whose role holds `cap`; `false` when there is no such account. Refused when its role has a
+/// permission or a settings area beyond `cap`.
+pub async fn reset_mfa(db: &Db, user_id: i64, cap: Permissions) -> Result<bool> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    if !users::in_reach(&mut tx, user_id, cap).await? {
+        return Ok(false);
+    }
     for sql in [
         "DELETE FROM user_totp WHERE user_id = ?",
         "DELETE FROM recovery_codes WHERE user_id = ?",
@@ -559,14 +657,13 @@ pub async fn reset_mfa(db: &Db, user_id: i64) -> Result<()> {
         sqlx::query(sql).bind(user_id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support;
-    use crate::users;
     use truckbed_core::model::{BuiltinRole, LibraryKind};
 
     /// Counts one use of an invite on a connection of its own, returned at once.
@@ -769,15 +866,17 @@ mod tests {
                 expires_at: now_ms() + 60_000,
             },
             resend_after_ms,
+            Permissions::ALL,
         )
         .await
         .unwrap()
     }
 
     async fn take(db: &Db, purpose: EmailPurpose, token: &str) -> Option<EmailToken> {
-        take_email_token(db, purpose, token.as_bytes())
-            .await
-            .unwrap()
+        let mut tx = db.pool().begin().await.unwrap();
+        let taken = take_token(&mut tx, purpose, token.as_bytes()).await;
+        tx.commit().await.unwrap();
+        taken.unwrap()
     }
 
     #[tokio::test]
@@ -895,7 +994,7 @@ mod tests {
         assert!(rename_passkey(&db, user, id, "Pixel").await.unwrap());
         assert!(!delete_passkey(&db, other, id).await.unwrap(), "not eve's");
 
-        reset_mfa(&db, user).await.unwrap();
+        assert!(reset_mfa(&db, user, Permissions::ALL).await.unwrap());
         let after = users::get(&db, user).await.unwrap().unwrap();
         assert!(!after.has_mfa());
         assert_eq!(recovery_codes_left(&db, user).await.unwrap(), 0);

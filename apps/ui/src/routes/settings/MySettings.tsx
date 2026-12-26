@@ -396,7 +396,7 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
           (err) =>
             hasCode(err, "wrong_password")
               ? say(t("profile.currentWrong"), (text) => setErrors({ password: text }))
-              : say(isApiError(err, 409) ? t("me.emailTaken") : isApiError(err, 400) ? t("me.emailInvalid") : (tooManyText(err) ?? errorText(err)), (text) =>
+              : say(hasCode(err, "email_taken") ? t("me.emailTaken") : isApiError(err, 400) ? t("me.emailInvalid") : (tooManyText(err) ?? errorText(err)), (text) =>
                   setErrors({ email: text }),
                 ),
         );

@@ -3,7 +3,7 @@ import { Check, Ellipsis, Mail, Plus } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useResetUserMfa } from "@/api/account";
 import { ApiError, isApiError } from "@/api/client";
 import { useAuthOptions, useLibraries, useSendPasswordReset, useSignOutEverywhere, useUserMutations, useUsers } from "@/api/queries";
@@ -20,7 +20,7 @@ import { Select } from "@/components/Select";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox } from "@/components/Toggle";
-import { refusedField, usernameError } from "@/lib/accountFields";
+import { refusedField, takenError, usernameError } from "@/lib/accountFields";
 import { errorText, refusalText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { useReach, useUser } from "@/lib/session";
@@ -266,7 +266,11 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Add (no `user`) or edit an account. */
+/**
+ * Add (no `user`) or edit an account. Your own (`isSelf`) has no email address and no password
+ * here: the server takes those only with your current password, which your profile asks for
+ * (DESIGN.md §11, Security).
+ */
 function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: User; isSelf?: boolean }) {
   const { t } = useTranslation();
   const me = useUser();
@@ -313,17 +317,14 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
     const failed = (err: unknown) => {
       const field = refusedField(err);
       const problem: typeof errors =
-        isApiError(err, 409)
-          ? emailChanged && /email/i.test(err.message)
-            ? { email: t("me.emailTaken") }
-            : user
-              ? { form: t("admin.users.lastAdmin") }
-              : { username: t("admin.users.usernameTaken") }
+        takenError(err) ??
+        (user && isApiError(err, 409)
+          ? { form: t("admin.users.lastAdmin") }
           : isApiError(err, 403)
             ? { form: t("admin.users.beyondYouSave") }
             : field === "email"
               ? { email: t("me.emailInvalid") }
-              : { [field ?? "form"]: refusalText(err) };
+              : { [field ?? "form"]: refusalText(err) });
       if (stillOpen()) setErrors(problem);
       else toast({ title: Object.values(problem)[0] ?? errorText(err), tone: "error" });
     };
@@ -372,27 +373,38 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
             {(p) => <TextInput {...p} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoFocus={Boolean(user)} />}
           </Field>
         </FieldRow>
-        <Field label={t("me.email")} optional={t("common.optional")} helper={t("admin.users.emailHelp")} error={errors.email}>
-          {(p) => (
-            <TextInput
-              {...p}
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-          )}
-        </Field>
-        <Field
-          label={user ? t("admin.users.resetPassword") : t("auth.password")}
-          optional={user ? t("common.optional") : undefined}
-          helper={user ? t("admin.users.resetPasswordHelp") : t("auth.passwordHelp")}
-          error={errors.password}
-        >
-          {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
-        </Field>
+        {isSelf ? (
+          <div className={s.inlineAction}>
+            <Button size="sm" asChild>
+              <Link to="/settings/profile">{t("admin.users.openProfile")}</Link>
+            </Button>
+            <p className={shared.mutedSmall}>{t("admin.users.ownSignIn")}</p>
+          </div>
+        ) : (
+          <>
+            <Field label={t("me.email")} optional={t("common.optional")} helper={t("admin.users.emailHelp")} error={errors.email}>
+              {(p) => (
+                <TextInput
+                  {...p}
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+              )}
+            </Field>
+            <Field
+              label={user ? t("admin.users.resetPassword") : t("auth.password")}
+              optional={user ? t("common.optional") : undefined}
+              helper={user ? t("admin.users.resetPasswordHelp") : t("auth.passwordHelp")}
+              error={errors.password}
+            >
+              {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+            </Field>
+          </>
+        )}
         {user && <ResetEmail user={user} />}
         <RoleField
           roles={roles}

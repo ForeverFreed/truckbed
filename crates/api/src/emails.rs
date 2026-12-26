@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use truckbed_auth::mail::{MailError, OutgoingEmail};
+use truckbed_core::model::Permissions;
 use truckbed_db::accounts::{self, EmailPurpose, NewEmailToken};
 use truckbed_db::now_ms;
 
@@ -57,14 +58,16 @@ pub enum LinkEmail {
     Unavailable,
 }
 
-/// Creates a one-time link for `purpose` and emails it, at most once per [`RESEND_AFTER`].
-/// The email is sent, and recorded as sent or not, also when the caller goes away meanwhile.
+/// Creates a one-time link for `purpose` and emails it, at most once per [`RESEND_AFTER`],
+/// for someone whose role holds `cap`: 403 when the account's role has more. The email is
+/// sent, and recorded as sent or not, also when the caller goes away meanwhile.
 async fn send_link(
     state: &AppState,
     user_id: i64,
     display_name: &str,
     to: &str,
     purpose: EmailPurpose,
+    cap: Permissions,
 ) -> ApiResult<LinkEmail> {
     let policy = state.accounts.policy();
     let (path, ttl) = match purpose {
@@ -88,6 +91,7 @@ async fn send_link(
             expires_at: now_ms() + ms(ttl),
         },
         ms(RESEND_AFTER),
+        cap,
     )
     .await?
     else {
@@ -135,12 +139,15 @@ async fn send_link(
     .map_err(ApiError::internal)?
 }
 
-/// Sends a password reset link, unless the account got one in the last few minutes.
+/// Sends a password reset link, unless the account got one in the last few minutes, for
+/// someone whose role holds `cap` (the account's owner: [`Permissions::ALL`]): 403 when the
+/// account's role has more.
 pub async fn send_reset_link(
     state: &AppState,
     user_id: i64,
     display_name: &str,
     to: &str,
+    cap: Permissions,
 ) -> ApiResult<LinkEmail> {
     send_link(
         state,
@@ -148,6 +155,7 @@ pub async fn send_reset_link(
         display_name,
         to,
         EmailPurpose::ResetPassword,
+        cap,
     )
     .await
 }
@@ -159,7 +167,15 @@ pub async fn send_verify_link(
     display_name: &str,
     to: &str,
 ) -> ApiResult<LinkEmail> {
-    send_link(state, user_id, display_name, to, EmailPurpose::VerifyEmail).await
+    send_link(
+        state,
+        user_id,
+        display_name,
+        to,
+        EmailPurpose::VerifyEmail,
+        Permissions::ALL,
+    )
+    .await
 }
 
 /// Tells an account's earlier address that it was changed, so that someone whose session was
