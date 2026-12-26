@@ -1,8 +1,8 @@
 //! What a title is matched with, over real scans of a temporary library, with TMDB faked.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use truckbed_core::events::Event;
@@ -1163,4 +1163,64 @@ async fn an_id_the_provider_cannot_place_stays_with_the_title() {
     f.refresh_all().await;
     assert_eq!(f.title().await.title, "By its id");
     assert_eq!(f.matched().await, from(MatchSource::Name, "2"));
+}
+
+/// A scan's own metadata pass and a refresh somebody asked for share the turns of titles: a
+/// title is never fetched by both at once, nor an episode while its series is.
+#[tokio::test]
+async fn a_scan_and_a_refresh_never_fetch_one_title_at_once() {
+    const TAKES: Duration = Duration::from_millis(150);
+    let f = Fixture::new(LibraryKind::Shows, &["Show [tmdbid-2]/Show S01E01.mkv"]).await;
+    let asked: Arc<Mutex<Vec<(String, Instant)>>> = Arc::default();
+    let bodies = [
+        ("/3/tv/2", json!({"id": 2, "name": "Right Show"})),
+        ("/3/tv/2/season/1", json!({"episodes": []})),
+    ];
+    for (at, body) in bodies {
+        let asked = asked.clone();
+        let answer = move |request: &wiremock::Request| {
+            let now = (request.url.path().to_owned(), Instant::now());
+            asked.lock().unwrap().push(now);
+            ResponseTemplate::new(200)
+                .set_body_json(&body)
+                .set_delay(TAKES)
+        };
+        Mock::given(path(at))
+            .respond_with(answer)
+            .mount(&f.server)
+            .await;
+    }
+    let mut events = f.bus.subscribe();
+    let (manager, library) = (f.manager.clone(), f.library);
+    let scan = tokio::spawn(async move { manager.scan(library, false).await });
+    f.asked_for("/3/tv/2").await;
+    let series = f.title().await.id;
+    let below = [ItemKind::Season, ItemKind::Episode];
+    let mut items = vec![series];
+    for kind in below {
+        items.extend(f.all(kind).await.iter().map(|i| i.id));
+    }
+    f.manager.queue_refresh(items.clone());
+    let both = async {
+        let mut refreshed = Vec::new();
+        while refreshed.len() < 2 * items.len() {
+            if let Event::MetadataRefreshed { item_id } = &*events.recv().await.unwrap() {
+                refreshed.push(*item_id);
+            }
+        }
+        refreshed.sort();
+        refreshed
+    };
+    let refreshed = tokio::time::timeout(Duration::from_secs(10), both).await;
+    let mut twice = [items.clone(), items].concat();
+    twice.sort();
+    assert_eq!(refreshed.expect("both finish"), twice);
+    assert_eq!(scan.await.unwrap().unwrap().failed, 0);
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 4, "each asks for the series and its season");
+    for pair in asked.windows(2) {
+        let apart = pair[1].1 - pair[0].1;
+        assert!(apart >= TAKES, "{pair:?}: {apart:?} apart");
+    }
 }
