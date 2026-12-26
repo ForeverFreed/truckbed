@@ -12,6 +12,7 @@ When work changes the status of an area, update this file in the same commit.
 - [ ] **Use it for real:** the release image on a real library for a week, with one TV, one phone and one slow connection. Each "not tried" line under [Open items by feature](#open-items-by-feature) is either tried or moved to after the release, and one real message goes through each kind of notification destination.
 - [ ] **Release mechanics:** the tag scheme and a changelog (see [Known issues](#known-issues)).
 - [ ] **Compatibility starts at the first tag:** remove what is kept for older clients, then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
+- [ ] **The Seerr plugin moves out** *(planned)*: to a repository of its own, with `dev/seerr-test`, once the plugin interface is frozen ([decision](decisions.md#the-seerr-plugin)). Until then nothing is added to it.
 - [ ] **Decide the size budgets** ([open question](#open-questions)).
 
 ## Audit: medium findings *(planned)*
@@ -399,6 +400,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **RUST-083** (`crates/api/src/dto.rs`, `crates/api/src/routes/invites.rs`). `POST /users`, `PATCH /users/{id}` and `POST /invites` ignore fields they don't know, so a script that sends `allLibraries: false` with a new account gets one that sees all of its role's libraries. Decide before the first tag whether requests refuse unknown fields.
 - **RUST-084** (`crates/api/src/routes/users.rs`, `KEPT_WHEN_LEFT_OUT`). `PUT /me/preferences` keeps three language fields when a request leaves them out, for clients from before they existed.
 - **RUST-085** (`crates/db/src/items.rs`). `DESIGN.md` §15 asks for locale-aware sorting; the server sorts by a key with accents removed and only English articles dropped.
+- **RUST-086** (`crates/api/src/routes/security.rs`). Decided, not built: removing a passkey asks for no password. It becomes `POST /me/passkeys/{id}/remove` with one ([decision](decisions.md#changing-how-you-sign-in-asks-for-the-password)); `DESIGN.md` §11 and the dialog follow.
 
 ### Web UI logic (API hooks, player, platform, tooling)
 
@@ -425,6 +427,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-074** (`apps/ui/src/styles/base.css`). Reported while fixing, not re-checked: tabbing into the top bar on a scrolled page scrolls the page up (on a desktop from 600 px to 144), probably through the page's top scroll padding. Try a scroll margin on the page's content, as the save bar's form has.
 - **UI-075** (`apps/ui/src/routes/Player.tsx`). Reported while fixing, not re-checked: a finger doesn't extend the controls' 3 seconds, so they can fade during a long drag on the seek bar; and when an error appears while they are hidden, the top bar stays hidden until the next input (the error has a Back of its own).
 - **UI-076** (`apps/ui/src/App.tsx`). Read in the code, not run: when the file that loads plugin scripts can't be fetched (a page open across a server update), the `import()` rejects unhandled, the scripts don't run and nothing says so. Give it a failure path, as the player's engine has.
+- **UI-077** (`apps/ui/src/routes/settings/Metrics.tsx`). Decided, not built: the graphs become a section of Server → Activity and the Metrics page goes ([decision](decisions.md#system-metrics)).
 
 **Polish**
 - **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter, so mis-indented blocks and uneven wrapping come back. Choose one (and its line width: the code wraps at about 170 columns today), reformat once, and run its check in the UI lint.

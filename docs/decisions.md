@@ -216,6 +216,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-07*
 
 - **Decision:** the server samples CPU, memory, GPU and bandwidth use every 10 seconds and keeps them `metrics.retention_days` (default 30). Server → Metrics (the `metrics` settings area) graphs them over the last hour, day, week or 30 days.
+- **The graphs move to Activity** *(planned)*: Server → Activity shows them as a section beside the playbacks that explain them, with the `[metrics]` settings under them. The Metrics page goes.
+- **Who sees them** *(planned)*: who holds the `metrics` area. Activity opens for who manages libraries or users or holds that area, and each section shows for its own permission.
 - **What is measured:** CPU and memory as the server's environment reports them (in a container, the container's view and its memory limit). Bandwidth is the bytes the server itself sent and received over HTTP, counted as they flow, not a network interface's counters.
 - **GPU:** AMD from the kernel's sysfs files, NVIDIA through NVML when the container runtime provides it. Intel *(planned)*. With no readable card the GPU graphs aren't shown.
 - **Storage:** samples are rows in the database, written in batches. Samples older than a day are averaged into 5-minute points, so the full retention stays small. `GET /system/metrics` answers with at most about 360 points for a range.
@@ -457,6 +459,15 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** passkeys through `webauthn-rs` 0.6 (MPL-2.0, no OpenSSL), TOTP through `totp-rs`, mail through `lettre` with rustls.
 - **Consequences:** short-lived sign-in state (second-step challenges, passkey ceremonies, quick-connect codes) stays in memory. A restart only means starting that step again.
 
+### Changing how you sign in asks for the password
+
+*2026-12-25*
+
+- **Decision:** adding or turning off a way to sign in, new recovery codes, a new password and a new email address ask for the current password first.
+- **Removing a passkey asks too** *(planned)*: `POST /me/passkeys/{id}/remove` with the password takes the place of `DELETE /me/passkeys/{id}`.
+- **Why:** for an account whose only second step is a passkey, one request from an open session turned two-step sign-in off.
+- **Rejected:** asking only when it is the last second step (a rule nobody can predict from the page), and a `DELETE` with a body (not every proxy passes one on).
+
 ### No sign-in tokens in URLs
 
 *2026-12-02*
@@ -536,6 +547,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Series:** Request asks for all seasons; for a partially available series, Seerr files the missing ones.
 - **One admin API key** and the Seerr address are the plugin's settings; the address is the admin's, so the plugin asks for any host.
 - **Testing:** `dev/seerr-test` runs a throwaway Seerr with no download services attached, so a request there can't fetch anything.
+- **Its place** *(planned)*: the plugin and `dev/seerr-test` move to a repository of their own when the plugin interface is frozen at the first release, which also shows the SDK working from outside this tree. Until then nothing is added to the plugin.
 
 ## UI
 
