@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold } from "./hold";
 import { sample } from "./match";
+import { test } from "./test";
 import { idle, opened, settled } from "./wait";
 
 /**

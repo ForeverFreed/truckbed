@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { hold } from "./hold";
 import { extensions, fake, ID } from "./plugin-pages";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

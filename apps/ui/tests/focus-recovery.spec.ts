@@ -1,7 +1,8 @@
 import type { ItemSummary } from "@truckbed/api-client";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold } from "./hold";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**
