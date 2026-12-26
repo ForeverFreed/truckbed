@@ -272,13 +272,13 @@ test("quick preference changes are saved one after the other, and an earlier ans
   const preview = page.getByText("This is how subtitles look.");
   await expect(preview).toHaveAttribute("data-edge", "outline");
   // Every save's body, in the order sent; the first save's answer is held until released.
-  const saves: { subtitleColor: string; subtitleEdge: string }[] = [];
+  const saves: unknown[] = [];
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route("**/api/v1/me/preferences", async (route) => {
-    if (route.request().method() !== "PUT") return route.fallback();
+    if (route.request().method() !== "PATCH") return route.fallback();
     const first = saves.length === 0;
-    saves.push(route.request().postDataJSON() as (typeof saves)[number]);
+    saves.push(route.request().postDataJSON());
     const response = await route.fetch();
     if (first) await held;
     await route.fulfill({ response });
@@ -299,7 +299,7 @@ test("quick preference changes are saved one after the other, and an earlier ans
   expect(saves, "the second save waits for the first one's answer").toHaveLength(1);
   release();
   await expect.poll(() => saves.length).toBe(2);
-  expect(saves[1]).toMatchObject({ subtitleColor: "yellow", subtitleEdge: "raised" });
+  expect(saves, "each save is its own change").toEqual([{ subtitleColor: "yellow" }, { subtitleEdge: "raised" }]);
   const stored = async () => {
     const res = await page.request.get("/api/v1/me/preferences");
     expect(res.ok()).toBeTruthy();
@@ -325,7 +325,7 @@ test("changing one preference keeps what was changed on another device meanwhile
   type Prefs = { autoplayNext: boolean; audioLanguage: string | null; subtitleLanguage: string | null; subtitleSize: string; libraries: Record<string, { sort: string }> };
   const saved = async () => (await (await page.request.get("/api/v1/me/preferences")).json()) as Prefs;
   /** What the phone saves, while this page stays open. */
-  const elsewhere = async (change: object) => expect((await page.request.put("/api/v1/me/preferences", { data: { ...(await saved()), ...change } })).status()).toBe(200);
+  const elsewhere = async (change: object) => expect((await page.request.patch("/api/v1/me/preferences", { data: change })).status()).toBe(200);
   const before = await saved();
 
   await elsewhere({ subtitleSize: "large", libraries: { "1": { sort: "release_date" } } });

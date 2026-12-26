@@ -57,7 +57,7 @@ test("an animated theme passes the accessibility rules and stays still with redu
   try {
     const name = await admin.viewer(info, { chooseTheme: true });
     await signIn(page, name);
-    const saved = await page.request.put("/api/v1/me/preferences", { data: { theme: { ...DEFAULT, theme: "aurora" } } });
+    const saved = await page.request.patch("/api/v1/me/preferences", { data: { theme: { ...DEFAULT, theme: "aurora" } } });
     expect(saved.status(), "save the theme").toBe(200);
     await page.goto("/");
     await settled(page);
@@ -85,7 +85,7 @@ test("a role that fixes the theme offers no choice, and one that narrows it offe
     await expect(setting).toContainText("TruckBed Dark");
     await expect(setting.getByRole("radio")).toHaveCount(0);
     // The server refuses a theme from this role, whatever a client offers.
-    const refused = await page.request.put("/api/v1/me/preferences", { data: { theme: { ...DEFAULT, theme: "light" } } });
+    const refused = await page.request.patch("/api/v1/me/preferences", { data: { theme: { ...DEFAULT, theme: "light" } } });
     expect(refused.status(), "a fixed role can't save a theme").toBe(403);
 
     const context = await browser.newContext();

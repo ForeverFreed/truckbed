@@ -96,11 +96,9 @@ test("a role with one library, no file details and no permissions: only that lib
     await expect(cards(page).first(), "a view sorted and filtered by file details shows the library's titles").toBeVisible();
     await expect(page.getByText("4 items", { exact: true })).toBeVisible();
     // The same for a remembered view.
-    const prefs = await page.request.get("/api/v1/me/preferences");
-    expect(prefs.status()).toBe(200);
     const filters = { played: null, resolutions: [], codecs: [], hdr: null, addedWithinDays: null, missingMetadata: null };
     const remembered = { view: "list", sort: "size", order: "desc", filters, columns: ["title", "year", "size", "codec"] };
-    const saved = await page.request.put("/api/v1/me/preferences", { data: { ...((await prefs.json()) as object), libraries: { [String(admin.libraries.Movies)]: remembered } } });
+    const saved = await page.request.patch("/api/v1/me/preferences", { data: { libraries: { [String(admin.libraries.Movies)]: remembered } } });
     expect(saved.status()).toBe(200);
     await page.goto(library);
     await expect(table.getByRole("columnheader", { name: /Year/ }), "a remembered view sorted by size opens as a list").toBeVisible();

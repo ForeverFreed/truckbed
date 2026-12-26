@@ -1156,17 +1156,17 @@ export interface paths {
         };
         /** Your UI preferences (defaults until first saved). */
         get: operations["get_preferences"];
-        /**
-         * Replaces your UI preferences. The request is the whole document: a field it leaves out is
-         *     back at its default. A new `theme` must be one your role lets you pick (400), and the role
-         *     must let you choose at all (403). A language that is no language code is a 400.
-         */
-        put: operations["put_preferences"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Changes your UI preferences: only what the request names. Answers with the whole document
+         *     after the change. A `theme` must be one your role lets you pick (400), and the role must let
+         *     you choose at all (403). A language that is no language code is a 400.
+         */
+        patch: operations["update_preferences"];
         trace?: never;
     };
     "/api/v1/me/quick-connect": {
@@ -3777,6 +3777,7 @@ export interface components {
         LibraryKind: "movies" | "shows";
         /** @enum {string} */
         LibraryView: "grid" | "list";
+        LibraryViewChange: components["schemas"]["LibraryViewPrefs"] | null;
         /** @description How one library is shown: remembered per user (DESIGN.md §5.2). */
         LibraryViewPrefs: {
             /**
@@ -4175,11 +4176,60 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             title: string;
         };
-        /** @description Options for `navigator.credentials.get()/create()`, and the ceremony to finish. */
+        PasskeyAlgorithm: {
+            /**
+             * Format: int64
+             * @description The COSE number of the algorithm.
+             */
+            alg: number;
+            type: components["schemas"]["PasskeyType"];
+        };
+        /** @description A passkey the browser may use. */
+        PasskeyAllowed: {
+            /** @description Base64url. */
+            id: string;
+            /** @description How the browser may reach it, when it said so as the passkey was added. */
+            transports?: components["schemas"]["PasskeyTransport"][];
+            type: components["schemas"]["PasskeyType"];
+        };
+        /** @enum {string} */
+        PasskeyAttestation: "none";
+        PasskeyAuthenticatorSelection: {
+            requireResidentKey: boolean;
+            residentKey: components["schemas"]["PasskeyResidentKey"];
+            userVerification: components["schemas"]["PasskeyUserVerification"];
+        };
+        /** @description Options for `navigator.credentials.get()`, and the ceremony to finish. */
         PasskeyChallenge: {
             ceremony: string;
-            /** @description WebAuthn options (`publicKey`), binary fields as base64url. */
-            options: Record<string, never>;
+            options: components["schemas"]["PasskeyRequestOptions"];
+        };
+        PasskeyCreation: {
+            attestation: components["schemas"]["PasskeyAttestation"];
+            authenticatorSelection: components["schemas"]["PasskeyAuthenticatorSelection"];
+            /** @description Base64url. */
+            challenge: string;
+            /** @description The account's passkeys for this address: a device that has one of them makes no other. */
+            excludeCredentials: components["schemas"]["PasskeyExcluded"][];
+            extensions: components["schemas"]["PasskeyCreationExtensions"];
+            pubKeyCredParams: components["schemas"]["PasskeyAlgorithm"][];
+            rp: components["schemas"]["PasskeyRelyingParty"];
+            /**
+             * Format: int32
+             * @description Milliseconds.
+             */
+            timeout: number;
+            user: components["schemas"]["PasskeyUser"];
+        };
+        PasskeyCreationExtensions: {
+            credProps: boolean;
+            credentialProtectionPolicy: components["schemas"]["PasskeyProtection"];
+            enforceCredentialProtectionPolicy: boolean;
+            uvm: boolean;
+        };
+        /** @description What `navigator.credentials.create()` takes, binary fields as base64url. */
+        PasskeyCreationOptions: {
+            publicKey: components["schemas"]["PasskeyCreation"];
         };
         PasskeyDto: {
             /** Format: int64 */
@@ -4192,6 +4242,11 @@ export interface components {
             lastUsedAt?: number | null;
             name: string;
         };
+        PasskeyExcluded: {
+            /** @description Base64url. */
+            id: string;
+            type: components["schemas"]["PasskeyType"];
+        };
         PasskeyFinishRequest: {
             ceremony: string;
             /** @description The `PublicKeyCredential` from the browser, binary fields as base64url. */
@@ -4200,6 +4255,8 @@ export interface components {
             };
             deviceName?: string | null;
         };
+        /** @enum {string} */
+        PasskeyProtection: "userVerificationRequired";
         PasskeyRegisterFinish: {
             ceremony: string;
             /** @description The browser's `PublicKeyCredential`, binary fields as base64url. */
@@ -4209,6 +4266,43 @@ export interface components {
             /** @description What to call it, e.g. "Phone". */
             name?: string | null;
         };
+        /** @description Options for `navigator.credentials.create()`, and the ceremony to finish. */
+        PasskeyRegistrationChallenge: {
+            ceremony: string;
+            options: components["schemas"]["PasskeyCreationOptions"];
+        };
+        /** @description The server, by the host the browser is on. */
+        PasskeyRelyingParty: {
+            id: string;
+            name: string;
+        };
+        PasskeyRequest: {
+            /**
+             * @description The account's passkeys, as its second step; empty without `mfaToken`: any passkey saved
+             *     for this server.
+             */
+            allowCredentials: components["schemas"]["PasskeyAllowed"][];
+            /** @description Base64url. */
+            challenge: string;
+            /** @description Only without `mfaToken`. */
+            extensions?: components["schemas"]["PasskeyRequestExtensions"];
+            rpId: string;
+            /**
+             * Format: int32
+             * @description Milliseconds.
+             */
+            timeout: number;
+            userVerification: components["schemas"]["PasskeyUserVerification"];
+        };
+        PasskeyRequestExtensions: {
+            uvm: boolean;
+        };
+        /** @description What `navigator.credentials.get()` takes, binary fields as base64url. */
+        PasskeyRequestOptions: {
+            publicKey: components["schemas"]["PasskeyRequest"];
+        };
+        /** @enum {string} */
+        PasskeyResidentKey: "preferred";
         PasskeyStartRequest: {
             /**
              * @description From the login answer, to use a passkey as the second step. Without it, the browser
@@ -4216,6 +4310,18 @@ export interface components {
              */
             mfaToken?: string | null;
         };
+        /** @enum {string} */
+        PasskeyTransport: "usb" | "nfc" | "ble" | "internal" | "hybrid" | "test" | "unknown";
+        /** @enum {string} */
+        PasskeyType: "public-key";
+        PasskeyUser: {
+            displayName: string;
+            /** @description Base64url. */
+            id: string;
+            name: string;
+        };
+        /** @enum {string} */
+        PasskeyUserVerification: "required";
         PasswordConfirm: {
             /** @description Your current password: changes to how you sign in need it. */
             password: string;
@@ -5081,7 +5187,7 @@ export interface components {
         ThemeCatalog: {
             /** @description The themes you may pick; empty when `canChoose` is `false`. */
             allowed: string[];
-            /** @description Your role lets you choose your own theme (`theme` in `PUT /me/preferences`). */
+            /** @description Your role lets you choose your own theme (`theme` in `PATCH /me/preferences`). */
             canChoose: boolean;
             /** @description The server's theme. */
             server: components["schemas"]["ThemeChoice"];
@@ -5260,6 +5366,47 @@ export interface components {
             email?: string | null;
         };
         /**
+         * @description Changes to your UI preferences. A field with a value replaces the stored one, `null` puts
+         *     it back to its default, and a field left out stays as it is.
+         */
+        UpdatePreferencesRequest: {
+            /**
+             * @description The audio language to pick at playback start, as an ISO 639 code (any form: `de`,
+             *     `ger`, `deu`). `null` for your role's.
+             */
+            audioLanguage?: string | null;
+            /** @description Start the next episode automatically, after a countdown. */
+            autoplayNext?: boolean | null;
+            density?: components["schemas"]["Density"] | null;
+            /**
+             * @description Open/closed state of disclosure panels, by panel id. Each panel is a field of its own:
+             *     `null` forgets its state, and a panel left out keeps it.
+             */
+            disclosure?: {
+                [key: string]: boolean | null;
+            } | null;
+            /** @description Single-letter keyboard shortcuts (DESIGN.md §10). */
+            keyboardShortcuts?: boolean | null;
+            /**
+             * @description View settings by library id. Each library is a field of its own: a view replaces the
+             *     stored one whole, `null` forgets it, and a library left out keeps its view.
+             */
+            libraries?: {
+                [key: string]: components["schemas"]["LibraryViewChange"];
+            } | null;
+            /** @description Show 4K/HDR badges on cards. */
+            showTechBadges?: boolean | null;
+            /** @description Dark box behind subtitles. */
+            subtitleBackground?: boolean | null;
+            subtitleColor?: components["schemas"]["SubtitleColor"] | null;
+            subtitleEdge?: components["schemas"]["SubtitleEdge"] | null;
+            /** @description The subtitle language to pick, in the same form. `null` for your role's. */
+            subtitleLanguage?: string | null;
+            subtitleMode?: components["schemas"]["SubtitleMode"] | null;
+            subtitleSize?: components["schemas"]["SubtitleSize"] | null;
+            theme?: components["schemas"]["ThemeChoice"] | null;
+        };
+        /**
          * @description Changes to a role; fields left out stay as they are. A field sent with the value it
          *     already has changes nothing, so all of a role's settings can be sent back: what `GET /roles`
          *     answers without `id`, `builtin` and `userCount`.
@@ -5409,8 +5556,8 @@ export interface components {
         };
         /**
          * @description Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-         *     to every device. Missing fields take their defaults. A request with a field that isn't one
-         *     of these is refused; in a stored document it is dropped.
+         *     to every device. In a stored document, a missing field is at its default, and a field that
+         *     isn't one of these is dropped.
          */
         UserPreferences: {
             /**
@@ -9081,7 +9228,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PasskeyChallenge"];
+                    "application/json": components["schemas"]["PasskeyRegistrationChallenge"];
                 };
             };
             /** @description `passkeys_unavailable`: not on this address */
@@ -9289,7 +9436,7 @@ export interface operations {
             };
         };
     };
-    put_preferences: {
+    update_preferences: {
         parameters: {
             query?: never;
             header?: never;
@@ -9298,7 +9445,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UserPreferences"];
+                "application/json": components["schemas"]["UpdatePreferencesRequest"];
             };
         };
         responses: {

@@ -198,7 +198,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(themes::update_theme, themes::delete_theme))
         .routes(routes!(users::list_users, users::create_user))
         .routes(routes!(users::update_user, users::delete_user))
-        .routes(routes!(users::get_preferences, users::put_preferences))
+        .routes(routes!(users::get_preferences, users::update_preferences))
         .routes(routes!(users::update_me))
         .routes(routes!(users::put_avatar, users::delete_avatar))
         .routes(routes!(users::get_avatar))

@@ -25,7 +25,7 @@ const ROOM: usize = 3;
 /// Runs `requests` in step with each other. The database has one connection, held here
 /// until every request waits for it: they then take turns at it, so each makes its first
 /// query before any makes its second.
-async fn together<R: IntoIterator<Item: Future>>(
+pub async fn together<R: IntoIterator<Item: Future>>(
     h: &Harness,
     requests: R,
 ) -> Vec<<R::Item as Future>::Output> {

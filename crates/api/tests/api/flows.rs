@@ -1957,7 +1957,7 @@ async fn preferences_round_trip_and_are_per_user() {
     assert_eq!(d["subtitleEdge"], "outline");
 
     let saved = h
-        .put(
+        .patch(
             "/api/v1/me/preferences",
             Some(&admin),
             json!({
@@ -1995,13 +1995,15 @@ async fn preferences_round_trip_and_are_per_user() {
     truckbed_db::user_data::set_preferences(&h.state.db, id, &stored.to_string())
         .await
         .unwrap();
-    let r = h.put("/api/v1/me/preferences", Some(&admin), stored).await;
+    let r = h
+        .patch("/api/v1/me/preferences", Some(&admin), stored)
+        .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
     let read = h.get("/api/v1/me/preferences", Some(&admin)).await;
     assert_eq!(read.json_ok(), got);
 
     let bad = h
-        .put(
+        .patch(
             "/api/v1/me/preferences",
             Some(&admin),
             json!({"libraries": {"movies": {}}}),
@@ -2009,7 +2011,7 @@ async fn preferences_round_trip_and_are_per_user() {
         .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
     let bad = h
-        .put(
+        .patch(
             "/api/v1/me/preferences",
             Some(&admin),
             json!({"density": "huge"}),

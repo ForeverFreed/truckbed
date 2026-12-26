@@ -51,11 +51,10 @@ async fn user(h: &Harness, admin: &str, name: &str, role_id: i64) -> String {
         .to_owned()
 }
 
-/// Saves the caller's preferences with this `theme` and returns the response.
+/// Saves this `theme` as the caller's own and returns the response.
 async fn choose(h: &Harness, token: &str, theme: Value) -> crate::common::Resp {
-    let mut prefs = h.get("/api/v1/me/preferences", Some(token)).await.json_ok();
-    prefs["theme"] = theme;
-    h.put("/api/v1/me/preferences", Some(token), prefs).await
+    let change = json!({ "theme": theme });
+    h.patch("/api/v1/me/preferences", Some(token), change).await
 }
 
 /// What `GET /appearance` answers: `(choice, source, ids of the themes sent along)`.
@@ -439,11 +438,12 @@ async fn a_choice_the_role_stops_allowing_gives_way_to_the_servers_theme() {
     assert_eq!(role["themeIds"], json!(["light"]));
     let (choice, source, _) = appearance(&h, Some(&vera)).await;
     assert_eq!((choice, source.as_str()), (one("dark"), "server"));
-    // The whole document, old theme included, still saves: only a new theme is checked.
-    let mut prefs = h.get("/api/v1/me/preferences", Some(&vera)).await.json_ok();
+    // The old theme stays saved, and in the way of nothing else: only one a change names is
+    // checked.
+    let prefs = h.get("/api/v1/me/preferences", Some(&vera)).await.json_ok();
     assert_eq!(prefs["theme"], one(&mine));
-    prefs["autoplayNext"] = json!(false);
-    let saved = h.put("/api/v1/me/preferences", Some(&vera), prefs).await;
+    let change = json!({"autoplayNext": false});
+    let saved = h.patch("/api/v1/me/preferences", Some(&vera), change).await;
     assert_eq!(saved.json_ok()["autoplayNext"], false);
     let r = choose(&h, &vera, one("aurora")).await;
     assert_error(&r, StatusCode::BAD_REQUEST, "bad_request", "a new theme");
@@ -580,7 +580,7 @@ async fn a_stored_choice_that_names_no_theme_is_no_choice() {
             assert_eq!(prefs["theme"], Value::Null, "{stored}");
             assert_eq!(prefs["density"], "compact", "the rest is kept: {stored}");
             assert_eq!(prefs["audioLanguage"], "ger", "the rest is kept: {stored}");
-            let saved = h.put("/api/v1/me/preferences", Some(&vera), prefs).await;
+            let saved = h.patch("/api/v1/me/preferences", Some(&vera), prefs).await;
             assert_eq!(saved.json_ok()["density"], "compact");
         }
 

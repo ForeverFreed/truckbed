@@ -1,6 +1,7 @@
 import type { SettingsView } from "@truckbed/api-client";
 import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { fakePanels } from "./preferences";
 
 /** What the settings specs share. */
 
@@ -28,11 +29,7 @@ export async function withoutDescription(page: Page, section: string, key: strin
  */
 export async function openServerPage(page: Page, id: string) {
   await signIn(page);
-  await page.route("**/api/v1/me/preferences", async (route) => {
-    if (route.request().method() === "PUT") return route.fulfill({ json: route.request().postDataJSON() as object });
-    const response = await route.fetch();
-    return route.fulfill({ response, json: { ...((await response.json()) as object), disclosure: {} } });
-  });
+  await fakePanels(page, {});
   const saves: unknown[] = [];
   await page.route(/\/api\/v1\/settings\/\w+$/, (route) => {
     if (route.request().method() === "GET") return route.fallback();

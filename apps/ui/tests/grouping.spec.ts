@@ -16,9 +16,7 @@ import { settled } from "./wait";
 async function signInWithoutViews(page: Page, info: TestInfo, who: string) {
   await signInAs(page, `group-${who}-${info.project.name}`);
   // Start from no remembered views.
-  const prefs = await page.request.get("/api/v1/me/preferences");
-  expect(prefs.ok()).toBeTruthy();
-  const saved = await page.request.put("/api/v1/me/preferences", { data: { ...((await prefs.json()) as object), libraries: {} } });
+  const saved = await page.request.patch("/api/v1/me/preferences", { data: { libraries: null } });
   expect(saved.ok()).toBeTruthy();
 }
 

@@ -71,6 +71,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
       "my-settings.spec.ts",
       "plugin-pages.spec.ts",
       "plugin-slots.spec.ts",
+      "preferences.spec.ts",
       "resume.spec.ts",
       "shell-pages.spec.ts",
       "smart-views.spec.ts",
@@ -124,6 +125,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
 /** Pure logic, no page and no server: the `logic` project runs these once, in the tier phase. */
 export const LOGIC = [
   "api-logic.spec.ts",
+  "passkeys-logic.spec.ts",
   "player-logic.spec.ts",
   "plugin-slots-logic.spec.ts",
   "routing.spec.ts",

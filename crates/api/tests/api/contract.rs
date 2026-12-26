@@ -60,6 +60,13 @@ impl Operation {
             .map(|c| &c["schema"])
     }
 
+    /// The schema of its JSON answer with this status, if it has one.
+    pub fn json_answer(&self, status: StatusCode) -> Option<&'static Value> {
+        self.spec["responses"][status.as_str()]["content"]
+            .get("application/json")
+            .map(|c| &c["schema"])
+    }
+
     /// It takes a body that isn't JSON: a file as it is.
     fn raw_body(&self) -> bool {
         self.spec.get("requestBody").is_some() && self.json_body().is_none()

@@ -68,8 +68,7 @@ test("on the seek bar the arrow keys do what they do everywhere in the player", 
 test("with single-key shortcuts off, letters and digits do nothing in the player", async ({ page }, info) => {
   const movie = await setUp(page, `keys-off-${info.project.name}`);
   await installDirectShell(page);
-  const prefs = (await (await page.request.get("/api/v1/me/preferences")).json()) as object;
-  expect((await page.request.put("/api/v1/me/preferences", { data: { ...prefs, keyboardShortcuts: false } })).ok()).toBe(true);
+  expect((await page.request.patch("/api/v1/me/preferences", { data: { keyboardShortcuts: false } })).ok()).toBe(true);
   await openPlayer(page, movie);
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
   const button = page.getByRole("button", { name: "Playback information" });

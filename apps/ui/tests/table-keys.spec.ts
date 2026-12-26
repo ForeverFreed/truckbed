@@ -25,8 +25,7 @@ const coarse = (page: Page) => page.evaluate(() => matchMedia("(pointer: coarse)
 test("a first row is selected with Space, or with arrows and Enter alone", async ({ page }, info) => {
   const { rows, bar } = await openList(page, info, "table-select");
   // Without the letter keys: they can be off, and a remote has none.
-  const prefs = (await (await page.request.get("/api/v1/me/preferences")).json()) as object;
-  expect((await page.request.put("/api/v1/me/preferences", { data: { ...prefs, keyboardShortcuts: false } })).ok()).toBe(true);
+  expect((await page.request.patch("/api/v1/me/preferences", { data: { keyboardShortcuts: false } })).ok()).toBe(true);
   await page.reload();
   await expect(rows.first()).toBeVisible();
   await settled(page);

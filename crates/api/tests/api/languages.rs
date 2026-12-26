@@ -175,7 +175,7 @@ async fn an_account_keeps_its_own_default_languages() {
     );
 
     let saved = h
-        .put(
+        .patch(
             "/api/v1/me/preferences",
             Some(&admin),
             json!({"audioLanguage": "jpn", "subtitleLanguage": "en-GB", "subtitleMode": "audio_differs"}),
@@ -202,12 +202,12 @@ async fn an_account_keeps_its_own_default_languages() {
         json!({"audioLanguage": ""}),
     ] {
         let r = h
-            .put("/api/v1/me/preferences", Some(&admin), body.clone())
+            .patch("/api/v1/me/preferences", Some(&admin), body.clone())
             .await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{body}: {}", r.text());
     }
     let r = h
-        .put(
+        .patch(
             "/api/v1/me/preferences",
             Some(&admin),
             json!({"subtitleMode": "never"}),
@@ -222,13 +222,12 @@ async fn an_account_keeps_its_own_default_languages() {
         "a refused save changes nothing"
     );
 
-    // The request is the whole document, so a language it leaves out is unset like any other
-    // field, and one sent back stays.
+    // A language that is `null` is unset like any other field, and one left out stays.
     let r = h
-        .put(
+        .patch(
             "/api/v1/me/preferences",
             Some(&admin),
-            json!({"showTechBadges": true, "subtitleLanguage": "eng"}),
+            json!({"showTechBadges": true, "audioLanguage": null, "subtitleMode": null}),
         )
         .await;
     let answered = r.json_ok();
@@ -274,7 +273,7 @@ async fn the_defaults_that_apply_are_ones_own_then_the_roles() {
     assert_eq!(me["roleLanguageDefaults"], me["languageDefaults"]);
 
     // Her own audio language wins; the rest stays the role's.
-    h.put(
+    h.patch(
         "/api/v1/me/preferences",
         Some(&ana),
         json!({"audioLanguage": "ja"}),
@@ -306,7 +305,7 @@ async fn the_defaults_that_apply_are_ones_own_then_the_roles() {
     );
 
     // Her own mode wins over the role's.
-    h.put(
+    h.patch(
         "/api/v1/me/preferences",
         Some(&ana),
         json!({"audioLanguage": "jpn", "subtitleMode": "audio_differs", "subtitleLanguage": "fr"}),
@@ -330,10 +329,10 @@ async fn the_defaults_that_apply_are_ones_own_then_the_roles() {
     )
     .await
     .json_ok();
-    h.put(
+    h.patch(
         "/api/v1/me/preferences",
         Some(&ana),
-        json!({"subtitleMode": "audio_differs", "subtitleLanguage": "fre"}),
+        json!({"audioLanguage": null, "subtitleMode": "audio_differs", "subtitleLanguage": "fre"}),
     )
     .await
     .json_ok();

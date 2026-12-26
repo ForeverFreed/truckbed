@@ -396,11 +396,7 @@ test("the browser's player shows text subtitles as tracks, at the chosen timing"
 test("a viewer's default languages pick the audio and subtitles a title starts with", async ({ page }) => {
   const movie = await setUp(page, "player-languages");
   // German audio and Spanish subtitles: neither is the file's default track.
-  const prefs = await page.request.get("/api/v1/me/preferences");
-  expect(prefs.status()).toBe(200);
-  const saved = await page.request.put("/api/v1/me/preferences", {
-    data: { ...((await prefs.json()) as object), audioLanguage: "de", subtitleLanguage: "es", subtitleMode: "always" },
-  });
+  const saved = await page.request.patch("/api/v1/me/preferences", { data: { audioLanguage: "de", subtitleLanguage: "es", subtitleMode: "always" } });
   expect(saved.status(), "save the default languages").toBe(200);
   const detail = await page.request.get(`/api/v1/items/${movie}`);
   expect(detail.status()).toBe(200);

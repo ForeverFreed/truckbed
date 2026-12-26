@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use sqlx::{QueryBuilder, Sqlite, SqliteConnection};
 
 use crate::items::{json_ids, push_library_filter};
-use crate::{Db, Result, now_ms};
+use crate::{Db, DbError, Result, now_ms};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct UserItemData {
@@ -154,23 +154,57 @@ async fn set_played_on(
 
 /// The user's stored preferences document (JSON), if any.
 pub async fn preferences(db: &Db, user_id: i64) -> Result<Option<String>> {
+    preferences_on(&mut *db.pool().acquire().await?, user_id).await
+}
+
+/// Stores a whole document in place of the one there is. What a person changes goes through
+/// [`change_preferences`].
+pub async fn set_preferences(db: &Db, user_id: i64, data: &str) -> Result<()> {
+    set_preferences_on(&mut *db.pool().acquire().await?, user_id, data).await
+}
+
+/// Reads the user's stored preferences document and saves what `change` makes of it, in one
+/// transaction: of two changes made at the same moment, the second starts from what the first
+/// saved. `change` answers with the document to save (`None`: leave what is stored) and with
+/// what the caller gets back. An error saves nothing.
+pub async fn change_preferences<T, E: From<DbError>>(
+    db: &Db,
+    user_id: i64,
+    change: impl FnOnce(Option<&str>) -> Result<(Option<String>, T), E>,
+) -> Result<T, E> {
+    let begun = db.pool().begin_with("BEGIN IMMEDIATE").await;
+    let mut tx = begun.map_err(DbError::from)?;
+    let stored = preferences_on(&mut tx, user_id).await?;
+    let (data, answer) = change(stored.as_deref())?;
+    if let Some(data) = data {
+        set_preferences_on(&mut tx, user_id, &data).await?;
+        tx.commit().await.map_err(DbError::from)?;
+    }
+    Ok(answer)
+}
+
+async fn preferences_on(connection: &mut SqliteConnection, user_id: i64) -> Result<Option<String>> {
     Ok(
         sqlx::query_scalar("SELECT data FROM user_preferences WHERE user_id = ?")
             .bind(user_id)
-            .fetch_optional(db.pool())
+            .fetch_optional(connection)
             .await?,
     )
 }
 
-pub async fn set_preferences(db: &Db, user_id: i64, data: &str) -> Result<()> {
+async fn set_preferences_on(
+    connection: &mut SqliteConnection,
+    user_id: i64,
+    data: &str,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO user_preferences (user_id, data, updated_at) VALUES (?, ?, ?)
          ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
     )
     .bind(user_id)
     .bind(data)
-    .bind(crate::now_ms())
-    .execute(db.pool())
+    .bind(now_ms())
+    .execute(connection)
     .await?;
     Ok(())
 }
@@ -296,5 +330,30 @@ mod tests {
         assert_eq!(played().await, [film]);
         let kept = get(&db, user, one).await.unwrap();
         assert!(kept.play_count == 1 && kept.last_played_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_change_starts_from_what_is_stored_and_an_error_saves_nothing() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
+        let other = test_support::user(&db, "o", BuiltinRole::Default).await;
+        // Answers with the document the change started from.
+        let change = async |saves: Result<Option<&str>>| {
+            change_preferences(&db, user, |stored| {
+                Ok::<_, DbError>((saves?.map(str::to_owned), stored.map(str::to_owned)))
+            })
+            .await
+        };
+        let stored = async || preferences(&db, user).await.unwrap();
+
+        assert_eq!(change(Ok(None)).await.unwrap(), None);
+        assert_eq!(stored().await, None, "there was nothing to save");
+        assert_eq!(change(Ok(Some("a"))).await.unwrap(), None);
+        assert_eq!(change(Ok(Some("b"))).await.unwrap().as_deref(), Some("a"));
+        assert_eq!(change(Ok(None)).await.unwrap().as_deref(), Some("b"));
+        let refused = change(Err(DbError::Corrupt("no".into()))).await;
+        assert!(matches!(refused, Err(DbError::Corrupt(_))), "{refused:?}");
+        assert_eq!(stored().await.as_deref(), Some("b"));
+        assert_eq!(preferences(&db, other).await.unwrap(), None);
     }
 }

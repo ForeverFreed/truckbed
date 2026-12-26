@@ -1,20 +1,27 @@
 //! User management (the `manage_users` permission), and each user's own profile,
 //! preferences and devices.
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, Serialize};
 use truckbed_auth::mail::check_email;
 use truckbed_auth::{check_display_name, check_password_policy, check_username};
 use truckbed_core::events::Event;
-use truckbed_core::model::LibraryAccess;
-use truckbed_db::sessions;
+use truckbed_core::language::LanguageDefaults;
+use truckbed_core::model::{LibraryAccess, SubtitleMode};
+use truckbed_core::theme::{ThemeChoice, ThemeId};
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
+use truckbed_db::{sessions, user_data};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::dto::{CreateUserRequest, DeviceDto, UpdateMeRequest, UserDto, UserPreferences};
+use crate::dto::{
+    CreateUserRequest, DeviceDto, GroupBy, LibraryFilters, SortField, SortOrder, UpdateMeRequest,
+    UserDto,
+};
 use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Bytes, Json, Path, Query};
@@ -353,6 +360,200 @@ pub async fn send_password_reset(
     Ok(StatusCode::ACCEPTED)
 }
 
+// ---- preferences --------------------------------------------------------------------------
+
+/// Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
+/// to every device. In a stored document, a missing field is at its default, and a field that
+/// isn't one of these is dropped.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UserPreferences {
+    /// Show 4K/HDR badges on cards.
+    pub show_tech_badges: bool,
+    pub density: Density,
+    /// Start the next episode automatically, after a countdown.
+    pub autoplay_next: bool,
+    pub subtitle_size: SubtitleSize,
+    /// Dark box behind subtitles.
+    pub subtitle_background: bool,
+    /// Color of subtitle text.
+    pub subtitle_color: SubtitleColor,
+    /// Edge around subtitle letters, for contrast without (or with) the box.
+    pub subtitle_edge: SubtitleEdge,
+    /// Single-letter keyboard shortcuts (DESIGN.md §10).
+    pub keyboard_shortcuts: bool,
+    /// Your own theme; `null` for the server's. Only a role that lets its accounts choose
+    /// takes one, and only themes the role allows. `GET /appearance` says what you wear.
+    pub theme: Option<ThemeChoice>,
+    /// The audio language to pick at playback start, as an ISO 639 code (any form: `de`,
+    /// `ger`, `deu`; stored as ISO 639-2/B). `null` for your role's.
+    pub audio_language: Option<String>,
+    /// The subtitle language to pick, in the same form. `null` for your role's.
+    pub subtitle_language: Option<String>,
+    /// When subtitles show. `null` for your role's.
+    pub subtitle_mode: Option<SubtitleMode>,
+    /// Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).
+    #[schema(value_type = BTreeMap<String, bool>)]
+    pub disclosure: BTreeMap<String, bool>,
+    /// View settings per library, keyed by library id.
+    #[schema(value_type = BTreeMap<String, LibraryViewPrefs>)]
+    pub libraries: BTreeMap<String, LibraryViewPrefs>,
+}
+
+impl Default for UserPreferences {
+    fn default() -> Self {
+        Self {
+            show_tech_badges: false,
+            density: Density::Comfortable,
+            autoplay_next: true,
+            subtitle_size: SubtitleSize::Medium,
+            subtitle_background: true,
+            subtitle_color: SubtitleColor::White,
+            subtitle_edge: SubtitleEdge::Outline,
+            keyboard_shortcuts: true,
+            theme: None,
+            audio_language: None,
+            subtitle_language: None,
+            subtitle_mode: None,
+            disclosure: Default::default(),
+            libraries: Default::default(),
+        }
+    }
+}
+
+/// The theme choice in a stored preferences document. A name that is no theme can't be worn:
+/// a choice that shows one is no choice, and one it doesn't show becomes that field's default.
+fn stored_theme(mut stored: serde_json::Value) -> Option<ThemeChoice> {
+    let fields = stored.as_object_mut()?;
+    let pair = fields.get("matchDevice") == Some(&serde_json::Value::Bool(true));
+    for (field, shown) in [("theme", !pair), ("darkTheme", pair), ("lightTheme", pair)] {
+        let names_a_theme = |name: &serde_json::Value| {
+            let name = name.as_str().map(str::parse::<ThemeId>);
+            matches!(name, Some(Ok(_)))
+        };
+        if fields.get(field).is_some_and(|name| !names_a_theme(name)) {
+            if shown {
+                return None;
+            }
+            fields.remove(field);
+        }
+    }
+    serde_json::from_value(stored).ok()
+}
+
+impl UserPreferences {
+    /// Reads a stored document; `None` when it isn't one. Its theme choice is read on its own
+    /// ([`stored_theme`]): a theme that is gone costs nobody the rest of their preferences.
+    pub fn from_stored(data: &str) -> Option<Self> {
+        let mut document: serde_json::Value = serde_json::from_str(data).ok()?;
+        let theme = document.get_mut("theme").map(serde_json::Value::take);
+        let mut prefs: Self = serde_json::from_value(document).ok()?;
+        prefs.theme = theme.and_then(stored_theme);
+        Some(prefs)
+    }
+
+    /// The three language defaults, as they are stored here.
+    pub fn languages(&self) -> LanguageDefaults {
+        LanguageDefaults {
+            audio_language: self.audio_language.clone(),
+            subtitle_language: self.subtitle_language.clone(),
+            subtitle_mode: self.subtitle_mode,
+        }
+    }
+
+    /// Puts each language in its stored form; a message for a value that is no language code.
+    pub fn canonicalize(&mut self) -> Result<(), String> {
+        let languages = self.languages().canonical()?;
+        self.audio_language = languages.audio_language;
+        self.subtitle_language = languages.subtitle_language;
+        Ok(())
+    }
+
+    /// Bounds that keep one user's document small.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.disclosure.len() > 200 || self.disclosure.keys().any(|k| k.len() > 64) {
+            return Err("too many disclosure entries".into());
+        }
+        if self.libraries.len() > 500 || self.libraries.keys().any(|k| k.parse::<i64>().is_err()) {
+            return Err("libraries must be keyed by library id".into());
+        }
+        for lib in self.libraries.values() {
+            if lib.columns.len() > 30
+                || lib.filters.codecs.len() > 30
+                || lib.filters.resolutions.len() > 4
+            {
+                return Err("too many columns or filter values".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+/// Subtitle text colors: the usual caption palette, each readable on the dark box.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleColor {
+    #[default]
+    White,
+    Yellow,
+    Cyan,
+    Green,
+}
+
+/// How subtitle letters are edged (the usual caption edge styles).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleEdge {
+    None,
+    /// A dark outline all round.
+    #[default]
+    Outline,
+    /// A soft shadow down and to the right.
+    Shadow,
+    /// Lit from above: a dark edge below.
+    Raised,
+    /// Pressed in: a dark edge above.
+    Depressed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryView {
+    #[default]
+    Grid,
+    List,
+}
+
+/// How one library is shown: remembered per user (DESIGN.md §5.2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LibraryViewPrefs {
+    pub view: LibraryView,
+    pub sort: SortField,
+    pub order: SortOrder,
+    pub group: GroupBy,
+    pub filters: LibraryFilters,
+    /// Visible list-view columns, in order (empty: the defaults).
+    pub columns: Vec<String>,
+}
+
 /// Your UI preferences (defaults until first saved).
 #[utoipa::path(get, path = "/me/preferences", tag = "users",
     responses(
@@ -372,41 +573,194 @@ pub(crate) async fn stored_preferences(
     state: &AppState,
     user_id: i64,
 ) -> ApiResult<UserPreferences> {
-    let stored = truckbed_db::user_data::preferences(&state.db, user_id).await?;
-    // A document from an older version may not parse field-for-field: fall back to
-    // defaults rather than locking the user out of their settings.
-    Ok(stored
-        .and_then(|s| UserPreferences::from_stored(&s))
-        .unwrap_or_default())
+    let stored = user_data::preferences(&state.db, user_id).await?;
+    Ok(read_preferences(stored.as_deref()))
 }
 
-/// Replaces your UI preferences. The request is the whole document: a field it leaves out is
-/// back at its default. A new `theme` must be one your role lets you pick (400), and the role
-/// must let you choose at all (403). A language that is no language code is a 400.
-#[utoipa::path(put, path = "/me/preferences", tag = "users", request_body = UserPreferences,
+/// What a stored document says, or the defaults.
+fn read_preferences(stored: Option<&str>) -> UserPreferences {
+    // A document from an older version may not parse field-for-field: fall back to
+    // defaults rather than locking the user out of their settings.
+    stored
+        .and_then(UserPreferences::from_stored)
+        .unwrap_or_default()
+}
+
+/// Changes to your UI preferences. A field with a value replaces the stored one, `null` puts
+/// it back to its default, and a field left out stays as it is.
+#[derive(Debug, Default, PartialEq, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePreferencesRequest {
+    /// Show 4K/HDR badges on cards.
+    #[serde(default, deserialize_with = "named")]
+    pub show_tech_badges: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "named")]
+    pub density: Option<Option<Density>>,
+    /// Start the next episode automatically, after a countdown.
+    #[serde(default, deserialize_with = "named")]
+    pub autoplay_next: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "named")]
+    pub subtitle_size: Option<Option<SubtitleSize>>,
+    /// Dark box behind subtitles.
+    #[serde(default, deserialize_with = "named")]
+    pub subtitle_background: Option<Option<bool>>,
+    /// Color of subtitle text.
+    #[serde(default, deserialize_with = "named")]
+    pub subtitle_color: Option<Option<SubtitleColor>>,
+    /// Edge around subtitle letters, for contrast without (or with) the box.
+    #[serde(default, deserialize_with = "named")]
+    pub subtitle_edge: Option<Option<SubtitleEdge>>,
+    /// Single-letter keyboard shortcuts (DESIGN.md §10).
+    #[serde(default, deserialize_with = "named")]
+    pub keyboard_shortcuts: Option<Option<bool>>,
+    /// Your own theme; `null` for the server's. Your role must let you choose one, and allow
+    /// the themes it names; `null` is always allowed.
+    #[serde(default, deserialize_with = "named")]
+    pub theme: Option<Option<ThemeChoice>>,
+    /// The audio language to pick at playback start, as an ISO 639 code (any form: `de`,
+    /// `ger`, `deu`). `null` for your role's.
+    #[serde(default, deserialize_with = "named")]
+    pub audio_language: Option<Option<String>>,
+    /// The subtitle language to pick, in the same form. `null` for your role's.
+    #[serde(default, deserialize_with = "named")]
+    pub subtitle_language: Option<Option<String>>,
+    /// When subtitles show. `null` for your role's.
+    #[serde(default, deserialize_with = "named")]
+    pub subtitle_mode: Option<Option<SubtitleMode>>,
+    /// Open/closed state of disclosure panels, by panel id. Each panel is a field of its own:
+    /// `null` forgets its state, and a panel left out keeps it.
+    #[serde(default, deserialize_with = "named")]
+    pub disclosure: Option<Option<BTreeMap<String, Option<bool>>>>,
+    /// View settings by library id. Each library is a field of its own: a view replaces the
+    /// stored one whole, `null` forgets it, and a library left out keeps its view.
+    #[serde(default, deserialize_with = "named")]
+    #[schema(value_type = Option<BTreeMap<String, LibraryViewChange>>)]
+    pub libraries: Option<Option<BTreeMap<String, Option<LibraryViewPrefs>>>>,
+}
+
+/// What a change says about one library: its new view, or `null` to forget the one it has.
+// The contract's name for `Option<LibraryViewPrefs>`, which utoipa can't describe as a map's value.
+#[derive(ToSchema)]
+pub struct LibraryViewChange(pub Option<LibraryViewPrefs>);
+
+/// Reads a field that is in the request: `Some(None)` for `null`, which by itself serde reads
+/// like a field left out.
+fn named<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+/// Puts what a request says about a field in place of the `stored` value.
+fn put<T>(stored: &mut T, change: Option<Option<T>>, default: T) {
+    if let Some(value) = change {
+        *stored = value.unwrap_or(default);
+    }
+}
+
+/// [`put`] for a map, in which each entry is a field of its own.
+fn put_entries<T>(
+    stored: &mut BTreeMap<String, T>,
+    change: Option<Option<BTreeMap<String, Option<T>>>>,
+) {
+    match change {
+        None => {}
+        Some(None) => stored.clear(),
+        Some(Some(entries)) => {
+            for (key, value) in entries {
+                match value {
+                    Some(value) => stored.insert(key, value),
+                    None => stored.remove(&key),
+                };
+            }
+        }
+    }
+}
+
+impl UpdatePreferencesRequest {
+    /// The whole document after this change to the stored one (`prefs`); a message when that
+    /// isn't one an account can have.
+    fn apply(self, mut prefs: UserPreferences) -> Result<UserPreferences, String> {
+        let new = UserPreferences::default();
+        put(
+            &mut prefs.show_tech_badges,
+            self.show_tech_badges,
+            new.show_tech_badges,
+        );
+        put(&mut prefs.density, self.density, new.density);
+        put(
+            &mut prefs.autoplay_next,
+            self.autoplay_next,
+            new.autoplay_next,
+        );
+        put(
+            &mut prefs.subtitle_size,
+            self.subtitle_size,
+            new.subtitle_size,
+        );
+        put(
+            &mut prefs.subtitle_background,
+            self.subtitle_background,
+            new.subtitle_background,
+        );
+        put(
+            &mut prefs.subtitle_color,
+            self.subtitle_color,
+            new.subtitle_color,
+        );
+        put(
+            &mut prefs.subtitle_edge,
+            self.subtitle_edge,
+            new.subtitle_edge,
+        );
+        put(
+            &mut prefs.keyboard_shortcuts,
+            self.keyboard_shortcuts,
+            new.keyboard_shortcuts,
+        );
+        // In these, `null` is a value of the document too, and the default.
+        prefs.theme = self.theme.unwrap_or(prefs.theme);
+        prefs.audio_language = self.audio_language.unwrap_or(prefs.audio_language);
+        prefs.subtitle_language = self.subtitle_language.unwrap_or(prefs.subtitle_language);
+        prefs.subtitle_mode = self.subtitle_mode.unwrap_or(prefs.subtitle_mode);
+        put_entries(&mut prefs.disclosure, self.disclosure);
+        put_entries(&mut prefs.libraries, self.libraries);
+        prefs.validate()?;
+        prefs.canonicalize()?;
+        Ok(prefs)
+    }
+}
+
+/// Changes your UI preferences: only what the request names. Answers with the whole document
+/// after the change. A `theme` must be one your role lets you pick (400), and the role must let
+/// you choose at all (403). A language that is no language code is a 400.
+#[utoipa::path(patch, path = "/me/preferences", tag = "users", request_body = UpdatePreferencesRequest,
     responses(
         (status = 200, body = UserPreferences),
         (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
-pub async fn put_preferences(
+pub async fn update_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
-    Json(mut prefs): Json<UserPreferences>,
+    Json(req): Json<UpdatePreferencesRequest>,
 ) -> ApiResult<Json<UserPreferences>> {
-    prefs.validate().map_err(ApiError::bad_request)?;
-    prefs.canonicalize().map_err(ApiError::bad_request)?;
-    // A theme is checked when it changes, so a client that sends the whole document back
-    // can still save the rest after its role stopped allowing the theme it holds.
-    if let Some(choice) = &prefs.theme {
-        let stored = stored_preferences(&state, current.user.id).await?;
-        if stored.theme.as_ref() != Some(choice) {
-            crate::routes::themes::check_own_choice(&state, &current.user, choice).await?;
-        }
+    // Only one the request names: whoever holds a theme their role stopped allowing can still
+    // change the rest.
+    if let Some(Some(choice)) = &req.theme {
+        crate::routes::themes::check_own_choice(&state, &current.user, choice).await?;
     }
-    let data = serde_json::to_string(&prefs).map_err(ApiError::internal)?;
-    truckbed_db::user_data::set_preferences(&state.db, current.user.id, &data).await?;
+    let change = |stored: Option<&str>| -> ApiResult<_> {
+        let stored = read_preferences(stored);
+        if req == UpdatePreferencesRequest::default() {
+            return Ok((None, stored));
+        }
+        let prefs = req.apply(stored).map_err(ApiError::bad_request)?;
+        let data = serde_json::to_string(&prefs).map_err(ApiError::internal)?;
+        Ok((Some(data), prefs))
+    };
+    let prefs = user_data::change_preferences(&state.db, current.user.id, change).await?;
     Ok(Json(prefs))
 }
 
