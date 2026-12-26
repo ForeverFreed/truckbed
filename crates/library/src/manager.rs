@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use tokio::io::AsyncReadExt;
-use tokio::sync::{Notify, OnceCell, Semaphore, watch};
+use tokio::sync::{Notify, OnceCell, Semaphore, SemaphorePermit, watch};
 use truckbed_core::events::Event;
 use truckbed_db::media::MediaFile;
 use truckbed_db::{Db, DbError, items, libraries, media, meta, now_ms};
@@ -136,9 +136,12 @@ struct Inner {
     db: Db,
     bus: EventBus,
     prober: Prober,
-    /// Turns for ffprobe: `probe_concurrency` files are analyzed at once, whoever asks. The
-    /// keyframe pass isn't among them: it reads one file at a time, for minutes.
+    /// Turns for ffprobe: `probe_concurrency` files are read at once, whoever asks and
+    /// whatever for.
     probe_turns: Semaphore,
+    /// How many analyses wait for a turn. The keyframe pass, which reads one file at a time but
+    /// for minutes, gives its up for them.
+    turns_wanted: watch::Sender<usize>,
     analyses: Mutex<HashMap<FileState, Weak<Analysis>>>,
     options: ScanOptions,
     refresher: Arc<dyn MetadataRefresher>,
@@ -286,6 +289,7 @@ impl LibraryManager {
                 bus,
                 prober: Prober::new(options.ffprobe_path.clone()),
                 probe_turns: Semaphore::new(options.probe_concurrency.max(1)),
+                turns_wanted: watch::Sender::new(0),
                 analyses: Mutex::default(),
                 options,
                 refresher,
@@ -750,12 +754,7 @@ impl LibraryManager {
         analysis
             .probed
             .get_or_try_init(|| async {
-                let _turn = self
-                    .inner
-                    .probe_turns
-                    .acquire()
-                    .await
-                    .expect("never closed");
+                let _turn = self.analysis_turn().await;
                 let stored = media::file(&self.inner.db, file.id).await?;
                 if stored.is_none_or(|f| f.probed_at != file.probed_at) {
                     return Ok(None);
@@ -765,6 +764,41 @@ impl LibraryManager {
             })
             .await
             .map(|_| ())
+    }
+
+    /// A turn to run ffprobe for an analysis. While none is free, `turns_wanted` counts it.
+    async fn analysis_turn(&self) -> SemaphorePermit<'_> {
+        /// Ends the wait, also when whoever waits goes away.
+        struct Waiting<'a>(&'a watch::Sender<usize>);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.send_modify(|n| *n -= 1);
+            }
+        }
+        let turns = &self.inner.probe_turns;
+        if let Ok(turn) = turns.try_acquire() {
+            return turn;
+        }
+        self.inner.turns_wanted.send_modify(|n| *n += 1);
+        let _waiting = Waiting(&self.inner.turns_wanted);
+        turns.acquire().await.expect("never closed")
+    }
+
+    /// Reads a video's keyframes when it's its turn. `None`: an analysis needed the turn first.
+    async fn read_keyframes(&self, path: &std::path::Path) -> Option<Result<Vec<i64>, ProbeError>> {
+        let _turn = self
+            .inner
+            .probe_turns
+            .acquire()
+            .await
+            .expect("never closed");
+        let mut wanted = self.inner.turns_wanted.subscribe();
+        let timeout = self.inner.options.keyframe_timeout;
+        tokio::select! {
+            biased;
+            _ = wanted.wait_for(|n| *n > 0) => None,
+            keyframes = self.inner.prober.keyframes(path, timeout) => Some(keyframes),
+        }
     }
 
     /// Stores what ffprobe found in a file, or that it refused the file. A failure that
@@ -824,9 +858,9 @@ impl LibraryManager {
         Ok(())
     }
 
-    /// Builds and stores one file's keyframe index. `false`: the index was paused meanwhile,
-    /// and the file is still to be done. A file that can't be opened, or an ffprobe that can't
-    /// be started, goes into `given_up`.
+    /// Builds and stores one file's keyframe index. `false`: the index was paused or an analysis
+    /// needed the turn meanwhile, and the file is still to be done. A file that can't be opened,
+    /// or an ffprobe that can't be started, goes into `given_up`.
     async fn index_keyframes(
         &self,
         library_id: i64,
@@ -842,11 +876,8 @@ impl LibraryManager {
             })
             .unwrap_or(false);
         let keyframes = if has_video {
-            let read = self.inner.prober.keyframes(
-                std::path::Path::new(&file.path),
-                self.inner.options.keyframe_timeout,
-            );
-            match self.unless_paused(read).await {
+            let read = self.read_keyframes(std::path::Path::new(&file.path));
+            match self.unless_paused(read).await.flatten() {
                 None => return false,
                 Some(Ok(k)) => k,
                 Some(Err(e)) => {
@@ -1236,6 +1267,64 @@ esac
             waiting.is_empty()
         })
         .await;
+    }
+
+    /// The read of a video's keyframes, which takes minutes, is one of the `probe_concurrency`
+    /// runs of ffprobe. Whoever wants to play a file that isn't analyzed yet doesn't wait for
+    /// it: without a free turn it gives its up, and starts over afterwards.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_keyframe_read_takes_a_turn_and_gives_it_up_for_a_viewer() {
+        // An analysis waits up to 2 s for the keyframe read to be gone and notes if it isn't.
+        const ANALYSIS: &str = r#"n=0
+while state=$(ps -o stat= -p "$(cat "$0.pid")") && [ "${state#Z}" = "$state" ]; do
+    n=$((n + 1)); [ $n -lt 20 ] || { echo both >> "$0.log"; break; }
+    sleep 0.1
+done
+echo '{"streams":[],"format":{"format_name":"matroska","duration":"60.0"}}'"#;
+        for (turns, expected) in [
+            (1, vec!["keyframes", "keyframes"]),
+            (2, vec!["keyframes", "both"]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (db, lib) = film_without_keyframes(dir.path()).await;
+            let bin = tempfile::tempdir().unwrap();
+            let options = ScanOptions {
+                ffprobe_path: ffprobe_script(bin.path(), &format!("{KEYFRAME_READ}{ANALYSIS}")),
+                probe_concurrency: turns,
+                ..Default::default()
+            };
+            let manager = LibraryManager::start(
+                db.clone(),
+                EventBus::default(),
+                options,
+                Arc::new(NoMetadata),
+            );
+            let log = bin.path().join("ffprobe.log");
+            until("the read starts", async || log.exists()).await;
+
+            std::fs::write(dir.path().join("Brazil (1985).mkv"), b"not a video").unwrap();
+            manager.scan(lib, false).await.unwrap();
+            let new = media::files_needing_probe(&db, lib).await.unwrap();
+            assert_eq!(new.len(), 1);
+            std::fs::write(bin.path().join("ffprobe.go"), "").unwrap();
+            tokio::time::timeout(Duration::from_secs(10), manager.analyse_now(&new[0]))
+                .await
+                .expect("the viewer doesn't wait for the keyframes")
+                .unwrap();
+            assert_eq!(media::files_needing_probe(&db, lib).await.unwrap().len(), 0);
+            if turns == 1 {
+                let log = std::fs::read_to_string(&log).unwrap();
+                assert!(!log.contains("both"), "two runs of ffprobe with one turn");
+                until("the keyframes are stored", async || {
+                    let waiting = media::files_needing_keyframes(&db, lib).await.unwrap();
+                    waiting.is_empty()
+                })
+                .await;
+            }
+            let log = std::fs::read_to_string(&log).unwrap();
+            assert_eq!(log.lines().collect::<Vec<_>>(), expected, "{turns} turns");
+        }
     }
 
     /// Whether a process is there, and not only waiting to be cleaned up after.
