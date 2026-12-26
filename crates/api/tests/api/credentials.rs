@@ -76,6 +76,105 @@ async fn managing_users_doesnt_change_your_own_address_or_password() {
     no_content(&h.put("/api/v1/auth/password", Some(&admin), own).await);
 }
 
+/// Another account has the username or the address: the code says which, on every route that
+/// sets one, so a form can say it at the field.
+#[tokio::test]
+async fn a_taken_username_or_address_has_a_code_of_its_own() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    h.set_policy(|p| p.open_signup = true);
+    user(&h, &admin, "ann", json!({"email": "ann@example.com"})).await;
+    let (sam, token) = user(&h, &admin, "sam", json!({})).await;
+    let invite = h.post("/api/v1/invites", Some(&admin), json!({})).await;
+    let invite = invite.json_at(StatusCode::CREATED)["token"].clone();
+    let account =
+        |name: &str, email: &str| json!({"username": name, "password": PASSWORD, "email": email});
+    let invited = |name: &str, email: &str| {
+        let mut body = account(name, email);
+        body["inviteToken"] = invite.clone();
+        body
+    };
+
+    const USERNAME: &str = "username_taken";
+    const EMAIL: &str = "email_taken";
+    let accounts = "/api/v1/users";
+    let sign_up = "/api/v1/auth/signup";
+    let sams = format!("{accounts}/{sam}");
+    let own = json!({"currentPassword": PASSWORD, "email": "ann@example.com"});
+    let mut failures = String::new();
+    for (method, uri, who, body, code) in [
+        (
+            Method::POST,
+            accounts,
+            Some(&admin),
+            account("ANN", "new@example.com"),
+            USERNAME,
+        ),
+        (
+            Method::POST,
+            accounts,
+            Some(&admin),
+            account("new", "ANN@example.com"),
+            EMAIL,
+        ),
+        // A username with the other word in it.
+        (
+            Method::POST,
+            accounts,
+            Some(&admin),
+            account("email", "ann@example.com"),
+            EMAIL,
+        ),
+        (
+            Method::PATCH,
+            &sams,
+            Some(&admin),
+            json!({"email": "ann@example.com"}),
+            EMAIL,
+        ),
+        (Method::PATCH, "/api/v1/me", Some(&token), own, EMAIL),
+        (
+            Method::POST,
+            sign_up,
+            None,
+            account("ann", "new@example.com"),
+            USERNAME,
+        ),
+        (
+            Method::POST,
+            sign_up,
+            None,
+            account("new", "ann@example.com"),
+            EMAIL,
+        ),
+        (
+            Method::POST,
+            sign_up,
+            None,
+            invited("ann", "new@example.com"),
+            USERNAME,
+        ),
+        (
+            Method::POST,
+            sign_up,
+            None,
+            invited("new", "ann@example.com"),
+            EMAIL,
+        ),
+    ] {
+        let who = who.map(String::as_str);
+        let r = h
+            .send(method.clone(), uri, who, Some(body.clone()), &[])
+            .await;
+        let what = format!("{method} {uri} {body}");
+        assert_eq!(r.status, StatusCode::CONFLICT, "{what}: {}", r.text());
+        if r.json()["code"] != code {
+            writeln!(failures, "{what}: {}, not {code}", r.text()).unwrap();
+        }
+    }
+    assert!(failures.is_empty(), "\n{failures}");
+}
+
 /// Emails the account a reset link and returns the link's token.
 async fn reset_link(h: &Harness, admin: &str, id: i64) -> String {
     h.take_mail();

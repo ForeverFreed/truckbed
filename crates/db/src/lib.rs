@@ -79,6 +79,11 @@ pub enum Refusal {
     /// The role named for an account or an invite doesn't exist.
     #[error("there is no such role")]
     RoleNotFound,
+    /// Usernames and email addresses are one account's each, in any case.
+    #[error("another account has this username")]
+    UsernameTaken,
+    #[error("another account has this email address")]
+    EmailTaken,
     #[error("there is no library {0}")]
     UnknownLibrary(i64),
     /// It would leave no enabled account in the built-in Admin role.

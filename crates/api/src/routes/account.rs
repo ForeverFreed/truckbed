@@ -173,7 +173,7 @@ fn invite_invalid() -> ApiError {
         (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`signup_closed`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`invite_invalid`", body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "Username or email address taken", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`username_taken` or `email_taken`", body = truckbed_core::ApiErrorBody),
         (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn signup(

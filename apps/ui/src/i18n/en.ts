@@ -203,6 +203,7 @@ export const en = {
     usernameRequired: "Enter a username.",
     /** Helper text under a new account's username, and the error when it's broken. */
     usernameRule: "Use up to 64 letters, digits or . _ - @, and no spaces.",
+    usernameTaken: "That username is already taken.",
     passwordTooShort: "Use at least 8 characters.",
     passwordsDiffer: "The passwords don't match.",
     usernameOrEmail: "Username or email",

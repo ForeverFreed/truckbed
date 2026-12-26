@@ -32,7 +32,6 @@ export const enAccount = {
     emailHelpRequired: "You'll get a link to confirm it before you can sign in.",
     emailRequired: "Enter your email address.",
     emailInvalid: "Enter an email address like name@example.com.",
-    taken: "That username or email address is already in use. Try another one.",
     rejected: "That didn't work: {{reason}}.",
     checkEmailTitle: "Check your email",
     checkEmailBody: "A link was sent to {{email}}. Open it to finish creating your account.",

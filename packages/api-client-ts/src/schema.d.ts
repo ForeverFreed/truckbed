@@ -6164,7 +6164,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Username or email address taken */
+            /** @description `username_taken` or `email_taken` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8360,7 +8360,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The email address is taken */
+            /** @description `email_taken` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13381,7 +13381,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Username taken */
+            /** @description `username_taken` or `email_taken` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13505,7 +13505,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description It would remove the last admin, or disable your own account */
+            /** @description `email_taken`, or `conflict`: it would remove the last admin, or disable your own account */
             409: {
                 headers: {
                     [name: string]: unknown;

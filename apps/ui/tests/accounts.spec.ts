@@ -287,16 +287,39 @@ test("a new email address asks for the current password", async ({ page }, info)
   await expect(password).toHaveAccessibleDescription("That isn't your current password.");
   await expect(email, "what was typed stays").toHaveValue("new@example.test");
   await audit(page, "profile-email-password", { path: `${ACCOUNT_SHOTS}/profile-email-password-${info.project.name}.png`, fullPage: true });
-  answer = { status: 409, json: { code: "conflict", message: "test" } };
+  answer = { status: 409, json: { code: "email_taken", message: "test" } };
   await password.fill(PASSWORD);
   await save.click();
   await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(email).toHaveAccessibleDescription(/Another account uses that email address\./);
   await expect(password).not.toHaveAttribute("aria-invalid", "true");
   answer = { status: 200, json: { ...me, email: "new@example.test", emailVerified: false } };
   await save.click();
   await expect(page.getByText("Not confirmed")).toBeVisible();
   await expect(password).toHaveCount(0);
   expect(sent[sent.length - 1]).toEqual({ email: "new@example.test", currentPassword: PASSWORD });
+});
+
+test("sign-up says at its field what another account has", async ({ page }) => {
+  await page.route("**/api/v1/auth/options", (route) =>
+    route.fulfill({ json: { openSignup: true, verifyEmail: false, passwordReset: false, quickConnect: true, emailLinks: true } }),
+  );
+  let code = "username_taken";
+  await page.route("**/api/v1/auth/signup", (route) => route.fulfill({ status: 409, json: { code, message: "test" } }));
+  await page.goto("/signup");
+  const username = page.getByLabel("Username");
+  const email = page.getByLabel("Email");
+  await username.fill("sam");
+  await email.fill("sam@example.test");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(username).toHaveAccessibleDescription(/That username is already taken\./);
+  await expect(email).not.toHaveAttribute("aria-invalid", "true");
+  code = "email_taken";
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(email).toHaveAccessibleDescription(/Another account uses that email address\./);
+  await expect(username).not.toHaveAttribute("aria-invalid", "true");
 });
 
 test("sign-up says whether the confirmation link was sent", async ({ page }) => {

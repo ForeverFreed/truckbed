@@ -20,7 +20,7 @@ import { Select } from "@/components/Select";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox } from "@/components/Toggle";
-import { refusedField, usernameError } from "@/lib/accountFields";
+import { refusedField, takenError, usernameError } from "@/lib/accountFields";
 import { errorText, refusalText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { useReach, useUser } from "@/lib/session";
@@ -317,17 +317,14 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
     const failed = (err: unknown) => {
       const field = refusedField(err);
       const problem: typeof errors =
-        isApiError(err, 409)
-          ? emailChanged && /email/i.test(err.message)
-            ? { email: t("me.emailTaken") }
-            : user
-              ? { form: t("admin.users.lastAdmin") }
-              : { username: t("admin.users.usernameTaken") }
+        takenError(err) ??
+        (user && isApiError(err, 409)
+          ? { form: t("admin.users.lastAdmin") }
           : isApiError(err, 403)
             ? { form: t("admin.users.beyondYouSave") }
             : field === "email"
               ? { email: t("me.emailInvalid") }
-              : { [field ?? "form"]: refusalText(err) };
+              : { [field ?? "form"]: refusalText(err) });
       if (stillOpen()) setErrors(problem);
       else toast({ title: Object.values(problem)[0] ?? errorText(err), tone: "error" });
     };

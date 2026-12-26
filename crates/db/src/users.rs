@@ -324,11 +324,11 @@ async fn insert(
     .await
     .map_err(|e| match e {
         sqlx::Error::Database(d) if d.is_unique_violation() => {
-            if d.message().contains("email") {
-                DbError::Conflict("email address".into())
+            DbError::from(if d.message().contains("email") {
+                Refusal::EmailTaken
             } else {
-                DbError::Conflict(format!("username `{}`", new.username))
-            }
+                Refusal::UsernameTaken
+            })
         }
         e => e.into(),
     })?;
@@ -603,9 +603,7 @@ pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) 
     .execute(&mut *tx)
     .await
     .map_err(|e| match e {
-        sqlx::Error::Database(d) if d.is_unique_violation() => {
-            DbError::Conflict("email address".into())
-        }
+        sqlx::Error::Database(d) if d.is_unique_violation() => DbError::from(Refusal::EmailTaken),
         e => e.into(),
     })?;
     // A reset link was for the password there was, at the address there was.
@@ -732,7 +730,10 @@ mod tests {
 
         // A taken username creates nothing and leaves the invite's use.
         let taken = create_signup(&db, &test_support::new_user("admin"), signup).await;
-        assert!(taken.unwrap_err().is_unique_violation());
+        assert!(matches!(
+            taken.unwrap_err(),
+            DbError::Refused(Refusal::UsernameTaken)
+        ));
         assert_eq!(uses(db.clone()).await, 0);
 
         let id = create_signup(&db, &test_support::new_user("sam"), signup)

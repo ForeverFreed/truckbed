@@ -250,7 +250,6 @@ export const enAdmin = {
       beyondYou: "Their role can do more than yours, so you can't change this account.",
       beyondYouSave: "Your own role doesn't allow this change.",
       ownRole: "You can't change your own role.",
-      usernameTaken: "That username is already taken.",
       resetPassword: "New password",
       resetPasswordHelp: "Leave empty to keep the current one. Setting a new one signs them out everywhere.",
       ownSignIn: "You change your own email address and password in your profile.",

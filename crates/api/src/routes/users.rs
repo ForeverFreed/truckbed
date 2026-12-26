@@ -115,7 +115,7 @@ pub async fn list_users(
         (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The role has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "Username taken", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`username_taken` or `email_taken`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_user(
     State(state): State<AppState>,
@@ -185,7 +185,7 @@ pub struct UpdateUserRequest {
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role, email address or password", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "It would remove the last admin, or disable your own account", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`email_taken`, or `conflict`: it would remove the last admin, or disable your own account", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn update_user(
     State(state): State<AppState>,
@@ -526,7 +526,7 @@ pub async fn sign_out_user(
         (status = 400, description = "`invalid_email`, `bad_request` (the name), or `password_required`: the address changes and `currentPassword` is missing", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "The email address is taken", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`email_taken`", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many new addresses or wrong passwords in a short time", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn update_me(

@@ -881,7 +881,7 @@
             }
           },
           "409": {
-            "description": "Username or email address taken",
+            "description": "`username_taken` or `email_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -3868,7 +3868,7 @@
             }
           },
           "409": {
-            "description": "The email address is taken",
+            "description": "`email_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -9945,7 +9945,7 @@
             }
           },
           "409": {
-            "description": "Username taken",
+            "description": "`username_taken` or `email_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10097,7 +10097,7 @@
             }
           },
           "409": {
-            "description": "It would remove the last admin, or disable your own account",
+            "description": "`email_taken`, or `conflict`: it would remove the last admin, or disable your own account",
             "content": {
               "application/json": {
                 "schema": {
