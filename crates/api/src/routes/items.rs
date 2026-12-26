@@ -3,10 +3,10 @@
 use std::path::{Path as FsPath, PathBuf};
 
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{FromRequest, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
@@ -173,8 +173,7 @@ async fn library_query(
         .filter(|f| !f.is_empty())
     {
         Some(json) => {
-            let group: FilterGroup = serde_json::from_str(json)
-                .map_err(|e| ApiError::bad_request(format!("filter: {e}")))?;
+            let group = filter_param(json).await?;
             if !current.user.file_details && group.uses_file_details() {
                 return Err(file_details_hidden());
             }
@@ -212,6 +211,27 @@ async fn library_query(
         limit: params.limit.unwrap_or(100).clamp(1, 500),
         offset: params.offset.max(0),
     })
+}
+
+/// The `filter` query parameter: a [`FilterGroup`] as JSON. It is read like the request body
+/// `{"filter": …}`, by the extractor that reads those, so a field no filter has is refused
+/// as it is in a saved view.
+async fn filter_param(json: &str) -> ApiResult<FilterGroup> {
+    #[derive(Deserialize)]
+    struct Params {
+        filter: FilterGroup,
+    }
+
+    // First on its own: what isn't a filter is said of the parameter, not of a body, and what
+    // gets past here is one JSON value.
+    serde_json::from_str::<FilterGroup>(json)
+        .map_err(|e| ApiError::bad_request(format!("filter: {e}")))?;
+    let request = Request::builder()
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(format!(r#"{{"filter":{json}}}"#)))
+        .map_err(ApiError::internal)?;
+    let Json(Params { filter }) = Json::from_request(request, &()).await?;
+    Ok(filter)
 }
 
 fn sort_by(field: SortField) -> SortBy {
