@@ -1322,8 +1322,8 @@ async fn gpu_transcodes(gpu: Arc<dyn VideoEncoder>) {
     m.stop(&s.id).await;
 }
 
-/// The cap on conversions counts encoders wherever they run: a remux's lower quality takes a
-/// slot while it's encoded, simultaneous starts can't both get the last one, and one
+/// The cap on conversions counts encoders wherever they run: a remux takes a slot once a lower
+/// quality of it is encoded, simultaneous starts can't both get the last one, and one
 /// session never runs more than two encoders.
 #[tokio::test]
 #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
@@ -1994,6 +1994,72 @@ async fn a_quality_switched_away_from_is_deleted_as_well() {
     // The housekeeping runs every 5 s, for qualities idle for a second here.
     let left = wait_for_old_segments_to_go(&copied, 19, Duration::from_secs(20)).await;
     assert!(left.len() <= 6, "only what is near the position: {left:?}");
+    m.stop_all().await;
+}
+
+/// On a full server a repackaged playback goes on in the lower quality it was playing, after
+/// a pause that stopped the encoder and after the encoder was through with the file. Its slot
+/// is free again soon after the player went back to the copied quality.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_lower_quality_keeps_its_slot_while_it_is_played() {
+    let work = tempfile::tempdir().unwrap();
+    let (file, streams, keyframes) = probe(&long_clip(work.path())).await;
+    let config = TranscodeConfig {
+        work_dir: work.path().join("transcodes"),
+        segment_secs: 2,
+        keep_behind: KEEP_BEHIND,
+        throttle_ahead: THROTTLE_AHEAD,
+        rendition_idle: Duration::from_secs(1),
+        segment_wait: SEGMENT_WAIT,
+        max_cpu_transcodes: 1,
+        ..Default::default()
+    };
+    let m = TranscodeManager::start(config, software()).await.unwrap();
+    let playback = async |force_transcode| {
+        let req = Request {
+            has_keyframes: true,
+            force_transcode,
+            ..Default::default()
+        };
+        let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+        m.create(spec(&file, &streams, keyframes.clone(), d)).await
+    };
+    // Whether a second viewer can start a conversion; one that starts is ended again.
+    let another_starts = async || match playback(true).await {
+        Ok(other) => m.stop(&other.id).await,
+        Err(truckbed_transcode::SessionError::Busy(1, _)) => false,
+        Err(e) => panic!("{e}"),
+    };
+    let s = playback(false).await.unwrap();
+    assert_eq!(s.decision().mode, PlayMode::Remux);
+    let (copied, low) = (s.top().clone(), s.renditions()[1].clone());
+    let init = low.init_segment().await.unwrap();
+    let wait_for_its_encoder_to_go = async || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while low.info().await.active {
+            assert!(std::time::Instant::now() < deadline, "it still runs");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+
+    play(&low, &init, 0..5).await;
+    wait_for_its_encoder_to_go().await;
+    assert!(!another_starts().await, "the player is paused");
+    play(&low, &init, 5..60).await;
+    wait_for_its_encoder_to_go().await;
+    assert!(!another_starts().await, "the encoder is through");
+    assert_start_is_made_again(&low, &init).await;
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    for i in (1..60).cycle() {
+        copied.segment(i).await.unwrap();
+        if another_starts().await {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "it keeps the slot");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     m.stop_all().await;
 }
 

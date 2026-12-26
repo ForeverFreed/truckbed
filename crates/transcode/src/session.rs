@@ -63,7 +63,7 @@ pub struct TranscodeConfig {
     /// ([`Session::hold`]).
     pub idle_timeout: Duration,
     /// Videos the processor converts (re-encodes) at once, see [`crate::slots`]. A remux
-    /// counts only while one of its lower qualities is being encoded.
+    /// counts while one of its lower qualities is the one played.
     pub max_cpu_transcodes: usize,
     /// Videos the graphics card converts at once. A video counts by the encoder it starts
     /// with.
@@ -76,7 +76,8 @@ pub struct TranscodeConfig {
     /// Renditions offered per session, the best one included (1: no ABR).
     pub abr_renditions: usize,
     /// Stop a rendition's encoder after this long without requests (the player switched
-    /// to another rendition).
+    /// to another rendition, or is paused). A remux gives its slot back after this long on the
+    /// copied rendition.
     pub rendition_idle: Duration,
 }
 
@@ -512,6 +513,9 @@ impl Rendition {
         *self.last_access.lock().expect("not poisoned") = now;
         *self.session_access.lock().expect("not poisoned") = now;
         self.fetched.store(true, Ordering::Relaxed);
+        if self.decision.video != VideoPlan::Copy {
+            self.slot.converted_asked_for();
+        }
     }
 
     /// Output size (the source's when copying).
@@ -626,6 +630,11 @@ impl Rendition {
             return Err(SessionError::NoSuchSegment);
         }
         self.touch();
+        // Only a segment says that the copied quality is played: its init segment is read for
+        // the list of qualities too.
+        if self.decision.video == VideoPlan::Copy {
+            self.slot.copied_asked_for();
+        }
         self.position.store(index, Ordering::Relaxed);
         let deadline = Instant::now() + self.config.segment_wait;
         // The jobs this request started: one, and another when a request elsewhere took the
@@ -700,7 +709,7 @@ impl Rendition {
     }
 
     fn start_job(self: &Arc<Self>, st: &mut State, index: usize) -> Result<(), SessionError> {
-        // Before the old job goes, so a restart never gives the session's slot away.
+        // Before the old job goes, which runs on when this is refused.
         let (encoder_guard, stopped) = match self.decision.video {
             VideoPlan::Encode { .. } => {
                 let kind = self.encoder().kind();
@@ -765,6 +774,9 @@ impl Rendition {
                 path: self.config.ffmpeg_path.clone(),
                 source,
             })?;
+        if let Some(guard) = &encoder_guard {
+            guard.started();
+        }
         let (kill_tx, kill_rx) = oneshot::channel();
         st.job = Some(Job {
             id,
@@ -1360,11 +1372,13 @@ impl Session {
         }
     }
 
-    /// Stops renditions no player is fetching any more, and deletes their old segments.
+    /// Stops renditions no player is fetching any more, and deletes their old segments. A
+    /// transcode slot taken for one goes back if the player plays the copied one instead.
     async fn stop_idle_renditions(&self, after: Duration) {
         for r in &self.renditions {
             r.stop_if_idle(after).await;
         }
+        self.slot.give_back_unplayed(after);
     }
 
     async fn shutdown(&self) {
