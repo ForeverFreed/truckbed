@@ -869,16 +869,19 @@ impl MetadataService {
         let total = item_ids.len() as u64;
         let mut done = 0;
         let mut waiting: VecDeque<i64> = item_ids.iter().copied().collect();
+        let mut queued: HashSet<i64> = item_ids.iter().copied().collect();
         while let Some(id) = waiting.pop_front() {
+            queued.remove(&id);
             // What is added below isn't part of the total.
             progress(total.min(done));
             done += 1;
             let e = match self.refresh_in_batch(id, &mut seasons).await {
                 Ok(below) => {
                     unreachable = 0;
-                    if !below.is_empty() {
-                        let queued: HashSet<i64> = waiting.iter().copied().collect();
-                        waiting.extend(below.into_iter().filter(|id| !queued.contains(id)));
+                    for id in below {
+                        if queued.insert(id) {
+                            waiting.push_back(id);
+                        }
                     }
                     continue;
                 }

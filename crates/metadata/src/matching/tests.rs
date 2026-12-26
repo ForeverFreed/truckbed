@@ -30,17 +30,20 @@ struct Fixture {
     reported: AtomicUsize,
 }
 
-/// How long a request about a match may take here.
+/// How long a request about a match may take in the tests of what happens when it is over.
 const LIMIT: Duration = Duration::from_millis(1500);
+/// And in the others, where it must not be over because the machine is busy.
+const PATIENT: Duration = Duration::from_secs(60);
 
 impl Fixture {
     /// A library with these files, not scanned yet, and a TMDB that knows nothing.
     async fn new(kind: LibraryKind, files: &[&str]) -> Self {
-        Self::build(kind, files, true).await
+        Self::build(kind, files, true, PATIENT).await
     }
 
-    /// `provider`: whether titles are looked up at TMDB at all.
-    async fn build(kind: LibraryKind, files: &[&str], provider: bool) -> Self {
+    /// `provider`: whether titles are looked up at TMDB at all. `limit`: how long a request
+    /// about a match may take.
+    async fn build(kind: LibraryKind, files: &[&str], provider: bool, limit: Duration) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("library");
         std::fs::create_dir(&root).unwrap();
@@ -49,7 +52,8 @@ impl Fixture {
         let roots = [root.to_string_lossy().into_owned()];
         let library = libraries::create(&db, "L", kind, &roots).await.unwrap();
         let server = MockServer::start().await;
-        let service = Arc::new(service(&db, &bus, dir.path(), provider.then_some(&server)));
+        let service = service(&db, &bus, dir.path(), provider.then_some(&server));
+        let service = Arc::new(service.with_request_limit(limit));
         let options = ScanOptions {
             ffprobe_path: "/nonexistent/ffprobe".into(),
             extract_keyframes: false,
@@ -285,7 +289,7 @@ fn service(
         download_images: true,
         language: "en-US".into(),
     };
-    MetadataService::new(db.clone(), bus.clone(), tmdb, options).with_request_limit(LIMIT)
+    MetadataService::new(db.clone(), bus.clone(), tmdb, options)
 }
 
 async fn answers(server: &MockServer, at: &str, answer: ResponseTemplate) {
@@ -311,7 +315,12 @@ const HEAT: &str = "Heat (1995)/Heat.mkv";
 /// A library matched by a search: Heat with entry 1, the wrong one, which has everything an
 /// entry can have. Entry 2 is the right one, and has less.
 async fn wrong_heat() -> Fixture {
-    let f = Fixture::new(LibraryKind::Movies, &[HEAT]).await;
+    wrong_heat_within(PATIENT).await
+}
+
+/// [`wrong_heat`], where a request about a match may take this long.
+async fn wrong_heat_within(limit: Duration) -> Fixture {
+    let f = Fixture::build(LibraryKind::Movies, &[HEAT], true, limit).await;
     f.found_by(LibraryKind::Movies, "Heat", 1).await;
     f.movie(
         1,
@@ -572,7 +581,7 @@ async fn with_the_provider_off_a_title_still_carries_the_ids_of_its_nfo_file_and
         "Named [imdbid-tt0000003]/Named.mkv",
         "Plain/Plain.mkv",
     ];
-    let f = Fixture::build(LibraryKind::Movies, &files, false).await;
+    let f = Fixture::build(LibraryKind::Movies, &files, false, PATIENT).await;
     f.write(
         "Both [tmdbid-1]/movie.nfo",
         "<movie><title>From the file</title><tmdbid>2</tmdbid></movie>",
@@ -816,7 +825,7 @@ async fn a_picked_entry_that_is_gone_leaves_the_title_as_it_is() {
 /// what it was.
 #[tokio::test]
 async fn a_pick_that_cannot_be_fetched_changes_nothing() {
-    let f = wrong_heat().await;
+    let f = wrong_heat_within(LIMIT).await;
     let id = f.title().await.id;
     let before = f.everything().await;
     let pick = async || f.service.pick(id, 2).await.unwrap_err();
@@ -867,7 +876,7 @@ async fn a_pick_that_cannot_be_fetched_changes_nothing() {
 /// somebody else has the turn of.
 #[tokio::test]
 async fn a_request_gives_up_in_time() {
-    let f = wrong_heat().await;
+    let f = wrong_heat_within(LIMIT).await;
     let title = f.title().await;
     let before = f.everything().await;
     let slow = ResponseTemplate::new(200)
