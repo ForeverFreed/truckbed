@@ -152,8 +152,10 @@ export default defineConfig({
     // `threshold`: how far a pixel's color may be off before it counts as different. Playwright's
     // 0.2 takes #404040 for this dark theme's background; at 0.01 three steps of 255 count. The
     // dev image repeats these screens pixel for pixel, so nothing needs more room (tests/pixels.spec.ts
-    // shows what is caught). `maxDiffPixelRatio`: how much of the picture may be different.
-    toHaveScreenshot: { threshold: 0.01, maxDiffPixelRatio: 0.002 },
+    // shows what is caught). `maxDiffPixels`: how many pixels may be different, for a machine that
+    // draws an edge its own way. A number and not a share of the picture, which on a large screen is
+    // room for a whole control: one icon in another color is about 40 pixels, a 6 px dot 16.
+    toHaveScreenshot: { threshold: 0.01, maxDiffPixels: 10 },
   },
   fullyParallel: true,
   // A stray `test.only` would quietly narrow a full run to one test.
