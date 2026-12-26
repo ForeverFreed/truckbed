@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::common::{Harness, SETUP_TOKEN, direct, start, wait_for};
+use crate::common::{Harness, SETUP_TOKEN, direct, role, start, user, wait_for};
 use crate::direct_play::film_on_disk;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -897,6 +897,45 @@ async fn hls_a_conversions_files_are_for_its_own_account() {
     let state = format!("/api/v1/playback/{session}");
     assert_eq!(h.get(&state, Some(admin)).await.json_ok()["id"], session);
     h.state.transcoder.stop_all().await;
+}
+
+/// Files the encoder has made already are refused too, once the library is out of reach.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_a_conversions_files_go_with_the_library() {
+    let s = Samples::new().await;
+    let (h, admin) = (&s.h, &s.admin);
+    let one = s.find("Test Pattern One");
+    let title = format!("/api/v1/items/{one}");
+    let library = h.get(&title, Some(admin)).await.json_ok()["libraryId"].clone();
+    let films = json!({"name": "Films", "allLibraries": false, "libraryIds": [library]});
+    let films = role(h, admin, films).await;
+    let (_, viewer) = user(h, admin, "viewer", json!({"roleId": films})).await;
+    let sees = async |libraries: Value| {
+        let uri = format!("/api/v1/roles/{films}");
+        let body = json!({"libraryIds": libraries});
+        h.patch(&uri, Some(admin), body).await.json_ok();
+    };
+    for n in 0..4 {
+        sees(json!([library])).await;
+        let body = json!({"capabilities": browser_caps(), "forceTranscode": true});
+        let info = s.play(one, &viewer, body).await;
+        assert_eq!(info["mode"], "transcode", "{info}");
+        let urls = hls_urls(h, &viewer, &info).await;
+        for uri in &urls {
+            let own = h.get(uri, Some(&viewer)).await;
+            assert_eq!(own.status, StatusCode::OK, "{uri}: {}", own.text());
+        }
+        sees(json!([])).await;
+        let refused = h.get(&urls[n], Some(&viewer)).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", urls[n]);
+        let titles = h.get(&title, Some(&viewer)).await;
+        assert_eq!(refused.text(), titles.text(), "{}", urls[n]);
+        let playbacks = h.get("/api/v1/playback", Some(admin)).await.json_ok();
+        assert_eq!(playbacks, json!([]), "{}", urls[n]);
+        let session = info["sessionId"].as_str().unwrap();
+        assert!(h.state.transcoder.get(session).is_none(), "{}", urls[n]);
+    }
 }
 
 /// Tone-mapping 4K on the processor doesn't keep up with playback: without a graphics card

@@ -477,17 +477,39 @@ fn sent_bitrate(d: &decision::Decision, file_bitrate: Option<i64>) -> Option<u64
 
 /// The HLS session of the caller's own playback. Someone else's is answered as if there were
 /// none, whatever the caller's role: managing playbacks takes their state and a way to stop
-/// them, not what they play.
-fn own_session(
+/// them, not what they play. An account that doesn't see the title any more (its libraries
+/// changed, or the title is gone) is answered as for the title itself, and the playback ends.
+async fn own_session(
     state: &AppState,
     current: &CurrentUser,
     id: &str,
 ) -> ApiResult<std::sync::Arc<truckbed_transcode::session::Session>> {
-    state
+    let session = state
         .transcoder
         .get(id)
         .filter(|s| s.user_id == current.user.id)
-        .ok_or_else(|| ApiError::not_found("playback session"))
+        .ok_or_else(|| ApiError::not_found("playback session"))?;
+    match visible_item(state, current, session.item_id).await {
+        Ok(_) => Ok(session),
+        Err(e) => {
+            // Any other error says nothing about the title.
+            if e.code() == "not_found"
+                && let Some(ended) = state.playbacks.end(id)
+            {
+                tracing::info!(session = %id, "the account doesn't see the title any more, playback ended");
+                close(state, ended).await;
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Ends a playback taken out of the live list, and its HLS session with it: the encoders stop,
+/// the slot is free and the files go. A direct-play one has none.
+async fn close(state: &AppState, ended: Playback) {
+    let id = ended.id.clone();
+    finish(state, ended);
+    state.transcoder.stop(&id).await;
 }
 
 /// The caller's own playback. Someone else's is answered as if there were none.
@@ -558,7 +580,7 @@ async fn media_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response
 }
 
 /// The HLS master playlist of one of your own playback sessions. Someone else's is a 404, as
-/// if there were none.
+/// if there were none. So is one of a title you can't see any more, and that ends the session.
 #[utoipa::path(get, path = "/playback/{session}/master.m3u8", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
     responses(
@@ -574,13 +596,14 @@ pub async fn master(
     Path(session): Path<String>,
     uri: axum::http::Uri,
 ) -> ApiResult<Response> {
-    let session = own_session(&state, &current, &session)?;
+    let session = own_session(&state, &current, &session).await?;
     Ok(playlist(session.master_playlist().await?, &uri))
 }
 
 /// A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment
 /// (`{n}.m4s`), of one of your own playback sessions: someone else's is a 404, as if there
-/// were none. Segments are produced on demand; a request may wait for the encoder.
+/// were none. So is one of a title you can't see any more, and that ends the session.
+/// Segments are produced on demand; a request may wait for the encoder.
 #[utoipa::path(get, path = "/playback/{session}/{rendition}/{file}", tag = "playback",
     params(
         ("session" = String, Path, description = "Playback session id"),
@@ -604,7 +627,7 @@ pub async fn rendition_file(
     Path((session, rendition, file)): Path<(String, String, String)>,
     request: Request<Body>,
 ) -> ApiResult<Response> {
-    let session = own_session(&state, &current, &session)?;
+    let session = own_session(&state, &current, &session).await?;
     let rendition = session
         .rendition(&rendition)
         .ok_or_else(|| ApiError::not_found("rendition"))?
@@ -669,9 +692,8 @@ pub async fn stop_playback(
 ) -> ApiResult<StatusCode> {
     let playback = own_playback(&state, &current, &session)?;
     if let Some(ended) = state.playbacks.end(&playback.id) {
-        finish(&state, ended);
+        close(&state, ended).await;
     }
-    state.transcoder.stop(&playback.id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -721,8 +743,7 @@ pub async fn stop_with_message(
     state
         .playbacks
         .mark_stopped(&ended, StopReason::Stopped, message);
-    finish(&state, ended);
-    state.transcoder.stop(&session).await;
+    close(&state, ended).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

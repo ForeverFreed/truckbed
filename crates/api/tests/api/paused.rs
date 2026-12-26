@@ -71,7 +71,7 @@ async fn wait_until_gone(h: &Harness, admin: &str, session: &str) {
 }
 
 /// Starting one more conversion must be refused: every slot is taken.
-async fn refused(h: &Harness, token: &str, item: i64) {
+pub async fn refused(h: &Harness, token: &str, item: i64) {
     let mut body = crate::common::direct();
     body["forceTranscode"] = json!(true);
     let uri = format!("/api/v1/items/{item}/playback");
