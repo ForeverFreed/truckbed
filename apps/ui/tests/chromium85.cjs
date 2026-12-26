@@ -364,8 +364,13 @@ async function main() {
     await page.goto(`${BASE}/admin/logs`, { waitUntil: "load" });
     await page.waitForSelector("[aria-label='Server log'] button", { timeout: 10000 }).catch(() => {});
     check("log lines render", Boolean(await page.$("[aria-label='Server log'] button")));
-    const subnav = await page.$$eval("aside nav a", (a) => a.map((x) => x.textContent.trim()));
-    check("server sub-nav", subnav.includes("Logs") && subnav.includes("About"), JSON.stringify(subnav));
+    // The page list waits for the settings, which can arrive after the log's lines.
+    await checkReaches(
+      "server sub-nav",
+      "Logs and About in the Server area's page list",
+      () => ["Logs", "About"].every((name) => [...document.querySelectorAll("aside nav a")].some((a) => a.textContent.trim() === name)),
+      () => [...document.querySelectorAll("aside nav a")].map((a) => a.textContent.trim()),
+    );
 
     // A plugin page (docs/plugins.md, Pages) with the server's answers replaced: srcdoc, the
     // sandbox, the policy in a meta element and the postMessage bridge, on the oldest engine.
