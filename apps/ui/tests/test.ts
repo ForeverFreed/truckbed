@@ -58,7 +58,7 @@ class Playbacks {
     return context;
   }
 
-  /** The starts still on their way are answered: with its page closed, one could no longer be told from the others on the server. */
+  /** Waits for the starts still on their way: once its page is closed, a start never says which playback it got. */
   async answered() {
     if (this.starts.length === 0) return;
     let timer: NodeJS.Timeout | undefined;

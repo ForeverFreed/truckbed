@@ -158,9 +158,9 @@ export function installFakeShell(version: number) {
 export const fakeLog = (page: Page) => page.evaluate(() => (window as unknown as { __fakeLog: FakeLog }).__fakeLog);
 
 /**
- * Leaves the player so its session ends now: the server converts at most `max_cpu_transcodes` (4)
- * streams at once on the processor the e2e server uses, and an abandoned one lingers until its
- * idle timeout.
+ * Leaves the player, as a viewer does. For a test that checks what leaving does, or goes on after
+ * it: a playback that is still open when the test is over is ended then (test.ts, which also says
+ * when a playback holds one of the shared server's conversions).
  */
 export async function leavePlayer(page: Page) {
   // Escape closes an open menu first, then goes back to the details page, in the app, so the
