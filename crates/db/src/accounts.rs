@@ -332,18 +332,6 @@ async fn take_token(
     Ok(token)
 }
 
-/// [`take_token`] in a transaction of its own.
-pub async fn take_email_token(
-    db: &Db,
-    purpose: EmailPurpose,
-    token_hash: &[u8],
-) -> Result<Option<EmailToken>> {
-    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
-    let token = take_token(&mut tx, purpose, token_hash).await?;
-    tx.commit().await?;
-    Ok(token)
-}
-
 /// Ends every reset link of an account. Runs inside the transaction that gives it a new
 /// password or another address.
 pub(crate) async fn end_reset_links(conn: &mut sqlx::SqliteConnection, user_id: i64) -> Result<()> {
@@ -353,6 +341,46 @@ pub(crate) async fn end_reset_links(conn: &mut sqlx::SqliteConnection, user_id: 
         .execute(conn)
         .await?;
     Ok(())
+}
+
+/// What a confirmation link did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfirmedAddress {
+    pub user_id: i64,
+    /// The account couldn't sign in until its address was confirmed.
+    pub was_waiting: bool,
+}
+
+/// Uses up a confirmation link and marks its address confirmed, in one step. `None`, with
+/// the account as it was, when the link isn't valid or went to an address the account
+/// doesn't have.
+pub async fn confirm_address(db: &Db, token_hash: &[u8]) -> Result<Option<ConfirmedAddress>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let Some(token) = take_token(&mut tx, EmailPurpose::VerifyEmail, token_hash).await? else {
+        return Ok(None);
+    };
+    let was_waiting: Option<bool> = sqlx::query_scalar(
+        "SELECT awaiting_email FROM users WHERE id = ? AND email = ? COLLATE NOCASE",
+    )
+    .bind(token.user_id)
+    .bind(&token.email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if was_waiting.is_some() {
+        sqlx::query(
+            "UPDATE users SET email_verified = 1, awaiting_email = 0, updated_at = ? WHERE id = ?",
+        )
+        .bind(now_ms())
+        .bind(token.user_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // A refused link is used up as well.
+    tx.commit().await?;
+    Ok(was_waiting.map(|was_waiting| ConfirmedAddress {
+        user_id: token.user_id,
+        was_waiting,
+    }))
 }
 
 /// Uses up a reset link and sets the account's password with it, in one step. Following the
@@ -845,9 +873,10 @@ mod tests {
     }
 
     async fn take(db: &Db, purpose: EmailPurpose, token: &str) -> Option<EmailToken> {
-        take_email_token(db, purpose, token.as_bytes())
-            .await
-            .unwrap()
+        let mut tx = db.pool().begin().await.unwrap();
+        let taken = take_token(&mut tx, purpose, token.as_bytes()).await;
+        tx.commit().await.unwrap();
+        taken.unwrap()
     }
 
     #[tokio::test]

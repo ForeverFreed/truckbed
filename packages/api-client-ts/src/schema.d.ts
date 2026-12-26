@@ -6200,7 +6200,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `link_invalid`: unknown, used or expired */
+            /** @description `link_invalid`: unknown, used, expired, or sent to an address the account no longer has */
             404: {
                 headers: {
                     [name: string]: unknown;

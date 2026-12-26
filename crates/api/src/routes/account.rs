@@ -20,7 +20,7 @@ use truckbed_core::model::{BuiltinRole, LibraryAccess, Permissions};
 use truckbed_db::accounts::{self, EmailPurpose};
 use truckbed_db::roles::{self, RoleRef};
 use truckbed_db::sessions;
-use truckbed_db::users::{self, NewUser, UserUpdate};
+use truckbed_db::users::{self, NewUser};
 use utoipa::ToSchema;
 
 use super::auth::{client_ip, client_name, device_name, sign_in};
@@ -334,49 +334,26 @@ pub struct TokenRequest {
         (status = 200, body = LoginResponse),
         (status = 204, description = "Confirmed"),
         (status = 400, body = truckbed_core::ApiErrorBody),
-        (status = 404, description = "`link_invalid`: unknown, used or expired", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`link_invalid`: unknown, used, expired, or sent to an address the account no longer has", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn verify_email(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<TokenRequest>,
 ) -> ApiResult<Response> {
-    let token = accounts::take_email_token(
-        &state.db,
-        EmailPurpose::VerifyEmail,
-        &truckbed_auth::hash_token(&req.token),
-    )
-    .await?
-    .ok_or_else(link_invalid)?;
-    let user = users::get(&state.db, token.user_id)
+    let confirmed = accounts::confirm_address(&state.db, &truckbed_auth::hash_token(&req.token))
         .await?
         .ok_or_else(link_invalid)?;
-    // The address was changed since the link was sent: it confirms nothing now.
-    if !user
-        .email
-        .as_deref()
-        .is_some_and(|e| e.eq_ignore_ascii_case(&token.email))
-    {
-        return Err(link_invalid());
-    }
-    let was_waiting = user.awaiting_email;
-    users::update(
-        &state.db,
-        user.id,
-        &UserUpdate {
-            email_verified: Some(true),
-            awaiting_email: Some(false),
-            ..Default::default()
-        },
-    )
-    .await?;
-    state.bus.publish(Event::UserUpdated { user_id: user.id });
-    let user = users::get(&state.db, user.id)
-        .await?
-        .ok_or_else(link_invalid)?;
-    if was_waiting && !user.disabled {
-        let device = device_name(&headers, None);
-        return sign_in(&state, user, &device, "web", StatusCode::OK).await;
+    let user_id = confirmed.user_id;
+    state.bus.publish(Event::UserUpdated { user_id });
+    if confirmed.was_waiting {
+        let user = users::get(&state.db, user_id)
+            .await?
+            .ok_or_else(link_invalid)?;
+        if !user.disabled {
+            let device = device_name(&headers, None);
+            return sign_in(&state, user, &device, "web", StatusCode::OK).await;
+        }
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }

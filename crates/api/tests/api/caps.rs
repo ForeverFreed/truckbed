@@ -10,7 +10,10 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use futures::future::{join, join_all};
 use serde_json::{Value, json};
-use truckbed_db::{notifications, playlists, plugins, sqlx, themes};
+use truckbed_auth::mfa;
+use truckbed_core::model::Permissions;
+use truckbed_db::users::{self, UserUpdate};
+use truckbed_db::{accounts, notifications, now_ms, playlists, plugins, sqlx, themes};
 
 use crate::accounts::{harness, link_token, user as account};
 use crate::common::{Harness, Resp, movie, user, wait_for};
@@ -385,4 +388,101 @@ async fn a_reset_link_followed_several_times_at_once_sets_one_password() {
         .unwrap();
     let signed_in = h.login("sam", &passwords[through]).await;
     assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text());
+}
+
+/// Each with a recovery code of its own, so that it's the challenge that is used once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_challenge_answered_several_times_at_once_signs_in_once() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let (sam, _, _) = with_authenticator(&h, &admin).await;
+    let codes = mfa::new_recovery_codes();
+    let hashes: Vec<_> = codes.iter().map(|c| mfa::hash_recovery_code(c)).collect();
+    let db = &h.state.db;
+    accounts::replace_recovery_codes(db, sam, &hashes)
+        .await
+        .unwrap();
+    let challenge = h.login("sam", "user-password").await;
+    let challenge = challenge.json_at(StatusCode::ACCEPTED);
+    let requests = codes.iter().map(|code| {
+        let body = json!({"mfaToken": challenge["mfaToken"], "code": code});
+        h.post("/api/v1/auth/login/mfa", None, body)
+    });
+    exactly(
+        &together(&h, requests).await,
+        1,
+        StatusCode::OK,
+        StatusCode::UNAUTHORIZED,
+        "mfa_expired",
+    );
+    assert_eq!(devices(&h, &admin, sam).await, 1);
+    let unused = accounts::recovery_codes_left(db, sam).await.unwrap();
+    assert_eq!(unused as usize, codes.len() - 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_approved_code_polled_several_times_at_once_signs_in_one_device() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let (sam, token) = user(&h, &admin, "sam", json!({})).await;
+    let before = devices(&h, &admin, sam).await;
+    let started = h
+        .post("/api/v1/auth/quick-connect", None, json!({}))
+        .await
+        .json_ok();
+    let approve = json!({"code": started["code"]});
+    let approved = h.post("/api/v1/me/quick-connect", Some(&token), approve);
+    approved.await.json_ok();
+    let requests = (0..ASKED).map(|_| {
+        let body = json!({"secret": started["secret"]});
+        h.post("/api/v1/auth/quick-connect/poll", None, body)
+    });
+    exactly(
+        &together(&h, requests).await,
+        1,
+        StatusCode::OK,
+        StatusCode::NOT_FOUND,
+        "quick_connect_expired",
+    );
+    assert_eq!(devices(&h, &admin, sam).await, before + 1);
+}
+
+/// The account waits for its confirmation, so the link also signs in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_confirmation_link_followed_several_times_at_once_signs_in_once() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let sam = account(&h, &admin, "sam", Some("sam@example.com")).await;
+    let db = &h.state.db;
+    let waiting = UserUpdate {
+        email_verified: Some(false),
+        awaiting_email: Some(true),
+        ..UserUpdate::default()
+    };
+    assert!(users::update(db, sam, &waiting).await.unwrap());
+    let link = accounts::NewEmailToken {
+        user_id: sam,
+        purpose: accounts::EmailPurpose::VerifyEmail,
+        token_hash: &truckbed_auth::hash_token("the link"),
+        email: "sam@example.com",
+        expires_at: now_ms() + 60_000,
+    };
+    let sent = accounts::claim_email_token(db, &link, 0, Permissions::ALL).await;
+    assert!(sent.unwrap().is_some());
+
+    let requests = (0..ASKED).map(|_| {
+        h.post(
+            "/api/v1/auth/verify-email",
+            None,
+            json!({"token": "the link"}),
+        )
+    });
+    exactly(
+        &together(&h, requests).await,
+        1,
+        StatusCode::OK,
+        StatusCode::NOT_FOUND,
+        "link_invalid",
+    );
+    assert_eq!(devices(&h, &admin, sam).await, 1);
 }

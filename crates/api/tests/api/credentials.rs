@@ -266,6 +266,40 @@ async fn a_reset_on_its_way_ends_with_a_new_password_or_address() {
     }
 }
 
+/// A confirmation that is on its way when the address changes: it confirms the address its
+/// link went to, or it is refused. It never confirms the new one.
+#[tokio::test]
+async fn a_confirmation_on_its_way_doesnt_confirm_a_newer_address() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let sam = Sam::new(&h, &admin).await;
+    for turns in 0.. {
+        sam.restore(&h).await;
+        let waiting = users::UserUpdate {
+            email_verified: Some(false),
+            awaiting_email: Some(true),
+            ..Default::default()
+        };
+        assert!(users::update(&h.state.db, sam.id, &waiting).await.unwrap());
+        sam.send_link(&h, accounts::EmailPurpose::VerifyEmail).await;
+        let body = json!({"token": Sam::LINK});
+        let follow = h.post("/api/v1/auth/verify-email", None, body);
+        let meanwhile = async |connection: &mut SqliteConnection| {
+            sam.change(connection, NEW_ADDRESS).await;
+        };
+        let (r, changed) = after_turns(&h, turns, follow, meanwhile).await;
+        let (_, verified) = sam.stored(&h).await;
+        let what = format!("changed after {turns} turns: {} {}", r.status, r.text());
+        assert_eq!(verified, !changed, "{what}");
+        if !changed {
+            assert_eq!(r.status, StatusCode::OK, "{what}");
+            break;
+        }
+        let right = r.status == StatusCode::OK || r.json()["code"] == "link_invalid";
+        assert!(right, "{what}");
+    }
+}
+
 /// A link that goes out while the address changes, to the one the account had: it is refused.
 #[tokio::test]
 async fn a_reset_link_to_an_address_the_account_no_longer_has_is_refused() {
