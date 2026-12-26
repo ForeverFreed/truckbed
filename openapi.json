@@ -9992,7 +9992,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Changes an account. Resetting the password or disabling signs the user out everywhere.",
+        "summary": "Changes an account. Resetting the password or disabling signs the user out everywhere.\nYour own address and password aren't changed here but with `PATCH /me` and\n`PUT /auth/password`, which ask for your current password.",
         "operationId": "update_user",
         "parameters": [
           {
@@ -10046,7 +10046,7 @@
             }
           },
           "403": {
-            "description": "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role",
+            "description": "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role, email address or password",
             "content": {
               "application/json": {
                 "schema": {
@@ -17453,7 +17453,7 @@
               "string",
               "null"
             ],
-            "description": "A new address (confirmed, since someone who manages users set it); `\"\"` removes it."
+            "description": "A new address (confirmed, since someone who manages users set it); `\"\"` removes it.\nNot for your own account: change yours with `PATCH /me`."
           },
           "emailVerified": {
             "type": [
@@ -17489,7 +17489,7 @@
               "string",
               "null"
             ],
-            "description": "Sets a new password. Logs the user out everywhere."
+            "description": "Sets a new password. Logs the user out everywhere. Not for your own account: change\nyours with `PUT /auth/password`."
           },
           "roleId": {
             "type": [

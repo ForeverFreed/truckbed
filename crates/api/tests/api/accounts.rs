@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 use truckbed_api::accounts::{AccountPolicy, MfaRequirement};
 use truckbed_auth::mail::{OutgoingEmail, SmtpConfig, SmtpSecurity};
+use truckbed_db::users::{self, UserUpdate};
 
 const ORIGIN: &str = "https://media.example.com";
 const HOST: &str = "media.example.com";
@@ -53,6 +54,17 @@ pub async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> 
         )
         .await;
     r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
+}
+
+/// Gives the admin a confirmed address. In the database: through the API it is their own to
+/// change, and to confirm with the link that is sent to it.
+pub async fn confirmed_address(h: &Harness, id: i64, email: &str) {
+    let update = UserUpdate {
+        email: Some(Some(email.to_owned())),
+        email_verified: Some(true),
+        ..UserUpdate::default()
+    };
+    assert!(users::update(&h.state.db, id, &update).await.unwrap());
 }
 
 /// The query value (`?token=`, `?invite=`) of the first link in an email.
@@ -479,14 +491,7 @@ async fn an_admin_sends_the_reset_email() {
         .to_owned();
     let me = h.get("/api/v1/auth/me", Some(&admin)).await.json_ok();
     let admin_id = me["id"].as_i64().unwrap();
-    let r = h
-        .patch(
-            &format!("/api/v1/users/{admin_id}"),
-            Some(&admin),
-            json!({"email": "admin@example.com"}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    confirmed_address(&h, admin_id, "admin@example.com").await;
     let beyond = send(admin_id, &helper).await;
     assert_eq!(beyond.status, StatusCode::FORBIDDEN, "{}", beyond.text());
     // The same refusal as setting that account's password.

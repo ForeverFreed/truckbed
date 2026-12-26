@@ -436,29 +436,6 @@ fn default_true() -> bool {
     true
 }
 
-/// Changes to an account; fields left out stay as they are.
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateUserRequest {
-    pub display_name: Option<String>,
-    /// Sets a new password. Logs the user out everywhere.
-    pub password: Option<String>,
-    /// Moves the account to this role. Nobody but a member of the built-in Admin role can
-    /// change their own role.
-    pub role_id: Option<i64>,
-    /// Where the account's libraries come from. A role with full library access only takes
-    /// `role`; an account moved into such a role goes back to `role` by itself.
-    pub library_access: Option<LibraryAccess>,
-    /// Replaces the account's own library list (`ownLibraryIds`).
-    pub library_ids: Option<Vec<i64>>,
-    pub disabled: Option<bool>,
-    /// A new address (confirmed, since someone who manages users set it); `""` removes it.
-    pub email: Option<String>,
-    /// `true` confirms the address by hand, and lets an account that's waiting for its
-    /// email confirmation sign in.
-    pub email_verified: Option<bool>,
-}
-
 // ---- libraries ----------------------------------------------------------------------------
 
 #[derive(Debug, Serialize, ToSchema)]

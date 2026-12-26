@@ -253,6 +253,8 @@ export const enAdmin = {
       usernameTaken: "That username is already taken.",
       resetPassword: "New password",
       resetPasswordHelp: "Leave empty to keep the current one. Setting a new one signs them out everywhere.",
+      ownSignIn: "You change your own email address and password in your profile.",
+      openProfile: "Open your profile",
       role: "Role",
       access: "Library access",
       noLibraries: "There are no libraries yet.",

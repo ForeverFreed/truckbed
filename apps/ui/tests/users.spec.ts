@@ -91,6 +91,38 @@ test("last active, and the inactive filter kept in the URL", async ({ page }, in
   }
 });
 
+test("your own email address and password are left to your profile", async ({ page }, info) => {
+  const admin = await Admin.open();
+  try {
+    const other = unique(info, "0-other");
+    await admin.user(other);
+    await signIn(page);
+    await page.goto("/admin/users");
+    const dialog = page.getByRole("dialog");
+    const email = dialog.getByRole("textbox", { name: /^Email/ });
+    const password = dialog.getByLabel(/^New password/);
+    const profile = dialog.getByRole("link", { name: "Open your profile" });
+
+    await row(page, other).getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(email).toBeVisible();
+    await expect(password).toBeVisible();
+    await expect(profile).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+
+    await row(page, process.env.E2E_USER ?? "admin").getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(dialog.getByRole("textbox", { name: /^Display name/ })).toBeVisible();
+    await expect(email).toHaveCount(0);
+    await expect(password).toHaveCount(0);
+    await profile.click();
+    await expect(page).toHaveURL(/\/settings\/profile$/);
+    await expect(page.getByRole("main").getByLabel(/^Email/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
+  } finally {
+    await admin.close();
+  }
+});
+
 test("send reset email: offered where it can go, disabled with the reason elsewhere", async ({ page }, info) => {
   const admin = await Admin.open();
   try {

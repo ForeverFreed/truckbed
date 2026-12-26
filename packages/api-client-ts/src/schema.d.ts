@@ -2360,7 +2360,11 @@ export interface paths {
         delete: operations["delete_user"];
         options?: never;
         head?: never;
-        /** Changes an account. Resetting the password or disabling signs the user out everywhere. */
+        /**
+         * Changes an account. Resetting the password or disabling signs the user out everywhere.
+         *     Your own address and password aren't changed here but with `PATCH /me` and
+         *     `PUT /auth/password`, which ask for your current password.
+         */
         patch: operations["update_user"];
         trace?: never;
     };
@@ -5162,7 +5166,10 @@ export interface components {
         UpdateUserRequest: {
             disabled?: boolean | null;
             displayName?: string | null;
-            /** @description A new address (confirmed, since someone who manages users set it); `""` removes it. */
+            /**
+             * @description A new address (confirmed, since someone who manages users set it); `""` removes it.
+             *     Not for your own account: change yours with `PATCH /me`.
+             */
             email?: string | null;
             /**
              * @description `true` confirms the address by hand, and lets an account that's waiting for its
@@ -5172,7 +5179,10 @@ export interface components {
             libraryAccess?: components["schemas"]["LibraryAccess"] | null;
             /** @description Replaces the account's own library list (`ownLibraryIds`). */
             libraryIds?: number[] | null;
-            /** @description Sets a new password. Logs the user out everywhere. */
+            /**
+             * @description Sets a new password. Logs the user out everywhere. Not for your own account: change
+             *     yours with `PUT /auth/password`.
+             */
             password?: string | null;
             /**
              * Format: int64
@@ -13433,7 +13443,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role */
+            /** @description The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role, email address or password */
             403: {
                 headers: {
                     [name: string]: unknown;

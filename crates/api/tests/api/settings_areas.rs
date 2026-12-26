@@ -945,8 +945,8 @@ async fn reset_links_stay_out_of_reach_without_the_email_and_sign_in_areas() {
         let r = set(&admin, section, body).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     }
-    let address = json!({"email": "owner@example.com"});
-    let owner = h.patch("/api/v1/users/1", Some(&admin), address).await;
+    crate::accounts::confirmed_address(&h, 1, "owner@example.com").await;
+    let owner = h.get("/api/v1/auth/me", Some(&admin)).await;
     assert_eq!(owner.json_ok()["emailVerified"], true);
     let host = || h.state.accounts.policy().smtp.unwrap().host;
     let ask = async || {

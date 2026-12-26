@@ -11,6 +11,7 @@ mod auth;
 mod branding;
 mod caps;
 mod contract;
+mod credentials;
 mod direct_play;
 mod flows;
 mod history;

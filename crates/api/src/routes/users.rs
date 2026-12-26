@@ -12,11 +12,9 @@ use truckbed_core::events::Event;
 use truckbed_core::model::LibraryAccess;
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 
-use crate::dto::{
-    CreateUserRequest, DeviceDto, UpdateMeRequest, UpdateUserRequest, UserDto, UserPreferences,
-};
+use crate::dto::{CreateUserRequest, DeviceDto, UpdateMeRequest, UserDto, UserPreferences};
 use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Bytes, Json, Path, Query};
@@ -160,14 +158,41 @@ pub async fn create_user(
     Ok((StatusCode::CREATED, Json(user.into())))
 }
 
+/// Changes to an account; fields left out stay as they are.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateUserRequest {
+    pub display_name: Option<String>,
+    /// Sets a new password. Logs the user out everywhere. Not for your own account: change
+    /// yours with `PUT /auth/password`.
+    pub password: Option<String>,
+    /// Moves the account to this role. Nobody but a member of the built-in Admin role can
+    /// change their own role.
+    pub role_id: Option<i64>,
+    /// Where the account's libraries come from. A role with full library access only takes
+    /// `role`; an account moved into such a role goes back to `role` by itself.
+    pub library_access: Option<LibraryAccess>,
+    /// Replaces the account's own library list (`ownLibraryIds`).
+    pub library_ids: Option<Vec<i64>>,
+    pub disabled: Option<bool>,
+    /// A new address (confirmed, since someone who manages users set it); `""` removes it.
+    /// Not for your own account: change yours with `PATCH /me`.
+    pub email: Option<String>,
+    /// `true` confirms the address by hand, and lets an account that's waiting for its
+    /// email confirmation sign in.
+    pub email_verified: Option<bool>,
+}
+
 /// Changes an account. Resetting the password or disabling signs the user out everywhere.
+/// Your own address and password aren't changed here but with `PATCH /me` and
+/// `PUT /auth/password`, which ask for your current password.
 #[utoipa::path(patch, path = "/users/{id}", tag = "users", request_body = UpdateUserRequest,
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 200, body = UserDto),
         (status = 400, description = "`invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role, email address or password", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "It would remove the last admin, or disable your own account", body = truckbed_core::ApiErrorBody),
     ))]
@@ -187,6 +212,13 @@ pub async fn update_user(
     };
     if new_role.is_some() && id == actor.user.id && !actor.user.is_admin() {
         return Err(ApiError::forbidden("you can't change your own role"));
+    }
+    if id == actor.user.id && (req.email.is_some() || req.password.is_some()) {
+        // The routes for your own ask for the current password: an open session isn't enough.
+        return Err(ApiError::forbidden(
+            "you can't change your own email address or password here: your profile does, with \
+             your current password",
+        ));
     }
     if id == actor.user.id && req.disabled == Some(true) {
         return Err(ApiError::conflict("you can't disable your own account"));
@@ -228,8 +260,8 @@ pub async fn update_user(
         return Err(ApiError::not_found("user"));
     }
     if sign_out {
-        let keep = actor.session_id.filter(|_| id == actor.user.id);
-        sessions::delete_for_user(&state.db, id, keep).await?;
+        // Never the caller's own account: both are refused for it above.
+        sessions::delete_for_user(&state.db, id, None).await?;
     }
     state.bus.publish(Event::UserUpdated { user_id: id });
     let user = users::get(&state.db, id)
