@@ -110,6 +110,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
     specs: [
       "add-library-back.spec.ts",
       "dialog-focus.spec.ts",
+      "focus-recovery.spec.ts",
       "grouping.spec.ts",
       "library-view.spec.ts",
       "look-marks.spec.ts",
