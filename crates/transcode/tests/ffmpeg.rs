@@ -1682,6 +1682,69 @@ async fn close_keyframes_are_played_by_one_job() {
     m.stop_all().await;
 }
 
+/// Makes a file as cameras record them, every frame a keyframe.
+fn camera_file(path: &Path, rate: &str, audio: &str, secs: u32) {
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg(format!("testsrc2=size=854x480:rate={rate}:duration={secs}"))
+        .args(["-f", "lavfi", "-i"])
+        .arg(format!("sine=sample_rate=48000:duration={secs}"))
+        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "40"])
+        .args(["-pix_fmt", "yuv420p", "-g", "1", "-c:a", audio])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+}
+
+/// How many of the file's `keyframes` belong into segment `i`.
+fn keyframes_in(r: &Rendition, keyframes: &[i64], i: usize) -> usize {
+    let (starts, ends) = (r.plan.start_ms(i), r.plan.end_ms(i));
+    keyframes
+        .iter()
+        .filter(|k| (starts..ends).contains(k))
+        .count()
+}
+
+/// The first segment of each job on a camera file is as long as the others, also where the
+/// video counts time in finer steps than the sound (MPEG-TS, MP4 at 59.94 frames a second).
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn the_first_segment_of_a_camera_file_is_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = manager(&dir.path().join("transcodes")).await;
+    let mut short = Vec::new();
+    for (name, rate, audio) in [
+        ("camera.mov", "60000/1001", "pcm_s16le"),
+        ("camera.ts", "25", "ac3"),
+    ] {
+        let path = dir.path().join(name);
+        camera_file(&path, rate, audio, 20);
+        let (_, _, keyframes) = probe(&path).await;
+        // The job a playback starts with, and one started by a seek.
+        for from in [0, 5] {
+            let caps = ClientCapabilities::default();
+            let start_ms = from as i64 * 2_010;
+            let s = start_at(&m, &path, &caps, Request::default(), start_ms).await;
+            assert_eq!(s.decision().mode, PlayMode::Remux);
+            assert_eq!(s.plan.index_at(start_ms), from);
+            for i in from..from + 2 {
+                let segment = s.segment(i).await.unwrap();
+                let init = s.init_segment().await.unwrap();
+                let held = video_pts(&init, &segment).len();
+                let planned = keyframes_in(s.top(), &keyframes, i);
+                if held != planned {
+                    short.push(format!(
+                        "{name}, job from {from}: segment {i} holds {held} of {planned} frames"
+                    ));
+                }
+            }
+            m.stop(&s.id).await;
+        }
+    }
+    assert!(short.is_empty(), "{short:#?}");
+}
+
 /// Two keyframes a frame apart where a job starts: each starts a segment, as listed.
 #[cfg(unix)]
 #[tokio::test]

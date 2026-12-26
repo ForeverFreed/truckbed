@@ -160,6 +160,13 @@ pub enum Keyframes {
     Source,
 }
 
+/// Ticks per second of copied video that is cut at set times. ffmpeg's hls muxer counts them
+/// from the timestamp of the first packet, whichever stream it is of, in that stream's ticks. It
+/// goes over to the video's first timestamp only if that is the lower number, so sound that comes
+/// first needs more ticks per second than the video, or the first segment is one frame long.
+/// These are fewer than any sound's, and a whole number per millisecond.
+const GROUPED_COPY_TIMESCALE: u32 = 6_000;
+
 impl EncodeTarget {
     /// The picture a subtitle is drawn on: the output's size where frames were scaled before
     /// that (`scaled`), else the source's.
@@ -523,11 +530,18 @@ impl JobSpec<'_> {
             "-output_ts_offset".into(),
             secs(output_from + MEDIA_TIME_OFFSET_MS),
         ]);
+        let mut segment_options = "movflags=+frag_discont".to_owned();
         let hls_time = match self.keyframes {
             // Cut at every keyframe, however close: segments are the file's GOPs. (ffmpeg cuts
             // at the first keyframe after this times the number of segments so far.)
             Keyframes::Source => "0.001".to_owned(),
-            Keyframes::Fixed => format!("{}", self.segment_secs),
+            Keyframes::Fixed => {
+                if copy_video {
+                    segment_options
+                        .push_str(&format!(":video_track_timescale={GROUPED_COPY_TIMESCALE}"));
+                }
+                format!("{}", self.segment_secs)
+            }
         };
         a.extend([
             "-f".into(),
@@ -539,7 +553,7 @@ impl JobSpec<'_> {
             "-hls_fmp4_init_filename".into(),
             self.init_name(),
             "-hls_segment_options".into(),
-            "movflags=+frag_discont".into(),
+            segment_options,
             "-hls_playlist_type".into(),
             "event".into(),
             "-hls_list_size".into(),
@@ -717,6 +731,7 @@ mod tests {
         assert!(s.contains("expr:gte(t,n_forced*6)*lt(n_forced,5)"));
         assert!(s.contains("-map 0:2 -c:a aac -ac 2 -b:a 192000"));
         assert!(s.contains("-output_ts_offset 22.000 -f hls -hls_time 6 "));
+        assert!(s.contains("-hls_segment_options movflags=+frag_discont -hls"));
         // Output paths use the platform's separator (`\` on Windows).
         let out = |name: &str| Path::new("/t/s/r").join(name).display().to_string();
         assert!(s.contains(&format!(
@@ -779,6 +794,10 @@ mod tests {
         };
         let s = joined(&grouped);
         assert!(s.contains("-hls_time 2 "), "{s}");
+        assert!(
+            s.contains("movflags=+frag_discont:video_track_timescale=6000 "),
+            "{s}"
+        );
 
         let hevc = JobSpec {
             source_codec: "hevc",
