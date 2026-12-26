@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { signIn, signInAs } from "./fixtures";
+import { unique } from "./unique";
 
 /**
  * The power-user layer (DESIGN.md §10): the command palette, global
@@ -125,9 +126,9 @@ test("global shortcuts: ?, G then L, / and none while typing", async ({ page }) 
   await expect(page).toHaveURL(/\/search$/);
 });
 
-// These tests sign in as a user of their own per tier: they change watch state and smart views.
+// These tests sign in as a user of their own per run: they change watch state, smart views and preferences.
 test("multi-select: X, Shift+click, bulk mark watched, Esc", async ({ page }, info) => {
-  await signInAs(page, `select-${info.project.name}`);
+  await signInAs(page, unique(info, "select"));
   await page.goto(await libraryPath(page, "Catalog"));
   const cards = page.locator("main a[href^='/item/'][aria-keyshortcuts]");
   await expect(cards.first()).toBeVisible();
@@ -161,7 +162,7 @@ test("multi-select: X, Shift+click, bulk mark watched, Esc", async ({ page }, in
 });
 
 test("a bulk action that partly fails says so in the selection bar's status region", async ({ page }, info) => {
-  await signInAs(page, `partial-${info.project.name}`);
+  await signInAs(page, unique(info, "partial"));
   await page.goto(await libraryPath(page, "Catalog"));
   const cards = page.locator("main a[href^='/item/'][aria-keyshortcuts]");
   await expect(cards.first()).toBeVisible();
@@ -186,7 +187,7 @@ test("a bulk action that partly fails says so in the selection bar's status regi
 });
 
 test("more filters narrow the library and save as a smart view in the sidebar", async ({ page }, info) => {
-  await signInAs(page, `views-${info.project.name}`);
+  await signInAs(page, unique(info, "views"));
   const movies = await libraryPath(page, "Movies");
   await page.goto(movies);
   await page.getByRole("button", { name: "More filters" }).click();
@@ -240,7 +241,7 @@ test("more filters narrow the library and save as a smart view in the sidebar", 
 });
 
 test("the shortcut sheet lists the selection keys, and only keys that work while single-key shortcuts are off", async ({ page }, info) => {
-  await signInAs(page, `sheet-${info.project.name}`);
+  await signInAs(page, unique(info, "sheet"));
   const setSingleKeys = async (on: boolean) => {
     const prefs = await page.request.get("/api/v1/me/preferences");
     expect(prefs.ok()).toBeTruthy();
