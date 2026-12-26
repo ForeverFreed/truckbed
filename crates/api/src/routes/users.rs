@@ -5,16 +5,21 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use truckbed_auth::mail::check_email;
 use truckbed_auth::{check_display_name, check_password_policy, check_username};
 use truckbed_core::events::Event;
-use truckbed_core::model::LibraryAccess;
+use truckbed_core::language::LanguageDefaults;
+use truckbed_core::model::{LibraryAccess, SubtitleMode};
+use truckbed_core::theme::{ThemeChoice, ThemeId};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::dto::{CreateUserRequest, DeviceDto, UpdateMeRequest, UserDto, UserPreferences};
+use crate::dto::{
+    CreateUserRequest, DeviceDto, GroupBy, LibraryFilters, SortField, SortOrder, UpdateMeRequest,
+    UserDto,
+};
 use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Bytes, Json, Path, Query};
@@ -351,6 +356,200 @@ pub async fn send_password_reset(
         "password reset email sent by an admin"
     );
     Ok(StatusCode::ACCEPTED)
+}
+
+// ---- preferences --------------------------------------------------------------------------
+
+/// Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
+/// to every device. Missing fields take their defaults. A request with a field that isn't one
+/// of these is refused; in a stored document it is dropped.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UserPreferences {
+    /// Show 4K/HDR badges on cards.
+    pub show_tech_badges: bool,
+    pub density: Density,
+    /// Start the next episode automatically, after a countdown.
+    pub autoplay_next: bool,
+    pub subtitle_size: SubtitleSize,
+    /// Dark box behind subtitles.
+    pub subtitle_background: bool,
+    /// Color of subtitle text.
+    pub subtitle_color: SubtitleColor,
+    /// Edge around subtitle letters, for contrast without (or with) the box.
+    pub subtitle_edge: SubtitleEdge,
+    /// Single-letter keyboard shortcuts (DESIGN.md §10).
+    pub keyboard_shortcuts: bool,
+    /// Your own theme; `null` for the server's. Only a role that lets its accounts choose
+    /// takes one, and only themes the role allows. `GET /appearance` says what you wear.
+    pub theme: Option<ThemeChoice>,
+    /// The audio language to pick at playback start, as an ISO 639 code (any form: `de`,
+    /// `ger`, `deu`; stored as ISO 639-2/B). `null` for your role's.
+    pub audio_language: Option<String>,
+    /// The subtitle language to pick, in the same form. `null` for your role's.
+    pub subtitle_language: Option<String>,
+    /// When subtitles show. `null` for your role's.
+    pub subtitle_mode: Option<SubtitleMode>,
+    /// Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).
+    #[schema(value_type = std::collections::BTreeMap<String, bool>)]
+    pub disclosure: std::collections::BTreeMap<String, bool>,
+    /// View settings per library, keyed by library id.
+    #[schema(value_type = std::collections::BTreeMap<String, LibraryViewPrefs>)]
+    pub libraries: std::collections::BTreeMap<String, LibraryViewPrefs>,
+}
+
+impl Default for UserPreferences {
+    fn default() -> Self {
+        Self {
+            show_tech_badges: false,
+            density: Density::Comfortable,
+            autoplay_next: true,
+            subtitle_size: SubtitleSize::Medium,
+            subtitle_background: true,
+            subtitle_color: SubtitleColor::White,
+            subtitle_edge: SubtitleEdge::Outline,
+            keyboard_shortcuts: true,
+            theme: None,
+            audio_language: None,
+            subtitle_language: None,
+            subtitle_mode: None,
+            disclosure: Default::default(),
+            libraries: Default::default(),
+        }
+    }
+}
+
+/// The theme choice in a stored preferences document. A name that is no theme can't be worn:
+/// a choice that shows one is no choice, and one it doesn't show becomes that field's default.
+fn stored_theme(mut stored: serde_json::Value) -> Option<ThemeChoice> {
+    let fields = stored.as_object_mut()?;
+    let pair = fields.get("matchDevice") == Some(&serde_json::Value::Bool(true));
+    for (field, shown) in [("theme", !pair), ("darkTheme", pair), ("lightTheme", pair)] {
+        let names_a_theme = |name: &serde_json::Value| {
+            let name = name.as_str().map(str::parse::<ThemeId>);
+            matches!(name, Some(Ok(_)))
+        };
+        if fields.get(field).is_some_and(|name| !names_a_theme(name)) {
+            if shown {
+                return None;
+            }
+            fields.remove(field);
+        }
+    }
+    serde_json::from_value(stored).ok()
+}
+
+impl UserPreferences {
+    /// Reads a stored document; `None` when it isn't one. Its theme choice is read on its own
+    /// ([`stored_theme`]): a theme that is gone costs nobody the rest of their preferences.
+    pub fn from_stored(data: &str) -> Option<Self> {
+        let mut document: serde_json::Value = serde_json::from_str(data).ok()?;
+        let theme = document.get_mut("theme").map(serde_json::Value::take);
+        let mut prefs: Self = serde_json::from_value(document).ok()?;
+        prefs.theme = theme.and_then(stored_theme);
+        Some(prefs)
+    }
+
+    /// The three language defaults, as they are stored here.
+    pub fn languages(&self) -> LanguageDefaults {
+        LanguageDefaults {
+            audio_language: self.audio_language.clone(),
+            subtitle_language: self.subtitle_language.clone(),
+            subtitle_mode: self.subtitle_mode,
+        }
+    }
+
+    /// Puts each language in its stored form; a message for a value that is no language code.
+    pub fn canonicalize(&mut self) -> Result<(), String> {
+        let languages = self.languages().canonical()?;
+        self.audio_language = languages.audio_language;
+        self.subtitle_language = languages.subtitle_language;
+        Ok(())
+    }
+
+    /// Bounds that keep one user's document small.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.disclosure.len() > 200 || self.disclosure.keys().any(|k| k.len() > 64) {
+            return Err("too many disclosure entries".into());
+        }
+        if self.libraries.len() > 500 || self.libraries.keys().any(|k| k.parse::<i64>().is_err()) {
+            return Err("libraries must be keyed by library id".into());
+        }
+        for lib in self.libraries.values() {
+            if lib.columns.len() > 30
+                || lib.filters.codecs.len() > 30
+                || lib.filters.resolutions.len() > 4
+            {
+                return Err("too many columns or filter values".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+/// Subtitle text colors: the usual caption palette, each readable on the dark box.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleColor {
+    #[default]
+    White,
+    Yellow,
+    Cyan,
+    Green,
+}
+
+/// How subtitle letters are edged (the usual caption edge styles).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleEdge {
+    None,
+    /// A dark outline all round.
+    #[default]
+    Outline,
+    /// A soft shadow down and to the right.
+    Shadow,
+    /// Lit from above: a dark edge below.
+    Raised,
+    /// Pressed in: a dark edge above.
+    Depressed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryView {
+    #[default]
+    Grid,
+    List,
+}
+
+/// How one library is shown: remembered per user (DESIGN.md §5.2).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LibraryViewPrefs {
+    pub view: LibraryView,
+    pub sort: SortField,
+    pub order: SortOrder,
+    pub group: GroupBy,
+    pub filters: LibraryFilters,
+    /// Visible list-view columns, in order (empty: the defaults).
+    pub columns: Vec<String>,
 }
 
 /// Your UI preferences (defaults until first saved).
