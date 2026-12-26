@@ -69,3 +69,21 @@ pub async fn after_turns<T>(
     // The request is polled first, up to where it waits for the connection.
     join(request, between).await
 }
+
+/// Runs `request` with the first statement of its turn number `turn` (from 0) failing, the way
+/// a full disk would make it. The flag is `false` when the request had fewer turns, and nothing
+/// failed.
+pub async fn failing_at<T>(
+    h: &Harness,
+    turn: usize,
+    request: impl Future<Output = T>,
+) -> (T, bool) {
+    let failed = Arc::new(AtomicBool::new(false));
+    let first = failed.clone();
+    let fail_once = async |connection: &mut SqliteConnection| {
+        on_statement(connection, move || first.swap(true, Ordering::SeqCst)).await;
+    };
+    let (answer, _) = after_turns(h, turn, request, fail_once).await;
+    // One that wasn't reached must not hit the test's own next statement.
+    (answer, failed.swap(true, Ordering::SeqCst))
+}

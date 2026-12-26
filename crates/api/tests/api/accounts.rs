@@ -13,8 +13,8 @@ use truckbed_api::accounts::{AccountPolicy, MfaRequirement};
 use truckbed_auth::mail::{OutgoingEmail, SmtpConfig, SmtpSecurity};
 use truckbed_db::users::{self, UserUpdate};
 
-const ORIGIN: &str = "https://media.example.com";
-const HOST: &str = "media.example.com";
+pub const ORIGIN: &str = "https://media.example.com";
+pub const HOST: &str = "media.example.com";
 
 pub fn smtp() -> SmtpConfig {
     SmtpConfig {
@@ -1070,7 +1070,7 @@ async fn test_email_uses_the_saved_settings() {
 // ---------------------------------------------------------------------------------------
 // Passkeys, with a software authenticator (ES256, "none" attestation).
 
-struct SoftAuthenticator {
+pub struct SoftAuthenticator {
     key: p256::ecdsa::SigningKey,
     credential_id: Vec<u8>,
     user_handle: Vec<u8>,
@@ -1090,7 +1090,7 @@ fn unb64(s: &str) -> Vec<u8> {
 }
 
 impl SoftAuthenticator {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             key: p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap(),
             credential_id: b"soft-credential-1".to_vec(),
@@ -1116,7 +1116,7 @@ impl SoftAuthenticator {
     }
 
     /// `navigator.credentials.create()`.
-    fn create(&mut self, options: &Value) -> Value {
+    pub fn create(&mut self, options: &Value) -> Value {
         let public_key = &options["publicKey"];
         assert_eq!(public_key["rp"]["id"], HOST);
         self.user_handle = unb64(public_key["user"]["id"].as_str().unwrap());
@@ -1164,7 +1164,7 @@ impl SoftAuthenticator {
     }
 
     /// `navigator.credentials.get()`.
-    fn get(&mut self, options: &Value) -> Value {
+    pub fn get(&mut self, options: &Value) -> Value {
         use p256::ecdsa::signature::Signer;
         let public_key = &options["publicKey"];
         self.counter += 1;

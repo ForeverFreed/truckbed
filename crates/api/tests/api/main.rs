@@ -36,6 +36,7 @@ mod roles;
 mod security_routes;
 mod settings_areas;
 mod settings_files;
+mod steps;
 mod stream_tokens;
 mod themes;
 mod transcoding;

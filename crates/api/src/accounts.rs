@@ -289,23 +289,23 @@ impl PendingSteps {
         Some(token)
     }
 
-    /// Takes a step out (it's used up or replaced).
+    /// Takes a step out: it's used up, whatever comes of the request.
     pub fn take(&self, token: &str) -> Option<Pending> {
-        self.take_with_expiry(token).map(|(pending, _)| pending)
-    }
-
-    /// Takes a step out along with when it expires, for a step that may be put back.
-    pub fn take_with_expiry(&self, token: &str) -> Option<(Pending, Instant)> {
         let mut entries = self.entries.lock().expect("pending lock");
         let (pending, expires) = entries.remove(token)?;
-        (expires > Instant::now()).then_some((pending, expires))
+        (expires > Instant::now()).then_some(pending)
     }
 
-    /// Puts a taken step back with the expiry `take_with_expiry` returned (e.g. a wrong code
-    /// that may be retried), so retries never extend the step.
-    pub fn put_back(&self, token: String, pending: Pending, expires: Instant) {
+    /// Takes a step out for as long as one request works on it: no other gets it meanwhile.
+    pub fn hold(&self, token: &str) -> Option<HeldStep<'_>> {
         let mut entries = self.entries.lock().expect("pending lock");
-        entries.insert(token, (pending, expires));
+        let (token, (pending, expires)) = entries.remove_entry(token)?;
+        (expires > Instant::now()).then_some(HeldStep {
+            steps: self,
+            token,
+            pending: Some(pending),
+            expires,
+        })
     }
 
     /// Runs `f` on a live step without taking it.
@@ -330,6 +330,39 @@ impl PendingSteps {
             .values_mut()
             .find(|(pending, expires)| *expires > now && matches(pending))
             .map(|(pending, _)| f(pending))
+    }
+}
+
+/// A step one request works on. It goes back when this is dropped, with the expiry it had, so
+/// that retries never extend it: after a wrong code, and when the request ended for a reason
+/// that isn't the caller's, such as a database error. Say so when it is [`used`](Self::used).
+#[must_use = "a step that is dropped goes back"]
+pub struct HeldStep<'a> {
+    steps: &'a PendingSteps,
+    token: String,
+    /// `None` once it is used up.
+    pending: Option<Pending>,
+    expires: Instant,
+}
+
+impl HeldStep<'_> {
+    /// What the step remembers; what is changed here goes back with it.
+    pub fn step(&mut self) -> &mut Pending {
+        self.pending.as_mut().expect("held until it is used")
+    }
+
+    /// The step is used up: it doesn't go back.
+    pub fn used(mut self) {
+        self.pending = None;
+    }
+}
+
+impl Drop for HeldStep<'_> {
+    fn drop(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            let mut entries = self.steps.entries.lock().expect("pending lock");
+            entries.insert(std::mem::take(&mut self.token), (pending, self.expires));
+        }
     }
 }
 
@@ -377,20 +410,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn put_back_keeps_the_original_expiry() {
+    fn a_held_step_goes_back_as_it_was_left_until_it_is_used() {
         let steps = PendingSteps::default();
-        let mfa = |failures| Pending::Mfa {
+        let mfa = Pending::Mfa {
             user_id: 1,
             device: "d".into(),
             client: "c".into(),
-            failures,
+            failures: 0,
         };
-        let token = steps.insert(mfa(0), Duration::from_secs(60)).unwrap();
-        let (_, expires) = steps.take_with_expiry(&token).unwrap();
-        steps.put_back(token.clone(), mfa(1), expires);
-        let (taken, again) = steps.take_with_expiry(&token).unwrap();
-        assert!(matches!(taken, Pending::Mfa { failures: 1, .. }));
-        assert_eq!(again, expires, "a retry doesn't extend the step");
+        let token = steps.insert(mfa, Duration::from_secs(60)).unwrap();
+        let mut held = steps.hold(&token).unwrap();
+        assert!(steps.hold(&token).is_none(), "held by one at a time");
+        let expires = held.expires;
+        if let Pending::Mfa { failures, .. } = held.step() {
+            *failures += 1;
+        }
+        drop(held);
+        let mut held = steps.hold(&token).unwrap();
+        assert!(matches!(held.step(), Pending::Mfa { failures: 1, .. }));
+        assert_eq!(held.expires, expires, "a retry doesn't extend the step");
+        held.used();
+        assert!(steps.hold(&token).is_none(), "used up");
     }
 
     #[test]

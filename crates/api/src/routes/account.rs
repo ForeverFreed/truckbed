@@ -478,6 +478,23 @@ pub struct MfaLoginRequest {
     pub code: String,
 }
 
+/// Whether an authenticator code or a recovery code is right for the account. A right one is
+/// used up.
+async fn code_is_right(state: &AppState, user_id: i64, code: &str) -> ApiResult<bool> {
+    if mfa::is_recovery_code(code) {
+        let hash = mfa::hash_recovery_code(code);
+        return Ok(accounts::use_recovery_code(&state.db, user_id, &hash).await?);
+    }
+    let totp = accounts::totp(&state.db, user_id).await?;
+    let Some(totp) = totp.filter(|t| t.enabled_at.is_some()) else {
+        return Ok(false);
+    };
+    match mfa::check_totp(&totp.secret, code, mfa::unix_secs()) {
+        Some(step) => Ok(accounts::use_totp_step(&state.db, user_id, step as i64).await?),
+        None => Ok(false),
+    }
+}
+
 /// Finishes a sign-in with an authenticator code or a recovery code. After 5 wrong codes
 /// the challenge ends: start again with the password.
 #[utoipa::path(post, path = "/auth/login/mfa", tag = "auth", security(), request_body = MfaLoginRequest,
@@ -491,7 +508,7 @@ pub async fn mfa_login(
     State(state): State<AppState>,
     Json(req): Json<MfaLoginRequest>,
 ) -> ApiResult<Response> {
-    // The attempt is counted before the challenge is taken: past the limit the challenge
+    // The attempt is counted before the challenge is held: past the limit the challenge
     // stays, and the right code works once the wait is over.
     let user_id = state
         .accounts
@@ -508,50 +525,45 @@ pub async fn mfa_login(
         .attempt(&format!("mfa:{user_id}"), None)
         .await
         .map_err(too_many)?;
-    let Some((
-        Pending::Mfa {
-            device,
-            client,
-            failures,
-            ..
-        },
-        expires,
-    )) = state.accounts.pending.take_with_expiry(&req.mfa_token)
-    else {
-        // Another request with the same challenge took it in between.
+    let Some(mut held) = state.accounts.pending.hold(&req.mfa_token) else {
+        // Another request with the same challenge got it in between.
         attempt.withdrawn();
         return Err(mfa_expired());
     };
-    let user = users::get(&state.db, user_id)
-        .await?
-        .filter(|u| !u.disabled)
-        .ok_or_else(mfa_expired)?;
-    let valid = if mfa::is_recovery_code(&req.code) {
-        accounts::use_recovery_code(&state.db, user.id, &mfa::hash_recovery_code(&req.code)).await?
-    } else {
-        match accounts::totp(&state.db, user.id).await? {
-            Some(totp) if totp.enabled_at.is_some() => {
-                match mfa::check_totp(&totp.secret, &req.code, mfa::unix_secs()) {
-                    Some(step) => accounts::use_totp_step(&state.db, user.id, step as i64).await?,
-                    None => false,
-                }
-            }
-            _ => false,
+    let Pending::Mfa {
+        device,
+        client,
+        failures,
+        ..
+    } = held.step()
+    else {
+        return Err(mfa_expired());
+    };
+    let checked = async {
+        let user = users::get(&state.db, user_id).await?;
+        let Some(user) = user.filter(|u| !u.disabled) else {
+            return Ok(None);
+        };
+        let valid = code_is_right(&state, user.id, &req.code).await?;
+        ApiResult::Ok(Some((user, valid)))
+    };
+    let (user, valid) = match checked.await {
+        Ok(Some(checked)) => checked,
+        Ok(None) => {
+            held.used();
+            return Err(mfa_expired());
+        }
+        Err(e) => {
+            // Nobody knows whether the code was right.
+            attempt.withdrawn();
+            return Err(e);
         }
     };
     if !valid {
         attempt.failed();
-        if failures + 1 < MAX_CODE_FAILURES {
-            state.accounts.pending.put_back(
-                req.mfa_token,
-                Pending::Mfa {
-                    user_id,
-                    device,
-                    client,
-                    failures: failures + 1,
-                },
-                expires,
-            );
+        *failures += 1;
+        if *failures >= MAX_CODE_FAILURES {
+            held.used();
         }
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -560,7 +572,9 @@ pub async fn mfa_login(
         ));
     }
     attempt.succeeded();
-    sign_in(&state, user, &device, &client, StatusCode::OK).await
+    let signed_in = sign_in(&state, user, device, client, StatusCode::OK).await?;
+    held.used();
+    Ok(signed_in)
 }
 
 fn mfa_expired() -> ApiError {
@@ -790,22 +804,28 @@ pub async fn passkey_finish(
             rp_id: started_on,
             state: ceremony,
         }) if started_on == rp_id => {
-            let Some(Pending::Mfa {
+            // The ceremony is over either way; the challenge the password earned is not.
+            let Some(mut held) = state.accounts.pending.hold(&mfa) else {
+                return Err(mfa_expired());
+            };
+            let Pending::Mfa {
                 user_id,
                 device,
                 client,
                 ..
-            }) = state.accounts.pending.take(&mfa)
+            } = held.step()
             else {
                 return Err(mfa_expired());
             };
-            let user = users::get(&state.db, user_id)
-                .await?
-                .filter(|u| !u.disabled)
-                .ok_or_else(mfa_expired)?;
-            let result = rp
-                .finish_passkey_authentication(&credential, &ceremony)
-                .map_err(|_| passkey_failed())?;
+            let user = users::get(&state.db, *user_id).await?;
+            let Some(user) = user.filter(|u| !u.disabled) else {
+                held.used();
+                return Err(mfa_expired());
+            };
+            let Ok(result) = rp.finish_passkey_authentication(&credential, &ceremony) else {
+                held.used();
+                return Err(passkey_failed());
+            };
             for (id, mut key) in stored_passkeys(&state, user.id, &rp_id).await? {
                 if key.cred_id() == result.cred_id() {
                     let updated = key.update_credential(&result) == Some(true);
@@ -816,7 +836,9 @@ pub async fn passkey_finish(
                     accounts::passkey_used(&state.db, id, json.as_deref()).await?;
                 }
             }
-            sign_in(&state, user, &device, &client, StatusCode::OK).await
+            let signed_in = sign_in(&state, user, device, client, StatusCode::OK).await?;
+            held.used();
+            Ok(signed_in)
         }
         _ => Err(passkey_failed()),
     }
@@ -966,21 +988,28 @@ pub async fn quick_connect_poll(
         )
             .into_response());
     };
-    let Some(Pending::QuickConnect {
+    let Some(mut held) = state.accounts.pending.hold(&req.secret) else {
+        // Another poll got it in between.
+        return Err(expired());
+    };
+    let Pending::QuickConnect {
         device,
         client,
         approved_by: Some(user_id),
         ..
-    }) = state.accounts.pending.take(&req.secret)
+    } = held.step()
     else {
         return Err(expired());
     };
-    let user = users::get(&state.db, user_id)
-        .await?
-        .filter(|u| !u.disabled)
-        .ok_or_else(expired)?;
+    let user = users::get(&state.db, *user_id).await?;
+    let Some(user) = user.filter(|u| !u.disabled) else {
+        held.used();
+        return Err(expired());
+    };
+    let signed_in = sign_in(&state, user, device, client, StatusCode::OK).await?;
     tracing::info!(user_id, device = %device, "device signed in with quick connect");
-    sign_in(&state, user, &device, &client, StatusCode::OK).await
+    held.used();
+    Ok(signed_in)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
