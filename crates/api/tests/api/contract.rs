@@ -9,8 +9,6 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
-use truckbed_db::sqlx;
-
 use crate::common::{Harness, Resp, movie, role, start, user, with_files};
 
 /// The contract, as `openapi.json` holds it.
@@ -386,7 +384,7 @@ async fn a_file_that_cannot_be_opened_is_an_internal_error() {
     let (file, _) = with_files(&h, item, b"0123456789").await;
     let circle = h.media.path().join("circle.mp4");
     std::os::unix::fs::symlink(&circle, &circle).unwrap();
-    sqlx::query("UPDATE media_files SET path = ? WHERE id = ?")
+    truckbed_db::sqlx::query("UPDATE media_files SET path = ? WHERE id = ?")
         .bind(circle.to_str().unwrap())
         .bind(file)
         .execute(h.state.db.pool())
