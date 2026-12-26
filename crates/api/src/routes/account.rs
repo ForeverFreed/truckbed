@@ -630,14 +630,83 @@ pub struct PasskeyStartRequest {
     pub mfa_token: Option<String>,
 }
 
-/// Options for `navigator.credentials.get()/create()`, and the ceremony to finish.
+/// Options for `navigator.credentials.get()`, and the ceremony to finish.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyChallenge {
     pub ceremony: String,
-    /// WebAuthn options (`publicKey`), binary fields as base64url.
-    #[schema(value_type = Object)]
+    #[schema(value_type = PasskeyRequestOptions)]
     pub options: Value,
+}
+
+// The passkey options are sent as `webauthn-rs` serializes them. The types below, and those in
+// `security.rs`, only describe that JSON in the contract: nothing builds them, and
+// `tests/api/passkey_options.rs` compares them with what the routes send. What the crate could
+// send and these routes never do isn't in them.
+
+/// What `navigator.credentials.get()` takes, binary fields as base64url.
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub struct PasskeyRequestOptions {
+    pub public_key: PasskeyRequest,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub struct PasskeyRequest {
+    /// Base64url.
+    pub challenge: String,
+    /// Milliseconds.
+    pub timeout: u32,
+    pub rp_id: String,
+    /// The account's passkeys, as its second step; empty without `mfaToken`: any passkey saved
+    /// for this server.
+    pub allow_credentials: Vec<PasskeyAllowed>,
+    pub user_verification: PasskeyUserVerification,
+    /// Only without `mfaToken`.
+    #[schema(nullable = false)]
+    pub extensions: Option<PasskeyRequestExtensions>,
+}
+
+/// A passkey the browser may use.
+#[derive(ToSchema)]
+pub struct PasskeyAllowed {
+    pub r#type: PasskeyType,
+    /// Base64url.
+    pub id: String,
+    /// How the browser may reach it, when it said so as the passkey was added.
+    #[schema(nullable = false)]
+    pub transports: Option<Vec<PasskeyTransport>>,
+}
+
+#[derive(ToSchema)]
+pub enum PasskeyType {
+    #[schema(rename = "public-key")]
+    PublicKey,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "lowercase")]
+pub enum PasskeyTransport {
+    Usb,
+    Nfc,
+    Ble,
+    Internal,
+    Hybrid,
+    Test,
+    /// One the server doesn't know.
+    Unknown,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "lowercase")]
+pub enum PasskeyUserVerification {
+    Required,
+}
+
+#[derive(ToSchema)]
+pub struct PasskeyRequestExtensions {
+    pub uvm: bool,
 }
 
 /// Starts signing in with a passkey.

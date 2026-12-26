@@ -4176,11 +4176,60 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             title: string;
         };
-        /** @description Options for `navigator.credentials.get()/create()`, and the ceremony to finish. */
+        PasskeyAlgorithm: {
+            /**
+             * Format: int64
+             * @description The COSE number of the algorithm.
+             */
+            alg: number;
+            type: components["schemas"]["PasskeyType"];
+        };
+        /** @description A passkey the browser may use. */
+        PasskeyAllowed: {
+            /** @description Base64url. */
+            id: string;
+            /** @description How the browser may reach it, when it said so as the passkey was added. */
+            transports?: components["schemas"]["PasskeyTransport"][];
+            type: components["schemas"]["PasskeyType"];
+        };
+        /** @enum {string} */
+        PasskeyAttestation: "none";
+        PasskeyAuthenticatorSelection: {
+            requireResidentKey: boolean;
+            residentKey: components["schemas"]["PasskeyResidentKey"];
+            userVerification: components["schemas"]["PasskeyUserVerification"];
+        };
+        /** @description Options for `navigator.credentials.get()`, and the ceremony to finish. */
         PasskeyChallenge: {
             ceremony: string;
-            /** @description WebAuthn options (`publicKey`), binary fields as base64url. */
-            options: Record<string, never>;
+            options: components["schemas"]["PasskeyRequestOptions"];
+        };
+        PasskeyCreation: {
+            attestation: components["schemas"]["PasskeyAttestation"];
+            authenticatorSelection: components["schemas"]["PasskeyAuthenticatorSelection"];
+            /** @description Base64url. */
+            challenge: string;
+            /** @description The account's passkeys for this address: a device that has one of them makes no other. */
+            excludeCredentials: components["schemas"]["PasskeyExcluded"][];
+            extensions: components["schemas"]["PasskeyCreationExtensions"];
+            pubKeyCredParams: components["schemas"]["PasskeyAlgorithm"][];
+            rp: components["schemas"]["PasskeyRelyingParty"];
+            /**
+             * Format: int32
+             * @description Milliseconds.
+             */
+            timeout: number;
+            user: components["schemas"]["PasskeyUser"];
+        };
+        PasskeyCreationExtensions: {
+            credProps: boolean;
+            credentialProtectionPolicy: components["schemas"]["PasskeyProtection"];
+            enforceCredentialProtectionPolicy: boolean;
+            uvm: boolean;
+        };
+        /** @description What `navigator.credentials.create()` takes, binary fields as base64url. */
+        PasskeyCreationOptions: {
+            publicKey: components["schemas"]["PasskeyCreation"];
         };
         PasskeyDto: {
             /** Format: int64 */
@@ -4193,6 +4242,11 @@ export interface components {
             lastUsedAt?: number | null;
             name: string;
         };
+        PasskeyExcluded: {
+            /** @description Base64url. */
+            id: string;
+            type: components["schemas"]["PasskeyType"];
+        };
         PasskeyFinishRequest: {
             ceremony: string;
             /** @description The `PublicKeyCredential` from the browser, binary fields as base64url. */
@@ -4201,6 +4255,8 @@ export interface components {
             };
             deviceName?: string | null;
         };
+        /** @enum {string} */
+        PasskeyProtection: "userVerificationRequired";
         PasskeyRegisterFinish: {
             ceremony: string;
             /** @description The browser's `PublicKeyCredential`, binary fields as base64url. */
@@ -4210,6 +4266,43 @@ export interface components {
             /** @description What to call it, e.g. "Phone". */
             name?: string | null;
         };
+        /** @description Options for `navigator.credentials.create()`, and the ceremony to finish. */
+        PasskeyRegistrationChallenge: {
+            ceremony: string;
+            options: components["schemas"]["PasskeyCreationOptions"];
+        };
+        /** @description The server, by the host the browser is on. */
+        PasskeyRelyingParty: {
+            id: string;
+            name: string;
+        };
+        PasskeyRequest: {
+            /**
+             * @description The account's passkeys, as its second step; empty without `mfaToken`: any passkey saved
+             *     for this server.
+             */
+            allowCredentials: components["schemas"]["PasskeyAllowed"][];
+            /** @description Base64url. */
+            challenge: string;
+            /** @description Only without `mfaToken`. */
+            extensions?: components["schemas"]["PasskeyRequestExtensions"];
+            rpId: string;
+            /**
+             * Format: int32
+             * @description Milliseconds.
+             */
+            timeout: number;
+            userVerification: components["schemas"]["PasskeyUserVerification"];
+        };
+        PasskeyRequestExtensions: {
+            uvm: boolean;
+        };
+        /** @description What `navigator.credentials.get()` takes, binary fields as base64url. */
+        PasskeyRequestOptions: {
+            publicKey: components["schemas"]["PasskeyRequest"];
+        };
+        /** @enum {string} */
+        PasskeyResidentKey: "preferred";
         PasskeyStartRequest: {
             /**
              * @description From the login answer, to use a passkey as the second step. Without it, the browser
@@ -4217,6 +4310,18 @@ export interface components {
              */
             mfaToken?: string | null;
         };
+        /** @enum {string} */
+        PasskeyTransport: "usb" | "nfc" | "ble" | "internal" | "hybrid" | "test" | "unknown";
+        /** @enum {string} */
+        PasskeyType: "public-key";
+        PasskeyUser: {
+            displayName: string;
+            /** @description Base64url. */
+            id: string;
+            name: string;
+        };
+        /** @enum {string} */
+        PasskeyUserVerification: "required";
         PasswordConfirm: {
             /** @description Your current password: changes to how you sign in need it. */
             password: string;
@@ -9123,7 +9228,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PasskeyChallenge"];
+                    "application/json": components["schemas"]["PasskeyRegistrationChallenge"];
                 };
             };
             /** @description `passkeys_unavailable`: not on this address */

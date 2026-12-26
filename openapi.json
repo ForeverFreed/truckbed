@@ -4634,7 +4634,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PasskeyChallenge"
+                  "$ref": "#/components/schemas/PasskeyRegistrationChallenge"
                 }
               }
             }
@@ -15228,9 +15228,75 @@
           }
         }
       },
+      "PasskeyAlgorithm": {
+        "type": "object",
+        "required": [
+          "type",
+          "alg"
+        ],
+        "properties": {
+          "alg": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The COSE number of the algorithm."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PasskeyType"
+          }
+        }
+      },
+      "PasskeyAllowed": {
+        "type": "object",
+        "description": "A passkey the browser may use.",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Base64url."
+          },
+          "transports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyTransport"
+            },
+            "description": "How the browser may reach it, when it said so as the passkey was added."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PasskeyType"
+          }
+        }
+      },
+      "PasskeyAttestation": {
+        "type": "string",
+        "enum": [
+          "none"
+        ]
+      },
+      "PasskeyAuthenticatorSelection": {
+        "type": "object",
+        "required": [
+          "residentKey",
+          "requireResidentKey",
+          "userVerification"
+        ],
+        "properties": {
+          "requireResidentKey": {
+            "type": "boolean"
+          },
+          "residentKey": {
+            "$ref": "#/components/schemas/PasskeyResidentKey"
+          },
+          "userVerification": {
+            "$ref": "#/components/schemas/PasskeyUserVerification"
+          }
+        }
+      },
       "PasskeyChallenge": {
         "type": "object",
-        "description": "Options for `navigator.credentials.get()/create()`, and the ceremony to finish.",
+        "description": "Options for `navigator.credentials.get()`, and the ceremony to finish.",
         "required": [
           "ceremony",
           "options"
@@ -15240,8 +15306,96 @@
             "type": "string"
           },
           "options": {
-            "type": "object",
-            "description": "WebAuthn options (`publicKey`), binary fields as base64url."
+            "$ref": "#/components/schemas/PasskeyRequestOptions"
+          }
+        }
+      },
+      "PasskeyCreation": {
+        "type": "object",
+        "required": [
+          "rp",
+          "user",
+          "challenge",
+          "pubKeyCredParams",
+          "timeout",
+          "excludeCredentials",
+          "authenticatorSelection",
+          "attestation",
+          "extensions"
+        ],
+        "properties": {
+          "attestation": {
+            "$ref": "#/components/schemas/PasskeyAttestation"
+          },
+          "authenticatorSelection": {
+            "$ref": "#/components/schemas/PasskeyAuthenticatorSelection"
+          },
+          "challenge": {
+            "type": "string",
+            "description": "Base64url."
+          },
+          "excludeCredentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyExcluded"
+            },
+            "description": "The account's passkeys for this address: a device that has one of them makes no other."
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/PasskeyCreationExtensions"
+          },
+          "pubKeyCredParams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyAlgorithm"
+            }
+          },
+          "rp": {
+            "$ref": "#/components/schemas/PasskeyRelyingParty"
+          },
+          "timeout": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Milliseconds.",
+            "minimum": 0
+          },
+          "user": {
+            "$ref": "#/components/schemas/PasskeyUser"
+          }
+        }
+      },
+      "PasskeyCreationExtensions": {
+        "type": "object",
+        "required": [
+          "credentialProtectionPolicy",
+          "enforceCredentialProtectionPolicy",
+          "uvm",
+          "credProps"
+        ],
+        "properties": {
+          "credProps": {
+            "type": "boolean"
+          },
+          "credentialProtectionPolicy": {
+            "$ref": "#/components/schemas/PasskeyProtection"
+          },
+          "enforceCredentialProtectionPolicy": {
+            "type": "boolean"
+          },
+          "uvm": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PasskeyCreationOptions": {
+        "type": "object",
+        "description": "What `navigator.credentials.create()` takes, binary fields as base64url.",
+        "required": [
+          "publicKey"
+        ],
+        "properties": {
+          "publicKey": {
+            "$ref": "#/components/schemas/PasskeyCreation"
           }
         }
       },
@@ -15278,6 +15432,22 @@
           }
         }
       },
+      "PasskeyExcluded": {
+        "type": "object",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Base64url."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PasskeyType"
+          }
+        }
+      },
       "PasskeyFinishRequest": {
         "type": "object",
         "required": [
@@ -15303,6 +15473,12 @@
             ]
           }
         }
+      },
+      "PasskeyProtection": {
+        "type": "string",
+        "enum": [
+          "userVerificationRequired"
+        ]
       },
       "PasskeyRegisterFinish": {
         "type": "object",
@@ -15331,6 +15507,106 @@
           }
         }
       },
+      "PasskeyRegistrationChallenge": {
+        "type": "object",
+        "description": "Options for `navigator.credentials.create()`, and the ceremony to finish.",
+        "required": [
+          "ceremony",
+          "options"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/PasskeyCreationOptions"
+          }
+        }
+      },
+      "PasskeyRelyingParty": {
+        "type": "object",
+        "description": "The server, by the host the browser is on.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PasskeyRequest": {
+        "type": "object",
+        "required": [
+          "challenge",
+          "timeout",
+          "rpId",
+          "allowCredentials",
+          "userVerification"
+        ],
+        "properties": {
+          "allowCredentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyAllowed"
+            },
+            "description": "The account's passkeys, as its second step; empty without `mfaToken`: any passkey saved\nfor this server."
+          },
+          "challenge": {
+            "type": "string",
+            "description": "Base64url."
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/PasskeyRequestExtensions",
+            "description": "Only without `mfaToken`."
+          },
+          "rpId": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Milliseconds.",
+            "minimum": 0
+          },
+          "userVerification": {
+            "$ref": "#/components/schemas/PasskeyUserVerification"
+          }
+        }
+      },
+      "PasskeyRequestExtensions": {
+        "type": "object",
+        "required": [
+          "uvm"
+        ],
+        "properties": {
+          "uvm": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PasskeyRequestOptions": {
+        "type": "object",
+        "description": "What `navigator.credentials.get()` takes, binary fields as base64url.",
+        "required": [
+          "publicKey"
+        ],
+        "properties": {
+          "publicKey": {
+            "$ref": "#/components/schemas/PasskeyRequest"
+          }
+        }
+      },
+      "PasskeyResidentKey": {
+        "type": "string",
+        "enum": [
+          "preferred"
+        ]
+      },
       "PasskeyStartRequest": {
         "type": "object",
         "properties": {
@@ -15342,6 +15618,50 @@
             "description": "From the login answer, to use a passkey as the second step. Without it, the browser\noffers any passkey saved for this server (no username needed)."
           }
         }
+      },
+      "PasskeyTransport": {
+        "type": "string",
+        "enum": [
+          "usb",
+          "nfc",
+          "ble",
+          "internal",
+          "hybrid",
+          "test",
+          "unknown"
+        ]
+      },
+      "PasskeyType": {
+        "type": "string",
+        "enum": [
+          "public-key"
+        ]
+      },
+      "PasskeyUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "displayName"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Base64url."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PasskeyUserVerification": {
+        "type": "string",
+        "enum": [
+          "required"
+        ]
       },
       "PasswordConfirm": {
         "type": "object",

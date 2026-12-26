@@ -12,7 +12,9 @@ use truckbed_db::accounts;
 use truckbed_db::users;
 use utoipa::ToSchema;
 
-use super::account::{CEREMONY_TTL, PasskeyChallenge, relying_party, stored_passkeys, too_many};
+use super::account::{
+    CEREMONY_TTL, PasskeyType, PasskeyUserVerification, relying_party, stored_passkeys, too_many,
+};
 use crate::accounts::Pending;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path};
@@ -303,11 +305,111 @@ pub async fn list_passkeys(
     ))
 }
 
+/// Options for `navigator.credentials.create()`, and the ceremony to finish.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyRegistrationChallenge {
+    pub ceremony: String,
+    #[schema(value_type = PasskeyCreationOptions)]
+    pub options: Value,
+}
+
+// These only describe what `webauthn-rs` serializes, like the sign-in options in `account.rs`.
+
+/// What `navigator.credentials.create()` takes, binary fields as base64url.
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub struct PasskeyCreationOptions {
+    pub public_key: PasskeyCreation,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub struct PasskeyCreation {
+    pub rp: PasskeyRelyingParty,
+    pub user: PasskeyUser,
+    /// Base64url.
+    pub challenge: String,
+    pub pub_key_cred_params: Vec<PasskeyAlgorithm>,
+    /// Milliseconds.
+    pub timeout: u32,
+    /// The account's passkeys for this address: a device that has one of them makes no other.
+    pub exclude_credentials: Vec<PasskeyExcluded>,
+    pub authenticator_selection: PasskeyAuthenticatorSelection,
+    pub attestation: PasskeyAttestation,
+    pub extensions: PasskeyCreationExtensions,
+}
+
+/// The server, by the host the browser is on.
+#[derive(ToSchema)]
+pub struct PasskeyRelyingParty {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub struct PasskeyUser {
+    /// Base64url.
+    pub id: String,
+    pub name: String,
+    pub display_name: String,
+}
+
+#[derive(ToSchema)]
+pub struct PasskeyAlgorithm {
+    pub r#type: PasskeyType,
+    /// The COSE number of the algorithm.
+    pub alg: i64,
+}
+
+#[derive(ToSchema)]
+pub struct PasskeyExcluded {
+    pub r#type: PasskeyType,
+    /// Base64url.
+    pub id: String,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub struct PasskeyAuthenticatorSelection {
+    pub resident_key: PasskeyResidentKey,
+    pub require_resident_key: bool,
+    pub user_verification: PasskeyUserVerification,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "lowercase")]
+pub enum PasskeyResidentKey {
+    Preferred,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "lowercase")]
+pub enum PasskeyAttestation {
+    None,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub struct PasskeyCreationExtensions {
+    pub credential_protection_policy: PasskeyProtection,
+    pub enforce_credential_protection_policy: bool,
+    pub uvm: bool,
+    pub cred_props: bool,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub enum PasskeyProtection {
+    UserVerificationRequired,
+}
+
 /// Starts adding a passkey: pass the options to `navigator.credentials.create()`, then
 /// `POST /me/passkeys/finish`.
 #[utoipa::path(post, path = "/me/passkeys/start", tag = "users", request_body = PasswordConfirm,
     responses(
-        (status = 200, body = PasskeyChallenge),
+        (status = 200, body = PasskeyRegistrationChallenge),
         (status = 400, description = "`passkeys_unavailable`: not on this address", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
@@ -319,7 +421,7 @@ pub async fn passkey_register_start(
     current: CurrentUser,
     headers: HeaderMap,
     Json(req): Json<PasswordConfirm>,
-) -> ApiResult<Json<PasskeyChallenge>> {
+) -> ApiResult<Json<PasskeyRegistrationChallenge>> {
     let (rp, rp_id) = relying_party(&state, &headers)?;
     confirm_password(&state, current.user.id, req.password).await?;
     let user = &current.user;
@@ -355,7 +457,7 @@ pub async fn passkey_register_start(
     {
         selection.insert("residentKey".into(), "preferred".into());
     }
-    Ok(Json(PasskeyChallenge { ceremony, options }))
+    Ok(Json(PasskeyRegistrationChallenge { ceremony, options }))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

@@ -29,6 +29,7 @@ mod metrics;
 mod missing;
 mod notifications;
 mod ownership;
+mod passkey_options;
 #[cfg(unix)]
 mod paused;
 mod playlists;

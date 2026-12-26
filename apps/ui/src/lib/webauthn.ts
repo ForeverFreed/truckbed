@@ -1,3 +1,5 @@
+import type { components } from "@truckbed/api-client";
+
 /**
  * WebAuthn (passkeys) for the server's JSON options (DESIGN.md §11). The
  * server sends `{publicKey: {...}}` with binary fields as base64url and expects the browser's
@@ -30,35 +32,35 @@ function fromBase64Url(value: string): ArrayBuffer {
 }
 
 type Json = Record<string, unknown>;
-type Descriptor = { id: string; type: string; transports?: string[] };
+type Schemas = components["schemas"];
 
-const descriptors = (list: unknown) =>
-  Array.isArray(list) ? (list as Descriptor[]).map((d) => ({ ...d, id: fromBase64Url(d.id) }) as PublicKeyCredentialDescriptor) : undefined;
-
-/** The server's `{publicKey}` with base64url fields turned into ArrayBuffers. */
-function publicKeyOf(options: object): Json {
-  const pk = (options as { publicKey?: Json }).publicKey;
-  if (!pk || typeof pk.challenge !== "string") throw new Error("passkey options without a challenge");
-  return pk;
+declare global {
+  /** User verification methods: an extension of WebAuthn Level 1 that TypeScript doesn't list. Browsers ignore one they don't know. */
+  interface AuthenticationExtensionsClientInputs {
+    uvm?: boolean;
+  }
 }
 
-function creationOptions(options: object): PublicKeyCredentialCreationOptions {
-  const pk = publicKeyOf(options);
-  const user = pk.user as { id: string; name: string; displayName: string };
+/** The server's options with the base64url fields turned into ArrayBuffers. */
+function creationOptions({ publicKey }: Schemas["PasskeyCreationOptions"]): PublicKeyCredentialCreationOptions {
   return {
-    ...(pk as unknown as PublicKeyCredentialCreationOptions),
-    challenge: fromBase64Url(pk.challenge as string),
-    user: { ...user, id: fromBase64Url(user.id) },
-    excludeCredentials: descriptors(pk.excludeCredentials),
+    ...publicKey,
+    challenge: fromBase64Url(publicKey.challenge),
+    user: { ...publicKey.user, id: fromBase64Url(publicKey.user.id) },
+    excludeCredentials: publicKey.excludeCredentials.map((c) => ({ ...c, id: fromBase64Url(c.id) })),
   };
 }
 
-function requestOptions(options: object): PublicKeyCredentialRequestOptions {
-  const pk = publicKeyOf(options);
+function requestOptions({ publicKey }: Schemas["PasskeyRequestOptions"]): PublicKeyCredentialRequestOptions {
   return {
-    ...(pk as unknown as PublicKeyCredentialRequestOptions),
-    challenge: fromBase64Url(pk.challenge as string),
-    allowCredentials: descriptors(pk.allowCredentials),
+    ...publicKey,
+    challenge: fromBase64Url(publicKey.challenge),
+    allowCredentials: publicKey.allowCredentials.map(({ transports, ...c }) => ({
+      ...c,
+      id: fromBase64Url(c.id),
+      // A hint, and these two name no transport a browser has.
+      ...(transports && { transports: transports.filter((t) => t !== "test" && t !== "unknown") }),
+    })),
   };
 }
 
@@ -68,7 +70,7 @@ function cancelled(e: unknown): boolean {
 }
 
 /** `navigator.credentials.create()` → the registration JSON the server expects. */
-export async function createPasskey(options: object): Promise<Json> {
+export async function createPasskey(options: Schemas["PasskeyCreationOptions"]): Promise<Json> {
   let credential: Credential | null;
   try {
     credential = await navigator.credentials.create({ publicKey: creationOptions(options) });
@@ -94,7 +96,7 @@ export async function createPasskey(options: object): Promise<Json> {
 }
 
 /** `navigator.credentials.get()` → the assertion JSON the server expects. */
-export async function getPasskey(options: object): Promise<Json> {
+export async function getPasskey(options: Schemas["PasskeyRequestOptions"]): Promise<Json> {
   let credential: Credential | null;
   try {
     credential = await navigator.credentials.get({ publicKey: requestOptions(options) });
