@@ -60,18 +60,6 @@ fn email_change(email: Option<String>) -> ApiResult<Option<Option<String>>> {
     }
 }
 
-/// 403 unless the actor holds every permission and settings area the target's role does:
-/// nobody acts on an account that can do more than they can.
-pub(crate) fn within_reach(actor: &User, target: &User) -> ApiResult<()> {
-    if actor.permissions.covers(target.permissions) {
-        Ok(())
-    } else {
-        Err(ApiError::forbidden(
-            "this account's role has a permission or settings area your own role doesn't have",
-        ))
-    }
-}
-
 /// The inactive periods the users list filters by, in months.
 const INACTIVE_MONTHS: [u32; 3] = [3, 6, 12];
 
@@ -85,12 +73,15 @@ pub struct UsersParams {
 }
 
 /// The account whose password `actor` may set, or send a reset email for: it exists (404)
-/// and is [`within_reach`] (403).
+/// and its role has nothing the actor's doesn't (403). That is settled again by the write, in
+/// its own transaction; asked here, it comes before what else may be wrong with the request.
 async fn password_target(state: &AppState, actor: &User, id: i64) -> ApiResult<User> {
     let target = users::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
-    within_reach(actor, &target)?;
+    if !actor.permissions.covers(target.permissions) {
+        return Err(ApiError::forbidden(users::OUT_OF_REACH));
+    }
     Ok(target)
 }
 
@@ -342,7 +333,8 @@ pub async fn send_password_reset(
             "this account has no confirmed email address",
         ));
     };
-    match crate::emails::send_reset_link(&state, id, &target.display_name, email).await? {
+    let cap = actor.user.permissions;
+    match crate::emails::send_reset_link(&state, id, &target.display_name, email, cap).await? {
         LinkEmail::Sent => {}
         LinkEmail::Recent => {
             return Err(ApiError::new(
@@ -517,12 +509,10 @@ pub async fn sign_out_user(
     ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    let target = users::get(&state.db, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("user"))?;
-    within_reach(&actor.user, &target)?;
     let keep = actor.session_id.filter(|_| id == actor.user.id);
-    sessions::delete_for_user(&state.db, id, keep).await?;
+    if !sessions::delete_for_user_as(&state.db, id, keep, actor.user.permissions).await? {
+        return Err(ApiError::not_found("user"));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

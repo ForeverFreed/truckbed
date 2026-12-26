@@ -30,6 +30,7 @@ mod ownership;
 mod paused;
 mod playlists;
 mod plugins;
+mod reach;
 mod revocation;
 mod roles;
 mod security_routes;

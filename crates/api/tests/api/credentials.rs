@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use truckbed_core::model::Permissions;
 use truckbed_db::sqlx::sqlite::SqliteConnection;
 use truckbed_db::{accounts, now_ms, sqlx, users};
 
@@ -193,7 +194,8 @@ impl Sam {
             email: "sam@example.com",
             expires_at: now_ms() + 60_000,
         };
-        let sent = accounts::claim_email_token(&h.state.db, &link, 0).await;
+        let cap = Permissions::ALL;
+        let sent = accounts::claim_email_token(&h.state.db, &link, 0, cap).await;
         assert!(sent.unwrap().is_some());
     }
 

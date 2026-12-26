@@ -10,12 +10,11 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use truckbed_core::events::Event;
-use truckbed_core::model::{ItemKind, PlayMode};
+use truckbed_core::model::{ItemKind, Permissions, PlayMode};
 use truckbed_db::history;
 use truckbed_db::users::{self, User};
 use utoipa::{IntoParams, ToSchema};
 
-use super::users::within_reach;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageUsers};
@@ -266,17 +265,25 @@ async fn statistics(
 }
 
 /// Clears `user_id`'s watch history, watched marks and resume positions, and tells their
-/// open clients.
-async fn clear(state: &AppState, user_id: i64) -> ApiResult<StatusCode> {
-    history::clear(&state.db, user_id).await?;
+/// open clients: for someone whose role holds `cap`, 403 when the account's role has more.
+async fn clear(state: &AppState, user_id: i64, cap: Permissions) -> ApiResult<StatusCode> {
+    history::clear(&state.db, user_id, cap)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user"))?;
     state.bus.publish(Event::WatchHistoryCleared { user_id });
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Removes `user_id`'s entry and resets its title's watch state; open clients hear of the
-/// title as no longer watched.
-async fn remove(state: &AppState, user_id: i64, entry: i64) -> ApiResult<StatusCode> {
-    let item = history::remove(&state.db, user_id, entry)
+/// title as no longer watched. For someone whose role holds `cap`, 403 when the account's role
+/// has more.
+async fn remove(
+    state: &AppState,
+    user_id: i64,
+    entry: i64,
+    cap: Permissions,
+) -> ApiResult<StatusCode> {
+    let item = history::remove(&state.db, user_id, entry, cap)
         .await?
         .ok_or_else(|| ApiError::not_found("history entry"))?;
     if let Some(item_id) = item {
@@ -319,7 +326,7 @@ pub async fn clear_my_history(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> ApiResult<StatusCode> {
-    clear(&state, current.user.id).await
+    clear(&state, current.user.id, Permissions::ALL).await
 }
 
 /// Removes one entry of your watch history, and resets that title's watched mark and
@@ -337,7 +344,7 @@ pub async fn remove_my_entry(
     current: CurrentUser,
     Path(entry): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    remove(&state, current.user.id, entry).await
+    remove(&state, current.user.id, entry, Permissions::ALL).await
 }
 
 /// Your totals for a period: plays, time watched, play methods, devices, buffering and the
@@ -396,8 +403,7 @@ pub async fn clear_user_history(
     ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    within_reach(&actor.user, &target(&state, id).await?)?;
-    clear(&state, id).await
+    clear(&state, id, actor.user.permissions).await
 }
 
 /// Removes one entry of a user's watch history, and resets that title's watched mark and
@@ -419,8 +425,9 @@ pub async fn remove_user_entry(
     ManageUsers(actor): ManageUsers,
     Path((id, entry)): Path<(i64, i64)>,
 ) -> ApiResult<StatusCode> {
-    within_reach(&actor.user, &target(&state, id).await?)?;
-    remove(&state, id, entry).await
+    // Only for the answer: which of the two there is none of.
+    target(&state, id).await?;
+    remove(&state, id, entry, actor.user.permissions).await
 }
 
 /// A user's totals for a period. Needs the `manage_users` permission.

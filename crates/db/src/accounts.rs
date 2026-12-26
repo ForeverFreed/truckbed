@@ -6,7 +6,7 @@ use sqlx::{AssertSqlSafe, FromRow};
 use truckbed_core::model::{LibraryAccess, Permissions};
 
 use crate::roles::{self, RoleRef};
-use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
+use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum, users};
 
 // ---------------------------------------------------------------------------------------
 // Invites
@@ -230,19 +230,24 @@ pub struct NewEmailToken<'a> {
     pub expires_at: i64,
 }
 
-/// Stores a link's token before its email is sent. `None`, with nothing stored, when one like
-/// it went out (or is being sent) less than `resend_after_ms` ago: a password reset for this
-/// account, or a confirmation of this address for this account. The check and the insert are
-/// one statement, so requests at the same moment send one email.
+/// Stores a link's token before its email is sent, for someone whose role holds `cap` (the
+/// account's owner: [`Permissions::ALL`]). `None`, with nothing stored, when one like it went
+/// out (or is being sent) less than `resend_after_ms` ago: a password reset for this account,
+/// or a confirmation of this address for this account. Refused when the account's role has a
+/// permission or a settings area beyond `cap`. The checks and the insert are one transaction,
+/// so requests at the same moment send one email.
 ///
 /// Say how sending went with [`email_token_sent`] or [`drop_email_token`].
 pub async fn claim_email_token(
     db: &Db,
     new: &NewEmailToken<'_>,
     resend_after_ms: i64,
+    cap: Permissions,
 ) -> Result<Option<i64>> {
     let now = now_ms();
-    Ok(sqlx::query_scalar(
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    users::in_reach(&mut tx, new.user_id, cap).await?;
+    let id = sqlx::query_scalar(
         "INSERT INTO email_tokens (user_id, purpose, token_hash, email, created_at, expires_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6
          WHERE NOT EXISTS (SELECT 1 FROM email_tokens
@@ -258,8 +263,10 @@ pub async fn claim_email_token(
     .bind(new.expires_at)
     .bind(now - resend_after_ms)
     .bind(new.purpose == EmailPurpose::ResetPassword)
-    .fetch_optional(db.pool())
-    .await?)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// The email with this link went out: the earlier links it replaces stop working. A
@@ -606,9 +613,14 @@ pub async fn delete_passkey(db: &Db, user_id: i64, id: i64) -> Result<bool> {
     Ok(result.rows_affected() > 0)
 }
 
-/// Removes every second sign-in step of a user (admin reset for a lost device).
-pub async fn reset_mfa(db: &Db, user_id: i64) -> Result<()> {
-    let mut tx = db.pool().begin().await?;
+/// Removes every second sign-in step of a user (admin reset for a lost device), for someone
+/// whose role holds `cap`; `false` when there is no such account. Refused when its role has a
+/// permission or a settings area beyond `cap`.
+pub async fn reset_mfa(db: &Db, user_id: i64, cap: Permissions) -> Result<bool> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    if !users::in_reach(&mut tx, user_id, cap).await? {
+        return Ok(false);
+    }
     for sql in [
         "DELETE FROM user_totp WHERE user_id = ?",
         "DELETE FROM recovery_codes WHERE user_id = ?",
@@ -617,14 +629,13 @@ pub async fn reset_mfa(db: &Db, user_id: i64) -> Result<()> {
         sqlx::query(sql).bind(user_id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support;
-    use crate::users;
     use truckbed_core::model::{BuiltinRole, LibraryKind};
 
     /// Counts one use of an invite on a connection of its own, returned at once.
@@ -827,6 +838,7 @@ mod tests {
                 expires_at: now_ms() + 60_000,
             },
             resend_after_ms,
+            Permissions::ALL,
         )
         .await
         .unwrap()
@@ -953,7 +965,7 @@ mod tests {
         assert!(rename_passkey(&db, user, id, "Pixel").await.unwrap());
         assert!(!delete_passkey(&db, other, id).await.unwrap(), "not eve's");
 
-        reset_mfa(&db, user).await.unwrap();
+        assert!(reset_mfa(&db, user, Permissions::ALL).await.unwrap());
         let after = users::get(&db, user).await.unwrap().unwrap();
         assert!(!after.has_mfa());
         assert_eq!(recovery_codes_left(&db, user).await.unwrap(), 0);

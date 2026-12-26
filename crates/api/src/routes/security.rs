@@ -514,11 +514,9 @@ pub async fn reset_user_mfa(
     ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    let target = users::get(&state.db, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("user"))?;
-    super::users::within_reach(&actor.user, &target)?;
-    accounts::reset_mfa(&state.db, id).await?;
+    if !accounts::reset_mfa(&state.db, id, actor.user.permissions).await? {
+        return Err(ApiError::not_found("user"));
+    }
     state.bus.publish(Event::UserUpdated { user_id: id });
     tracing::warn!(user_id = id, by = %actor.user.username, "two-step sign-in reset for a user");
     Ok(StatusCode::NO_CONTENT)

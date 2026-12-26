@@ -475,6 +475,25 @@ async fn guarded(tx: &mut Transaction<'_, Sqlite>, id: i64) -> Result<Option<Gua
     .await?)
 }
 
+/// Why nobody acts on an account that can do more than they can.
+pub const OUT_OF_REACH: &str =
+    "this account's role has a permission or settings area your own role doesn't have";
+
+/// Whether account `id` exists, for a write about it by someone whose role holds `cap`.
+/// Refused when the account's role has a permission or a settings area beyond `cap`. Runs
+/// inside the write's own transaction, begun `IMMEDIATE`: the role can't change in between.
+pub(crate) async fn in_reach(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: i64,
+    cap: Permissions,
+) -> Result<bool> {
+    match guarded(tx, id).await? {
+        None => Ok(false),
+        Some(account) if cap.covers(account.manages.permissions()?) => Ok(true),
+        Some(_) => Err(Refusal::Escalation(OUT_OF_REACH).into()),
+    }
+}
+
 /// Fails with [`Refusal::LastAdmin`] unless an enabled account other than `id` is in the
 /// built-in Admin role. Runs inside the transaction that then takes `id` out of that set.
 async fn another_admin_stays(tx: &mut Transaction<'_, Sqlite>, id: i64) -> Result<()> {

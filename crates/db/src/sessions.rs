@@ -1,8 +1,9 @@
 //! `sessions`: one row per logged-in device. Only the SHA-256 of a token is stored.
 
 use sqlx::{AssertSqlSafe, FromRow};
+use truckbed_core::model::Permissions;
 
-use crate::{Db, Result, now_ms};
+use crate::{Db, Result, now_ms, users};
 
 #[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct Session {
@@ -140,10 +141,35 @@ pub async fn delete(db: &Db, id: i64) -> Result<()> {
 
 /// Logs a user out everywhere, optionally keeping one session (e.g. the current one).
 pub async fn delete_for_user(db: &Db, user_id: i64, keep: Option<i64>) -> Result<u64> {
+    delete_all(&mut *db.pool().acquire().await?, user_id, keep).await
+}
+
+/// [`delete_for_user`] for someone whose role holds `cap`; `false` when there is no such
+/// account. Refused when its role has a permission or a settings area beyond `cap`.
+pub async fn delete_for_user_as(
+    db: &Db,
+    user_id: i64,
+    keep: Option<i64>,
+    cap: Permissions,
+) -> Result<bool> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    if !users::in_reach(&mut tx, user_id, cap).await? {
+        return Ok(false);
+    }
+    delete_all(&mut tx, user_id, keep).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn delete_all(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: i64,
+    keep: Option<i64>,
+) -> Result<u64> {
     let result = sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id IS NOT ?")
         .bind(user_id)
         .bind(keep)
-        .execute(db.pool())
+        .execute(conn)
         .await?;
     Ok(result.rows_affected())
 }

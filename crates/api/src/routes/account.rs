@@ -16,7 +16,7 @@ use truckbed_auth::mail::OutgoingEmail;
 use truckbed_auth::mfa;
 use truckbed_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
 use truckbed_core::events::Event;
-use truckbed_core::model::{BuiltinRole, LibraryAccess};
+use truckbed_core::model::{BuiltinRole, LibraryAccess, Permissions};
 use truckbed_db::accounts::{self, EmailPurpose};
 use truckbed_db::roles::{self, RoleRef};
 use truckbed_db::sessions;
@@ -443,7 +443,9 @@ async fn send_requested_reset(state: &AppState, login: &str) -> ApiResult<()> {
         && user.email_verified
         && let Some(email) = &user.email
     {
-        let link = crate::emails::send_reset_link(state, user.id, &user.display_name, email).await;
+        let cap = Permissions::ALL;
+        let link =
+            crate::emails::send_reset_link(state, user.id, &user.display_name, email, cap).await;
         tracing::info!(user_id = user.id, sent = ?link.as_ref().ok(), "password reset requested");
         link?;
     }
