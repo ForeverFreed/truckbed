@@ -47,6 +47,7 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 tempfile = "3"
 totp-rs = "6"
 webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
+# 2, not 3: the ignore rule in .github/dependabot.yml says why.
 walkdir = "2"
 wasmtime = { version = "52", default-features = false, features = ["anyhow", "async", "cranelift", "component-model", "runtime", "std", "parallel-compilation"] }
 wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }

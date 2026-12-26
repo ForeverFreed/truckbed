@@ -16,6 +16,13 @@ updates:
         patterns: ["wasmtime", "wasmtime-*"]
       cargo:
         update-types: [minor, patch]
+    # walkdir stays at 2. On a file system that gives no entry types, walkdir 3 names the folder
+    # for an entry it can't look up, so one bad entry would make the whole library count as
+    # unreadable (crates/library/src/scan.rs, is_of_root), and it keeps every folder of a path
+    # open, where 2 keeps ten.
+    ignore:
+      - dependency-name: walkdir
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /
     schedule:

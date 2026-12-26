@@ -391,6 +391,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **RUST-085** (`crates/db/src/items.rs`). `DESIGN.md` §15 asks for locale-aware sorting; the server sorts by a key with accents removed and only English articles dropped.
 - **RUST-089** (`crates/api/src/routes/settings.rs`). Read in the code, not run: saving a settings section and an import write the file first; a client that goes away right then can leave the change out of the history and out of the running server, as a plugin's settings save did.
 - **RUST-090** (`crates/api/src/routes/plugins.rs`, `crates/settings`). Reported while fixing, not re-checked: a plugin's settings page still answers 400 `invalid_settings` for a broken config file, where the settings routes answer 500 `config_unreadable`; where the file is broken is read out of the settings crate's error text; the "unknown field" wording is written twice (`crates/api/src/extract.rs`, `crates/api/src/routes/settings.rs`); and the problems list says nothing of a broken config file.
+- **RUST-091** (`crates/library/src/scan.rs`). Seen in a probe, not re-checked: a link directly in a library's folder to a folder that can't be opened makes the whole library count as unreadable. walkdir gives that error no path and depth 1, which `is_of_root` takes for the folder's own. Tell the two apart (the link can be looked at by itself), with a test beside `links_are_followed_and_a_dangling_one_costs_only_itself`.
 
 ### Web UI logic (API hooks, player, platform, tooling)
 
