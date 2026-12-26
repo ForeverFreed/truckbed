@@ -47,7 +47,7 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 tempfile = "3"
 totp-rs = "6"
 webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
-walkdir = "2"
+walkdir = "3"
 wasmtime = { version = "51", default-features = false, features = ["anyhow", "async", "cranelift", "component-model", "runtime", "std", "parallel-compilation"] }
 wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 wiremock = "0.6"
