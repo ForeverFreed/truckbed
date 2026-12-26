@@ -508,19 +508,44 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
     assert_eq!(fill_image_colors(&db).await.unwrap(), 0);
 }
 
+/// A plugin host in `dir` running the probe plugin (built by `dev/scripts/plugins.sh`, in the
+/// folder `TRUCKBED_TEST_PLUGINS` points at), which suggests the poster at `url`.
+pub(crate) async fn probe_host(
+    db: &Db,
+    bus: &EventBus,
+    dir: &std::path::Path,
+    url: &str,
+) -> truckbed_plugin_host::PluginHost {
+    let plugins = std::env::var_os("TRUCKBED_TEST_PLUGINS")
+        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
+    let bytes =
+        std::fs::read(std::path::Path::new(&plugins).join("truckbed_plugin_probe.wasm")).unwrap();
+    let mut settings = serde_json::Map::new();
+    settings.insert("url".into(), url.into());
+    let host = truckbed_plugin_host::PluginHost::start(
+        db.clone(),
+        bus,
+        dir.join("plugins"),
+        Default::default(),
+        Arc::new(move |_| settings.clone()),
+    )
+    .await
+    .unwrap();
+    let info = host.install(bytes).await.unwrap();
+    host.enable("probe", info.manifest.capabilities.clone())
+        .await
+        .unwrap();
+    host
+}
+
 /// Metadata plugins fill what local files and TMDB left empty (the probe plugin, built by
 /// `dev/scripts/plugins.sh`, in the folder `TRUCKBED_TEST_PLUGINS` points at).
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn plugins_fill_the_gaps() {
-    use std::sync::Mutex;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let plugins = std::env::var_os("TRUCKBED_TEST_PLUGINS")
-        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let bytes =
-        std::fs::read(std::path::Path::new(&plugins).join("truckbed_plugin_probe.wasm")).unwrap();
     let server = MockServer::start().await;
     let mut png = Vec::new();
     image::RgbImage::from_pixel(4, 6, image::Rgb([1, 2, 3]))
@@ -535,25 +560,8 @@ async fn plugins_fill_the_gaps() {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::in_memory().await.unwrap();
     let bus = EventBus::default();
-    let settings = Arc::new(Mutex::new(serde_json::Map::new()));
-    settings.lock().unwrap().insert(
-        "url".into(),
-        serde_json::Value::String(format!("{}/poster", server.uri())),
-    );
-    let source = settings.clone();
-    let host = truckbed_plugin_host::PluginHost::start(
-        db.clone(),
-        &bus,
-        dir.path().join("plugins"),
-        Default::default(),
-        Arc::new(move |_| source.lock().unwrap().clone()),
-    )
-    .await
-    .unwrap();
-    let info = host.install(bytes).await.unwrap();
-    host.enable("probe", info.manifest.capabilities.clone())
-        .await
-        .unwrap();
+    let poster = format!("{}/poster", server.uri());
+    let host = probe_host(&db, &bus, dir.path(), &poster).await;
 
     let lib = libraries::create(&db, "M", LibraryKind::Movies, &[])
         .await

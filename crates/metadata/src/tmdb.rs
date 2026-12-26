@@ -59,6 +59,8 @@ pub struct MovieResult {
     pub title: String,
     pub original_title: Option<String>,
     pub release_date: Option<String>,
+    pub overview: Option<String>,
+    pub poster_path: Option<String>,
     #[serde(default)]
     pub popularity: f64,
 }
@@ -69,6 +71,8 @@ pub struct TvResult {
     pub name: String,
     pub original_name: Option<String>,
     pub first_air_date: Option<String>,
+    pub overview: Option<String>,
+    pub poster_path: Option<String>,
     #[serde(default)]
     pub popularity: f64,
 }
@@ -300,10 +304,12 @@ impl TmdbClient {
             .results)
     }
 
-    pub async fn find_by_imdb(&self, imdb_id: &str) -> Result<FindResults, TmdbError> {
+    /// What TMDB has for an id at another site. `source` is TMDB's name for the site:
+    /// `imdb_id`, or `tvdb_id`, by which it finds series but no movies.
+    pub async fn find(&self, id: &str, source: &str) -> Result<FindResults, TmdbError> {
         self.get(
-            &format!("/find/{imdb_id}"),
-            &[("external_source", "imdb_id".into())],
+            &format!("/find/{id}"),
+            &[("external_source", source.to_owned())],
         )
         .await
     }
@@ -398,6 +404,8 @@ mod tests {
             title: title.into(),
             original_title: None,
             release_date: Some(date.into()),
+            overview: None,
+            poster_path: None,
             popularity,
         }
     }
