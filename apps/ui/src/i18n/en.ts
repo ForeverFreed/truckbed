@@ -545,6 +545,15 @@ export const en = {
     markedUnwatched: "Marked \u201c{{title}}\u201d unwatched",
     refreshMetadata: "Refresh metadata",
     refreshQueued: "Refreshing metadata",
+    fixMatch: "Fix match\u2026",
+    /** Where a movie's or a series' entry at the metadata provider came from. */
+    matchSource: {
+      hand: "Matched by hand",
+      nfo: "Matched by an NFO file",
+      name: "Matched by the id in its folder or file name",
+      search: "Matched by a search",
+      none: "No match recorded yet",
+    },
     noFile: "There's no file to play for this item.",
     seasons_one: "{{count}} season",
     seasons_other: "{{count}} seasons",

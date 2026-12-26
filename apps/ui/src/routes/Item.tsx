@@ -13,6 +13,7 @@ import { MediaCard, ProgressBar, progressOf } from "@/components/MediaCard";
 import { Menu, MenuItem, MenuLabel, MenuNote, MenuSeparator } from "@/components/Menu";
 import { Page } from "@/components/Page";
 import { PlayLink, usePlayOff } from "@/components/PlayLink";
+import { Requested } from "@/components/Requested";
 import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
@@ -31,6 +32,7 @@ import { bestVersion, versionLabels } from "@/lib/versions";
 import s from "./Item.module.css";
 
 const AddToPlaylist = lazy(() => import("@/components/AddToPlaylist"));
+const FixMatch = lazy(() => import("@/components/FixMatch"));
 
 /** Details page (DESIGN.md §7.4): movie, series or episode. Seasons redirect to their series. */
 export default function Item({ id }: { id: number }) {
@@ -128,9 +130,11 @@ function useWatchedKey(toggle: () => void) {
  * a role without file details: the server sends none.
  */
 function RememberedTechDetails({ item }: { item: ItemDetail }) {
+  const { t } = useTranslation();
   const prefs = usePreferences().data;
   const update = useUpdatePreferences();
   const refreshes = useCan("manage_libraries");
+  const fixes = useFixesMatch(item) && item.matchSource !== undefined;
   const fileDetails = useFileDetails();
   if (!fileDetails) return null;
   return (
@@ -138,8 +142,43 @@ function RememberedTechDetails({ item }: { item: ItemDetail }) {
       files={item.files}
       open={prefs?.disclosure.techDetails ?? false}
       onOpenChange={(open) => update.update((p) => ({ ...p, disclosure: { ...p.disclosure, techDetails: open } }))}
-      actions={refreshes ? <RefreshAction item={item} /> : null}
+      actions={
+        refreshes ? (
+          <>
+            {fixes && <p className={s.matchSource}>{t(`item.matchSource.${item.matchSource ?? "none"}`)}</p>}
+            <RefreshAction item={item} />
+            {fixes && <FixMatchAction item={item} />}
+          </>
+        ) : null
+      }
     />
+  );
+}
+
+/** Whether the user can say which entry at the metadata provider the title is. Seasons and episodes follow their series. */
+function useFixesMatch(item: ItemDetail): boolean {
+  return useCan("manage_libraries") && (item.kind === "movie" || item.kind === "series");
+}
+
+/** The Fix match dialog, mounted while it is open. */
+function MatchDialog({ item, onClose }: { item: ItemDetail; onClose: () => void }) {
+  return (
+    <Requested onGone={onClose}>
+      <FixMatch item={item} onClose={onClose} />
+    </Requested>
+  );
+}
+
+function FixMatchAction({ item }: { item: ItemDetail }) {
+  const { t } = useTranslation();
+  const [fixing, setFixing] = useState(false);
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setFixing(true)}>
+        {t("item.fixMatch")}
+      </Button>
+      {fixing && <MatchDialog item={item} onClose={() => setFixing(false)} />}
+    </>
   );
 }
 
@@ -270,9 +309,11 @@ function Synopsis({ text }: { text: string | null | undefined }) {
 function MoreMenu({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const refreshes = useCan("manage_libraries");
+  const fixes = useFixesMatch(item);
   const playlists = usePlaylistsOn();
   const refresh = useRefreshItem();
   const [adding, setAdding] = useState(false);
+  const [fixing, setFixing] = useState(false);
   if (!refreshes && !playlists) return null;
   return (
     <>
@@ -291,12 +332,14 @@ function MoreMenu({ item }: { item: ItemDetail }) {
             {t("item.refreshMetadata")}
           </MenuItem>
         )}
+        {fixes && <MenuItem onSelect={() => setFixing(true)}>{t("item.fixMatch")}</MenuItem>}
       </Menu>
       {adding && (
         <Suspense fallback={null}>
           <AddToPlaylist itemIds={[item.id]} title={item.title} onClose={() => setAdding(false)} />
         </Suspense>
       )}
+      {fixing && <MatchDialog item={item} onClose={() => setFixing(false)} />}
     </>
   );
 }

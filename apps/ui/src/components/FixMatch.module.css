@@ -1,0 +1,139 @@
+/* The Fix match dialog (DESIGN.md §7.4): the search's fields, then a row for each entry. */
+
+/* The title and where its match came from, under the dialog's own title. */
+.title,
+.source {
+  display: block;
+}
+
+.title {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+/* Beside each other the title gets most of the room; on phones each has its own line. */
+.query.query {
+  flex: 3 1 var(--field-min);
+}
+
+.year.year {
+  flex: 1 1 var(--field-min);
+}
+
+/* The name comes from the file: a long word wraps. */
+.nfo {
+  overflow-wrap: anywhere;
+}
+
+.entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.entry {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  inline-size: 100%;
+  padding: var(--space-3);
+  border: var(--tone-edge);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: var(--text-body);
+  text-align: start;
+}
+
+/* Under the pointer the row and the box of a missing poster change places, so the box still shows. */
+button.entry:hover:not([aria-disabled="true"]) {
+  background: var(--surface-2);
+}
+
+button.entry:hover:not([aria-disabled="true"]) .poster {
+  background: var(--surface-1);
+}
+
+.entry[aria-disabled="true"] {
+  cursor: default;
+}
+
+.entry[aria-disabled="true"]:not([aria-busy="true"]) {
+  opacity: 0.5;
+}
+
+.poster,
+.skeletonPoster {
+  flex: none;
+  inline-size: calc(var(--poster-min) / 2);
+}
+
+.skeletonPoster {
+  padding-block-start: calc(var(--poster-min) * 0.75);
+  border-radius: var(--radius-md);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.name {
+  min-inline-size: 0;
+  font: var(--text-h3);
+  overflow-wrap: anywhere;
+}
+
+.original,
+.overview {
+  color: var(--text-2);
+  font: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.overview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* Where the press leads, and while it is under way that it is. */
+.end {
+  flex: none;
+  align-self: center;
+  color: var(--text-2);
+}
+
+[dir="rtl"] .entry:not([aria-busy="true"]) .end {
+  transform: scaleX(-1);
+}
+
+.why {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.trouble {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

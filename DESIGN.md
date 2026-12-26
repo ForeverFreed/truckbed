@@ -446,7 +446,16 @@ A plugin can add a section of results to Search (`search_results`, [docs/plugins
 - Progress ≥ 90% counts as watched. < 2 min counts as not started.
 
 ### 7.4 Details page
-Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resume** (primary) + secondary actions → synopsis → (series: seasons + episodes) → "More like this" → **Technical details** (collapsed: file, container, streams, bitrate, path, and Refresh metadata for who manages libraries). A part with nothing to show is left out; Technical details also for a role without file details (§2.4).
+Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resume** (primary) + secondary actions → synopsis → (series: seasons + episodes) → "More like this" → **Technical details** (collapsed: file, container, streams, bitrate, path, and for who manages libraries Refresh metadata and, for a movie, where its match came from and Fix match). A part with nothing to show is left out; Technical details also for a role without file details (§2.4).
+
+**Fix match** ([decision](docs/decisions.md#fixing-a-wrong-match)) is a dialog from a movie's or a series' more actions menu, and from a movie's technical details. Only who manages libraries has it; a season, an episode and a card's menu don't.
+- Under its heading: the title as the page shows it, and where its match came from (by hand, an NFO file, the id in its folder or file name, a search).
+- It opens with the entries found for the name on disk, and its fields say what that search went by. A later search runs when it is submitted, never while typing: each one is a request to the metadata provider.
+- An entry is a row that is one button: poster, title with its year, original title when it differs, three lines of the overview, and a "Current" badge on the entry the title has. Pressing it picks it, without a second question: another pick undoes it.
+- While a pick runs its row says so and no other can be pressed. A pick that fails is said under its row, with the way on.
+- An NFO file that sets the title's name is said above the entries, since no pick changes that name.
+- Back to automatic matching is there only for a title matched by hand, and works with the provider off.
+- After a pick the page shows the new texts at once; a toast says that the artwork, and a series' seasons and episodes, follow.
 
 ---
 

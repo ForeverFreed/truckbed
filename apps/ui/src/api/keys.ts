@@ -58,6 +58,8 @@ export const keys = {
     detail: (id: number | undefined) => ["items", "playlists", "detail", id] as const,
     details: ["items", "playlists", "detail"] as const,
   },
+  /** One search for a title's entry. Not under `items`: each asks the metadata provider, so nothing that refetches titles repeats it. */
+  matchCandidates: (id: number, search: { nth: number; q?: string; year?: number }) => ["match-candidates", id, search] as const,
   preferences: ["preferences"] as const,
   /** Every account; `inactive` lists sit under it. */
   users: ["users"] as const,
