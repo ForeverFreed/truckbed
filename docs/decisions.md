@@ -401,8 +401,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** roles are named and configurable. Every account has exactly one. Two are built in: **Admin** (full access; only its name can change) and a **default role** (new accounts get it; editable). Neither can be deleted. Any other role is one somebody made, a restricted (kids) role included.
 - **A role holds** what takes effect today: its library access (every library, or a list), whether its accounts see file details, and its permissions. Settings for features that don't exist yet join it when the feature is built.
-- **Four permissions** split the admin's power; any role can hold any of them. `manage_users`: accounts, roles, invites, other people's devices and playbacks. `manage_libraries`: libraries, scans, the index, metadata refreshes, server paths.
-- `manage_plugins`: every plugin route. The settings are granted per area (below); in the API `manage_settings` stands for a role that holds every area, for clients that don't read the list.
+- **Three permissions** split the admin's power; any role can hold any of them. `manage_users`: accounts, roles, invites, other people's devices and playbacks. `manage_libraries`: libraries, scans, the index, metadata refreshes, server paths.
+- `manage_plugins`: every plugin route. The settings are no permission: they are granted per area (below), in a list of their own.
 - **Library access** comes from the role. Per account, a mode says where the libraries come from: the role's (`role`), the role's plus the account's own list (`role_plus`), or only that list (`own`).
 - **Full library access:** the Admin role and every role with `manage_libraries` see every library, and their accounts take no list of their own. Managing libraries you can't see would make scans and the activity feed name things you can't open.
 - **No reaching past yourself:** nobody creates, edits, deletes or hands out (to an account or an invite) a role with a permission or settings area they don't hold, or changes, deletes, signs out or resets an account whose role has one. Nobody outside the Admin role changes their own role.
@@ -494,7 +494,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-07*
 
 - **Decision:** the interface has an HTTP export, `routes`. A plugin that provides `routes` lists them in its manifest (path, methods, an optional permission) and answers them under `/api/v1/plugins/{id}/http/…`.
-- **Who may call:** signed-in accounts only. A route can also require one of the four permissions. A path the manifest doesn't list is a 404 the plugin never sees.
+- **Who may call:** signed-in accounts only. A route can also require one of the three permissions. A path the manifest doesn't list is a 404 the plugin never sees.
 - **Rejected:** unauthenticated routes (also as an approved capability), and admin-only by default.
 - **The plugin is told who calls** (account id, username, display name, permissions) and gets the method, path, query, a short list of headers and the body. It never sees cookies or tokens.
 - **Answers can't run in the app's origin:** every answer carries `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`, so a plugin's HTML opened in a tab has no access to the viewer's session.
@@ -655,9 +655,8 @@ Several controls were told apart only by a faint fill or by color, under the con
 *2026-12-02. The principle is decided; the numbers are proposed ([open question](roadmap.md#open-questions)).*
 
 - **In force from the first tagged release:** until then a breaking change is free, and nothing has to be kept for clients that never existed. The migrations stay as they are, so a database made by any commit still opens.
-- **What is still kept for clients that never existed goes** *(planned)*: `manage_settings` as a permission on the wire (settings are granted by area), the fields `PUT /me/preferences` keeps when a request leaves them out, and ending someone else's playback with `DELETE /playback/{session}` (stopping it is `POST /playback/{session}/stop`).
-- **A request body names only what its route knows** *(planned)*: a field the route doesn't define is refused with 400, not ignored. A field a client believes in must not silently do nothing: an account meant to be limited was created unlimited that way. A body that belongs to a plugin is passed on as it is.
-- **So a client asks before it sends something newer** *(planned)*: a new optional field is an addition for answers, and for requests only towards a server that knows it. Clients check what the server can do (Discovery, below) instead of sending a field and hoping.
+- **A request body names only what its route knows:** a field the route doesn't define is refused with 400 `bad_request` that names it, not ignored (a setting that doesn't exist: `invalid_settings`). A field a client believes in must not silently do nothing: an account meant to be limited was created unlimited that way. A body that belongs to a plugin is passed on as it is.
+- **So a client asks before it sends something newer:** a new optional field is an addition for answers, and for requests only towards a server that knows it. Clients check what the server can do (Discovery, below, *planned*) instead of sending a field and hoping.
 - **HTTP API:** `/api/v1` changes are additive only (new endpoints, optional fields, enum values clients must tolerate). Removing or changing meaning needs a deprecation of at least two minor releases or six months, whichever is longer, ending in `/api/v2`.
 - **Discovery** *(planned)*: the public `GET /system/info` reports the supported API version range and feature flags, so clients check features instead of versions.
 - **Client identification** *(planned)*: clients send their kind and version in a header; the server can refuse one below a minimum version with a clear error code.

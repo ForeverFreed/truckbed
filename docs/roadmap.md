@@ -11,7 +11,7 @@ When work changes the status of an area, update this file in the same commit.
 - [ ] **Fix a wrong match** *(planned)*: search the provider from a title's page, pick the right one, and keep it through later refreshes.
 - [ ] **Use it for real:** the release image on a real library for a week, with one TV, one phone and one slow connection. Each "not tried" line under [Open items by feature](#open-items-by-feature) is either tried or moved to after the release, and one real message goes through each kind of notification destination.
 - [ ] **Release mechanics:** the tag scheme and a changelog (see [Known issues](#known-issues)).
-- [ ] **Compatibility starts at the first tag:** remove what is kept for older clients, then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
+- [ ] **Compatibility starts at the first tag:** apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
 - [ ] **The Seerr plugin moves out** *(planned)*: to a repository of its own, with `dev/seerr-test`, once the plugin interface is frozen ([decision](decisions.md#the-seerr-plugin)). Until then nothing is added to it.
 - [ ] **Decide the size budgets** ([open question](#open-questions)).
 
@@ -397,10 +397,9 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **RUST-075** (`crates/transcode`). Reported while fixing, not re-checked: when a file's last frame can't be read within 5 s the playlist may list a last segment that is never made; a repackaged MPEG-TS file can have sound up to 0.5 s before the picture after a seek; HEVC with parameter sets inside the stream is tagged `hvc1` without removing them; in a file with very close keyframes, segments made by different jobs can differ by one frame at the join. Try each on a real file before changing anything.
 - **RUST-076** (`crates/plugin-host/src/lib.rs`). Reported while fixing, not re-checked: the plugin host puts whole URLs into its error messages, and a URL can carry a key. A plugin setting that pairs an address with a key keeps the key when the address changes, as notification destinations did. If an admin's connection drops while a plugin is switched on or off, the handler can stop between the database write and the change in memory.
 - **RUST-077** (`crates/settings/src/lib.rs`, `crates/server/src/startup.rs`). Reported while fixing, not re-checked: a plugin's text setting that looks like a number still arrives from the environment as a number; two servers that share only a custom `transcoding.transcode_dir` aren't noticed; the keyframe pass of the library index runs outside the shared ffprobe limit; the sign-in throttle keeps a typed name of any length for a minute.
-- **RUST-083** (`crates/api/src/dto.rs`, `crates/api/src/routes/invites.rs`). `POST /users`, `PATCH /users/{id}` and `POST /invites` ignore fields they don't know, so a script that sends `allLibraries: false` with a new account gets one that sees all of its role's libraries. Decide before the first tag whether requests refuse unknown fields.
-- **RUST-084** (`crates/api/src/routes/users.rs`, `KEPT_WHEN_LEFT_OUT`). `PUT /me/preferences` keeps three language fields when a request leaves them out, for clients from before they existed.
 - **RUST-085** (`crates/db/src/items.rs`). `DESIGN.md` §15 asks for locale-aware sorting; the server sorts by a key with accents removed and only English articles dropped.
 - **RUST-086** (`crates/api/src/routes/security.rs`). Decided, not built: removing a passkey asks for no password. It becomes `POST /me/passkeys/{id}/remove` with one ([decision](decisions.md#changing-how-you-sign-in-asks-for-the-password)); `DESIGN.md` §11 and the dialog follow.
+- **RUST-087** (`crates/api/src/routes/items.rs`). Reported while fixing (tried on a running server), not re-checked: a filter in the `filter` query parameter of `GET /libraries/{id}/items` ignores a field it doesn't know, while the same filter in a saved view's body is refused with 400.
 
 ### Web UI logic (API hooks, player, platform, tooling)
 

@@ -175,7 +175,7 @@ A plugin that provides `routes` answers HTTP requests at `/api/v1/plugins/<id>/h
 |---|---|
 | `path` | Starts with `/`; segments of letters, digits, `-`, `_`, `.` and `~` (no `.` or `..` segment), at most 200 characters. Exact, or ending in `/*`: `/requests/*` matches `/requests` and every path below it, and `/*` matches every path. A path is listed once; when several match, the first listed wins. |
 | `methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. |
-| `permission` | Optional: `manage_users`, `manage_libraries`, `manage_settings` (a role with every settings area) or `manage_plugins`. Without it, every signed-in account may call the route. |
+| `permission` | Optional: `manage_users`, `manage_libraries` or `manage_plugins`. Without it, every signed-in account may call the route. |
 
 At most 64 routes.
 
