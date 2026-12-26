@@ -58,6 +58,8 @@ TRUCKBED__PLUGIN__WEBHOOK__URL=https://example.com/hooks/truckbed
 
 Changing them restarts the plugin with the new values.
 
+A saved key stays when another setting changes, the address it is sent to included, and a plugin installed under the same id is given the settings saved for it. Whoever may manage plugins can therefore reach every key a plugin was given: grant `manage_plugins` with that in mind.
+
 ## The manifest
 
 The plugin returns its manifest from the `manifest` export, as JSON (with the Rust SDK, usually `include_str!("../plugin.json")`):

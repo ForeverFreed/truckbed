@@ -250,6 +250,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Rejected:** one slot per ffmpeg process. A quality switch briefly needs two encoders, so a full server couldn't switch quality at all.
 - **Refused, not queued:** a start over either limit gets 503 with `Retry-After`.
 - **Replacing a session:** a playback request can name the caller's session it replaces (`replacesSession`). That one ends first, so changing quality, audio or burned-in subtitles needs no second slot.
+- **A repackaged file's lower quality keeps its slot while it is played** *(planned)*: once the player has switched to a lower quality, the playback holds that slot through a pause and after the quality's encoder has finished, as a conversion does. It gives the slot back when the player is on the repackaged quality again, or the playback ends. A paused viewer holds it like any paused conversion; `playback.paused_timeout_minutes` is what ends that. Rejected: giving it back whenever the encoder stops (going on after a pause was refused on a full server), holding it until the playback ends (a viewer back on the original would keep others out for the rest of a film), and letting a playback that had a slot go over the cap.
 - **A video counts by the encoder it starts with.** The per-user cap counts both kinds. A video whose encoder falls back to software keeps the slot it holds.
 - **A full kind is refused:** with every graphics-card slot taken the next such transcode gets 503, even when a software slot is free. Rejected: running it on the software encoder, and a setting to choose.
 - **A cap of 0 turns that kind off** *(planned)*: a ladder leaves its qualities out, and a playback whose own video needs it gets 422 `conversion_off` before the stream it replaces ends, so the player keeps what it was playing. Repackaging a copied video isn't conversion and goes on.
@@ -453,6 +454,15 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Not offered:** "original language" for audio. The library doesn't store a title's original language; adding it needs a metadata refresh of every existing title.
 - **Rejected:** a plain on/off for subtitles; a role that locks its accounts' languages.
 
+### Preferences are saved field by field
+
+*2026-12-26*
+
+- **Decision** *(planned)*: `PATCH /me/preferences` takes only what changed and is the one way to save preferences; the whole-document `PUT` goes. A field in the request replaces the stored one, `null` puts it back to its default, and a field left out stays as it is. In the per-library views and the panels' open states, each library or panel is a field of its own.
+- **Why:** preferences follow an account to every device, and a screen's copy can be days old. A client that sends the whole document overwrites what another device saved in between; reading the server's copy first only narrows the gap.
+- **One write** *(planned)*: the server reads the stored document, applies the request and saves it in one transaction, so two devices saving different fields at the same moment both land. The answer is the whole document, checked by the rules a whole document was.
+- **Rejected:** keeping `PUT` beside it. Two ways to the same data need the same checks twice, and nothing needs the old one before a first release.
+
 ### Passkeys, TOTP and email libraries
 
 *2026-12-01*
@@ -490,6 +500,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Interface:** one WIT world, `truckbed:plugin@1.0.0`, with every export; the SDK fills in what a plugin doesn't provide. 1.x versions only add interfaces and functions. Events cross as kind + JSON, so new events and fields never change the WIT types.
 - **Sandbox:** network access is a host function (`http-fetch`) checked against the approved hosts, redirects included; WASI sockets, files and environment stay off. Each plugin runs in its own store with a memory cap (all of its memories and tables together) and a time budget per call; three crashes in a row turn it off.
 - **Ids** are `snake_case`, because they name the settings table (`[plugin.<id>]`) and env vars (`TRUCKBED__PLUGIN__<ID>__<KEY>`).
+- **Managing plugins reaches what plugins hold:** a plugin's saved settings, its keys included, are given to whatever is installed under its id, and a key stays when another of the plugin's settings changes, the address beside it included. `manage_plugins` is therefore also access to every key a plugin was given. Rejected: a manifest marker that ties a secret to an address, and asking for every secret again when any setting changes. Neither closes anything while the same permission can replace the plugin's code.
 - **Examples:** a webhook notifier, Wikidata metadata, and TheTVDB metadata with the owner's own key (a plugin setting). There is no project TVDB key.
 
 ### Plugin routes
