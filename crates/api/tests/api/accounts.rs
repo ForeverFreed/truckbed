@@ -1326,10 +1326,10 @@ async fn passkeys_register_and_sign_in() {
     assert_eq!(renamed.status, StatusCode::NO_CONTENT);
     let removed = h
         .send(
-            Method::DELETE,
-            &format!("/api/v1/me/passkeys/{key_id}"),
+            Method::POST,
+            &format!("/api/v1/me/passkeys/{key_id}/remove"),
             Some(&sam),
-            None,
+            Some(json!({"password": "user-password"})),
             &[],
         )
         .await;

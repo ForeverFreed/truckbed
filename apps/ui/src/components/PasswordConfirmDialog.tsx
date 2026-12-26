@@ -9,7 +9,7 @@ import "@/i18n/account";
 
 /**
  * Asks for your current password before a change to how you sign in (DESIGN.md §11, Security):
- * setting up or turning off an authenticator app, new recovery codes, adding a passkey.
+ * setting up or turning off an authenticator app, new recovery codes, adding or removing a passkey.
  * `onConfirm` gets the password and throws the server's error; a wrong password stays here with
  * the input kept. `describeError` turns other failures into words (else the generic text).
  * `children` adds fields above the password (a passkey's name).

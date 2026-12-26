@@ -135,6 +135,49 @@ async fn new_recovery_codes_replace_the_old_ones() {
     assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text());
 }
 
+/// An open session isn't enough to turn two-step sign-in off: for an account whose only second
+/// step is a passkey, removing it would.
+#[tokio::test]
+async fn removing_a_passkey_asks_for_the_password() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (sam, token) = user(&h, &admin, "sam", json!({})).await;
+    let (_, other) = user(&h, &admin, "ann", json!({})).await;
+    let db = &h.state.db;
+    let key = accounts::add_passkey(db, sam, b"key", "media.example.com", "Phone", "{}")
+        .await
+        .unwrap();
+    let second_step = async || h.login("sam", PASSWORD).await.status == StatusCode::ACCEPTED;
+    let uri = format!("/api/v1/me/passkeys/{key}");
+    let remove = format!("{uri}/remove");
+    let right = json!({"password": PASSWORD});
+
+    let without = h.delete(&uri, Some(&token)).await;
+    assert_eq!(without.status, StatusCode::METHOD_NOT_ALLOWED);
+    let without = h.post(&remove, Some(&token), json!({})).await;
+    assert_eq!(
+        without.status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        without.text()
+    );
+    let wrong = json!({"password": "not the password"});
+    let wrong = h.post(&remove, Some(&token), wrong).await;
+    assert_eq!(
+        wrong.json_at(StatusCode::FORBIDDEN)["code"],
+        "wrong_password"
+    );
+    // Someone else's password doesn't reach it either.
+    let foreign = h.post(&remove, Some(&other), right.clone()).await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND, "{}", foreign.text());
+    assert!(second_step().await, "the passkey is still there");
+
+    no_content(&h.post(&remove, Some(&token), right.clone()).await);
+    assert!(!second_step().await);
+    let again = h.post(&remove, Some(&token), right).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND, "{}", again.text());
+}
+
 #[tokio::test]
 async fn deleting_a_library_takes_its_titles_with_it() {
     let h = Harness::new().await;

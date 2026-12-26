@@ -172,7 +172,7 @@ test("quick connect: a code shown signed out, approved from Devices", async ({ b
   await phone.context.close();
 });
 
-test("passkeys: add one on the Security page, then sign in with it", async ({ browser }, info) => {
+test("passkeys: add one on the Security page, sign in with it, then remove it", async ({ browser }, info) => {
   lgOnly(info.project.name);
   const api = await adminApi();
   await createUser(api, "passkey-e2e");
@@ -208,6 +208,22 @@ test("passkeys: add one on the Security page, then sign in with it", async ({ br
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Use a passkey" }).click();
   await expectSignedIn(page);
+
+  // Removing it asks for the password too, and a wrong one keeps it.
+  await page.goto("/settings/security");
+  const remove = page.getByRole("button", { name: "Remove E2E key" });
+  await remove.click();
+  await dialog.getByLabel("Current password").fill("not the password");
+  await dialog.getByRole("button", { name: "Remove passkey" }).click();
+  await expect(dialog.getByText("That password isn't right.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await expect(dialog.getByLabel("Current password")).toHaveValue("");
+  await dialog.getByLabel("Current password").fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Remove passkey" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(remove).toHaveCount(0);
   await context.close();
 });
 

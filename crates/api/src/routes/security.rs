@@ -475,20 +475,30 @@ pub async fn rename_passkey(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Removes one of your passkeys.
-#[utoipa::path(delete, path = "/me/passkeys/{id}", tag = "users",
+/// Removes one of your passkeys. Asks for your password: without its last second step, an
+/// account signs in with the password alone.
+#[utoipa::path(post, path = "/me/passkeys/{id}/remove", tag = "users", request_body = PasswordConfirm,
     params(("id" = i64, Path, description = "Passkey id")),
     responses(
         (status = 204, description = "Removed"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many wrong passwords", body = truckbed_core::ApiErrorBody),
     ))]
-pub async fn delete_passkey(
+pub async fn remove_passkey(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
+    Json(req): Json<PasswordConfirm>,
 ) -> ApiResult<StatusCode> {
+    // First, so that an id that names none of your passkeys isn't about the password.
+    let yours = accounts::passkeys(&state.db, current.user.id).await?;
+    if !yours.iter().any(|key| key.id == id) {
+        return Err(ApiError::not_found("passkey"));
+    }
+    confirm_password(&state, current.user.id, req.password).await?;
     if !accounts::delete_passkey(&state.db, current.user.id, id).await? {
         return Err(ApiError::not_found("passkey"));
     }

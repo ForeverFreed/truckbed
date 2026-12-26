@@ -18,8 +18,8 @@ import { keys } from "@/api/keys";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { CopyValue } from "./CopyValue";
-import { ConfirmDialog, Dialog } from "./Dialog";
-import { Field, Form, FormError, TextInput } from "./Field";
+import { Dialog } from "./Dialog";
+import { Field, Form, TextInput } from "./Field";
 import { Icon } from "./Icon";
 import { Section } from "./Page";
 import { PasswordConfirmDialog } from "./PasswordConfirmDialog";
@@ -32,7 +32,6 @@ import { copyText } from "@/lib/copyText";
 import { errorText, tooManyText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { useUser } from "@/lib/session";
-import { settle } from "@/lib/settle";
 import { browserName } from "@/lib/browserName";
 import { createPasskey, PasskeyCancelled, webauthnAvailable } from "@/lib/webauthn";
 import shared from "@/styles/shared.module.css";
@@ -392,27 +391,20 @@ export function PasskeySection() {
         </Field>
       </PasswordConfirmDialog>
       <RenameDialog key={renaming?.id ?? "none"} passkey={renaming} onClose={() => setRenaming(null)} />
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(o) => {
-          if (!o) {
-            setRemoving(null);
-            m.remove.reset();
-          }
-        }}
-        title={t("security.removeTitle", { name: removing?.name ?? "" })}
-        consequence={t("security.removeBody")}
-        confirmLabel={t("security.removePasskey")}
-        busy={m.remove.isPending}
-        error={m.remove.error ? <FormError>{errorText(m.remove.error)}</FormError> : null}
-        onConfirm={() =>
-          removing &&
-          settle(m.remove.mutateAsync(removing.id), () => {
+      {removing && (
+        <PasswordConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRemoving(null)}
+          title={t("security.removeTitle", { name: removing.name })}
+          description={t("security.removeBody")}
+          confirmLabel={t("security.removePasskey")}
+          danger
+          onConfirm={async (password) => {
+            await m.remove.mutateAsync({ id: removing.id, password });
             toast({ title: t("security.removed", { name: removing.name }) });
-            setRemoving(null);
-          })
-        }
-      />
+          }}
+        />
+      )}
     </Section>
   );
 }

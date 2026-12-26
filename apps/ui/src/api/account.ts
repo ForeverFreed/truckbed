@@ -176,7 +176,8 @@ export function usePasskeyMutations() {
     }),
     remove: useMutation({
       scope: scopes.account,
-      mutationFn: (id: number) => call(api.DELETE("/api/v1/me/passkeys/{id}", { params: { path: { id } } })),
+      mutationFn: ({ id, password }: { id: number; password: string }) =>
+        call(api.POST("/api/v1/me/passkeys/{id}/remove", { params: { path: { id } }, body: { password } })),
       onSuccess: changed,
     }),
   };
