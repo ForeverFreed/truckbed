@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { signIn } from "./fixtures";
+import { unique } from "./unique";
 import { settled } from "./wait";
 
 /**
@@ -14,8 +15,6 @@ import { settled } from "./wait";
 
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
-/** A name no other tier, repeat or earlier run has used. */
-const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 const isPhone = (page: Page) => page.viewportSize()!.width < 900;
 
 /** Makes a viewer with no permissions (signed in as the admin) and returns its id. */

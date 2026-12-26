@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signIn } from "./fixtures";
 import { hold, refuse } from "./hold";
 
 /** The page an email confirmation link opens (DESIGN.md §11.1), when the server is slow or failing. */
@@ -31,4 +32,31 @@ test("a second failure is said again", async ({ page }) => {
   await retry.click();
   await again;
   await expect(page.getByRole("alert")).toBeVisible();
+});
+
+test("signed out, the confirmation stays on the page until its link is followed", async ({ page }) => {
+  const confirming = await hold(page, "**/api/v1/auth/verify-email", "POST");
+  await page.goto("/verify-email?token=stays");
+  await expect.poll(() => confirming.asked.length).toBe(1);
+  // The app knows that nobody is signed in. While it asks that again, no signed-out page shows, so
+  // the question stays unanswered: a page that asked it would be gone for good.
+  const whoAmI = await hold(page, "**/api/v1/auth/me");
+  confirming.release((route) => route.fulfill({ status: 204, body: "" }));
+  await expect(page.getByRole("heading", { name: "Email address confirmed" })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  expect(whoAmI.asked, "confirming an address signs nobody in").toHaveLength(0);
+});
+
+test("signed in, the confirmation asks for the account again, which has the new address", async ({ page }) => {
+  await signIn(page);
+  const confirming = await hold(page, "**/api/v1/auth/verify-email", "POST");
+  await page.goto("/verify-email?token=mine");
+  await expect.poll(() => confirming.asked.length).toBe(1);
+  const whoAmI = await hold(page, "**/api/v1/auth/me");
+  confirming.release((route) => route.fulfill({ status: 204, body: "" }));
+  await expect.poll(() => whoAmI.asked.length).toBe(1);
+  await expect(page.getByRole("heading", { name: "Email address confirmed" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to your profile" })).toBeVisible();
+  whoAmI.release((route) => route.continue());
 });

@@ -1,5 +1,6 @@
-import { expect, request, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { unique } from "./unique";
 
 /**
  * Server → Users administration (DESIGN.md §11): when each account was last active, the filter
@@ -13,9 +14,6 @@ import { signIn } from "./fixtures";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8431";
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
-
-/** A name no other tier, repeat or earlier run has used, sorting before the other specs' users. */
-const unique = (info: TestInfo, base: string) => `0-${base}-${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 
 /** The admin's API session, and the accounts made through it (removed at the end). */
 class Admin {
@@ -61,7 +59,7 @@ const emptyFilter = (page: Page) => page.getByRole("heading", { name: "No accoun
 test("last active, and the inactive filter kept in the URL", async ({ page }, info) => {
   const admin = await Admin.open();
   try {
-    const idle = unique(info, "idle");
+    const idle = unique(info, "0-idle");
     await admin.user(idle);
     await signIn(page);
     await page.goto("/admin/users");
@@ -96,8 +94,8 @@ test("last active, and the inactive filter kept in the URL", async ({ page }, in
 test("send reset email: offered where it can go, disabled with the reason elsewhere", async ({ page }, info) => {
   const admin = await Admin.open();
   try {
-    const withMail = unique(info, "mail");
-    const withoutMail = unique(info, "nomail");
+    const withMail = unique(info, "0-mail");
+    const withoutMail = unique(info, "0-nomail");
     const mailId = await admin.user(withMail, `${withMail}@example.com`);
     await admin.user(withoutMail);
     await fakeEmailLinks(page, true);

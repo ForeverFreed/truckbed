@@ -46,12 +46,17 @@ async function shot(page: Page, name: string, mask: Locator[] = []) {
   await expect(page).toHaveScreenshot(`${name}.png`, { mask, ...STILL });
 }
 
-test("pixels: home", async ({ page }, info) => {
-  await signInFresh(page, info.project.name);
+/** Opens Home as this tier's account and compares it. */
+async function homeShot(page: Page, tier: string) {
+  await signInFresh(page, tier);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Recently added in Shows" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recently added in Movies" })).toBeVisible();
   await shot(page, "home");
+}
+
+test("pixels: home", async ({ page }, info) => {
+  await homeShot(page, info.project.name);
 });
 
 test("pixels: library grid and list", async ({ page }, info) => {
@@ -101,6 +106,21 @@ for (const { what, token, color } of [
   });
 }
 
+// A wrong color on a small area fails it too (`maxDiffPixels` in playwright.config.ts).
+test("pixels: one icon in another color fails the comparison", async ({ page }, info) => {
+  await homeShot(page, info.project.name);
+  const icon = page.getByRole("navigation").getByRole("link", { name: "Search", exact: true }).locator("svg");
+  await icon.evaluate((svg) => (svg.style.color = "var(--danger)"));
+  await expect(page).not.toHaveScreenshot("home.png", STILL);
+});
+
+test("pixels: another accent on Home fails the comparison", async ({ page }, info) => {
+  test.skip(info.project.name !== "xs", "Home draws in the accent on a phone only: the bar over the current tab");
+  await homeShot(page, info.project.name);
+  await page.evaluate(() => document.documentElement.style.setProperty("--accent", "#0057d4"));
+  await expect(page).not.toHaveScreenshot("home.png", STILL);
+});
+
 test("pixels: search", async ({ page }, info) => {
   await signInFresh(page, info.project.name);
   await page.goto("/search?q=pattern");
@@ -131,9 +151,9 @@ test("pixels: player chrome, paused", async ({ page }) => {
     v.muted = !v.muted;
   });
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
-  // The top bar and the controls, each on its own, so a change to them is a large part of what
-  // is compared. The picture behind them and the seek bar's buffered part are hidden (what has
-  // loaded by then differs run to run), and the clock and the position are masked.
+  // The top bar and the controls, each on its own. The picture behind them and the seek bar's
+  // buffered part are hidden (what has loaded by then differs run to run), and the clock and the
+  // position are masked.
   const seek = page.getByRole("slider", { name: "Seek" });
   const top = page.locator("div").filter({ has: page.getByRole("heading", { level: 1 }) }).filter({ has: page.getByRole("button", { name: "Back", exact: true }) });
   const controls = page.locator("div").filter({ has: seek }).filter({ has: page.getByRole("button", { name: "Play", exact: true }) });

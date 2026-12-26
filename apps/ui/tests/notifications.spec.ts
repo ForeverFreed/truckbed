@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
+import { unique } from "./unique";
 
 /**
  * Server → Notifications (DESIGN.md §11): adding a destination with its events, Send test,
@@ -19,9 +20,6 @@ const SHOTS = "/state/screens/e2e";
 const DESTINATIONS = "/api/v1/notifications/destinations";
 
 type Destination = { id: number; name: string; enabled: boolean; secretSet: boolean; events: string[]; kind: string };
-
-/** A name no other tier, repeat or earlier run has used. */
-const unique = (info: TestInfo, base: string) => `${base} ${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 
 async function destinations(page: Page): Promise<Destination[]> {
   const res = await page.request.get(DESTINATIONS);
