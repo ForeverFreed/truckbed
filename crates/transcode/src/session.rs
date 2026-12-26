@@ -171,7 +171,7 @@ pub struct SessionSpec {
     pub start_ms: i64,
     pub duration_ms: i64,
     /// When the video's last frame is shown, if known ([`crate::tail`]): the sound can go on
-    /// for longer, and a converted video has no segments after it.
+    /// for longer, and a converted video has no segments after it ([`SegmentPlan::fixed`]).
     pub last_frame_ms: Option<i64>,
     /// Source keyframes (ms), required when video is copied.
     pub keyframes_ms: Option<Vec<i64>>,
@@ -313,19 +313,35 @@ impl Failures {
     }
 }
 
+/// How far before a keyframe a seek that lands between keyframes has to aim: it goes by decode
+/// times, which sit some frames before presentation times.
+const SEEK_MARGIN_MS: i64 = 200;
+
 /// How far before `start_ms` to start reading a file whose seeks land between keyframes, so
 /// there is a picture from the start on: a little before the last of `keyframes` (ascending)
 /// up to there, or far enough for most files when they aren't known.
 fn preroll_ms(keyframes: &[i64], start_ms: i64) -> i64 {
     const UNKNOWN: i64 = 10_000;
-    /// Decode times, which such a seek goes by, sit some frames before presentation times.
-    const MARGIN: i64 = 200;
     let before = match keyframes.partition_point(|k| *k <= start_ms) {
         0 if keyframes.is_empty() => UNKNOWN,
         0 => start_ms,
-        n => start_ms - keyframes[n - 1] + MARGIN,
+        n => start_ms - keyframes[n - 1] + SEEK_MARGIN_MS,
     };
     before.min(start_ms)
+}
+
+/// How far before segment `index` to start copying such a file. What a copy finds first there
+/// is sound from well before the picture, which players would take for the segment's start. So
+/// it starts with the segment before, which isn't kept, and cuts this one like any other.
+fn lead_in_ms(plan: &SegmentPlan, index: usize) -> i64 {
+    let start_ms = plan.start_ms(index);
+    // Segments of a set length are counted from the first keyframe copied, so that has to be
+    // the one the segment before starts at. (Every frame is a keyframe there: none is reordered.)
+    let margin = match plan.grouped_ms() {
+        Some(_) => 0,
+        None => SEEK_MARGIN_MS,
+    };
+    (start_ms - plan.start_ms(index.saturating_sub(1)) + margin).min(start_ms)
 }
 
 /// Which of a rendition's `ready` segments to delete. Kept is what overlaps the time from
@@ -484,6 +500,11 @@ impl Rendition {
     /// Name of the encoder re-encoding this session's video (`software`, `vaapi`, ...).
     pub fn encoder_name(&self) -> &'static str {
         self.encoder().name()
+    }
+
+    /// Its jobs start copying a segment early, see [`lead_in_ms`].
+    fn has_lead_in(&self) -> bool {
+        self.positioned.is_some() && self.decision.video == VideoPlan::Copy
     }
 
     fn touch(&self) {
@@ -699,10 +720,11 @@ impl Rendition {
         st.next_job += 1;
         let encoder = self.encoder();
         let start_ms = self.plan.start_ms(index);
+        let fixed_secs = self.config.segment_secs;
         let segment_ms = self
             .plan
             .grouped_ms()
-            .unwrap_or(i64::from(self.config.segment_secs) * 1000);
+            .unwrap_or(i64::from(fixed_secs) * 1000);
         let spec = JobSpec {
             input: &self.input,
             decision: &self.decision,
@@ -712,11 +734,12 @@ impl Rendition {
             segments: self.plan.len() - index,
             long_end: self.plan.segment_duration_ms(self.plan.len() - 1) > segment_ms,
             start_ms,
-            preroll_ms: self
-                .positioned
-                .as_deref()
-                .map_or(0, |keyframes| preroll_ms(keyframes, start_ms)),
-            segment_secs: segment_ms as f64 / 1000.0,
+            preroll_ms: match self.positioned.as_deref() {
+                Some(_) if self.has_lead_in() => lead_in_ms(&self.plan, index),
+                Some(keyframes) => preroll_ms(keyframes, start_ms),
+                None => 0,
+            },
+            segment_secs: self.plan.grouped_secs().unwrap_or(f64::from(fixed_secs)),
             source_width: self.source_width,
             source_height: self.source_height,
             source_codec: &self.source_codec,
@@ -1081,8 +1104,8 @@ impl Rendition {
 
         // Which ones are new: decided under the lock, filed after it.
         let mut to_file = Vec::new();
-        let mut duplicates = Vec::new();
-        let last_found = found.iter().map(|(_, index)| *index).max();
+        let mut unwanted = Vec::new();
+        let mut last_found = None;
         let _files = self.files.lock().await;
         if !found.is_empty() {
             let mut st = self.state.lock().await;
@@ -1094,15 +1117,20 @@ impl Rendition {
                 if !job.seen.insert(name.clone()) {
                     continue;
                 }
+                changed = true;
+                if self.has_lead_in() && index < job.start_index {
+                    unwanted.push(name);
+                    continue;
+                }
+                last_found = last_found.max(Some(index));
                 if ready.contains(&index) || to_file.iter().any(|(_, i)| *i == index) {
-                    duplicates.push(name);
+                    unwanted.push(name);
                 } else {
                     to_file.push((name, index));
                 }
-                changed = true;
             }
         }
-        for name in duplicates {
+        for name in unwanted {
             let _ = tokio::fs::remove_file(self.dir.join(name)).await;
         }
         let mut filed = Vec::new();
@@ -1881,6 +1909,19 @@ mod tests {
         assert_eq!(preroll_ms(&[], 30_000), 10_000);
         assert_eq!(preroll_ms(&[], 6_000), 6_000);
         assert_eq!(preroll_ms(&[], 0), 0);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_seek_to_a_keyframe_starts_a_segment_early() {
+        let plan = SegmentPlan::from_keyframes(&[23, 2023, 4023], 6_000).unwrap();
+        assert_eq!(lead_in_ms(&plan, 2), 2_200);
+        // Never before the start of the file.
+        assert_eq!(lead_in_ms(&plan, 1), 2_023);
+        assert_eq!(lead_in_ms(&plan, 0), 0);
+        // Every frame a keyframe: at the start of the segment before, to the frame.
+        let every_frame: Vec<i64> = (0..200).map(|i| i * 40).collect();
+        let plan = SegmentPlan::from_keyframes(&every_frame, 8_000).unwrap();
+        assert_eq!(lead_in_ms(&plan, 2), 2_000);
     }
 
     #[test]
