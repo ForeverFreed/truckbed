@@ -598,41 +598,40 @@ async fn a_pick_publishes_the_title_and_then_what_follows() {
     assert_eq!(about(&seen), Vec::<String>::new());
 }
 
-/// Two people pick different entries for one title at once: it ends as one of them, whole,
-/// with that one's artwork.
+/// Two people pick different entries for one title at once: it ends as the one picked last,
+/// whole and with that one's artwork, also when the provider is slower to answer the first.
 #[tokio::test]
 async fn two_picks_at_once_leave_one_of_them_whole() {
     let w = heat().await;
-    let delays = [("2", 120), ("3", 40)];
-    for (id, delay) in delays {
-        let (title, name) = match id {
-            "2" => ("Right Heat", "right"),
-            _ => ("Other Heat", "other"),
-        };
-        let body = json!({
-            "id": id.parse::<i64>().unwrap(), "title": title, "overview": name,
-            "imdb_id": format!("tt000000{id}"), "poster_path": format!("/{name}.png"),
-        });
-        let answer = ok(body).set_delay(Duration::from_millis(delay));
-        instead(&w.tmdb, &format!("/3/movie/{id}"), answer).await;
-    }
-    let (a, b) = tokio::join!(w.pick("2"), w.pick("3"));
-    for r in [&a, &b] {
-        assert_eq!(r.status, StatusCode::OK, "{}", r.text());
-    }
+    let slow = json!({
+        "id": 2, "title": "Right Heat", "overview": "Right.", "tagline": "Slow.",
+        "imdb_id": "tt0000002", "poster_path": "/right.png",
+    });
+    let slow = ok(slow).set_delay(Duration::from_millis(500));
+    instead(&w.tmdb, "/3/movie/2", slow).await;
+    let second = async {
+        // The first has the title's turn, and waits for the provider.
+        wait_for("the first pick", Duration::from_secs(10), async || {
+            let requests = w.tmdb.received_requests().await.unwrap();
+            match requests.iter().any(|r| r.url.path() == "/3/movie/2") {
+                true => Ok(()),
+                false => Err("its entry wasn't asked for".into()),
+            }
+        })
+        .await;
+        w.pick("3").await
+    };
+    let (first, second) = tokio::join!(w.pick("2"), second);
+    assert_eq!(first.json_ok()["title"], "Right Heat");
+    assert_eq!(second.json_ok()["title"], "Other Heat");
     w.settled().await;
     let now = w.detail(&w.admin).await;
-    let id = match now["title"].as_str().unwrap() {
-        "Right Heat" => "2",
-        "Other Heat" => "3",
-        other => panic!("neither: {other}"),
-    };
-    let name = if id == "2" { "right" } else { "other" };
-    assert_eq!(now["overview"], name);
+    assert_eq!(now["title"], "Other Heat");
+    assert_eq!(now["overview"], "Other.");
     assert_eq!(now["tagline"], Value::Null);
     let ids = json!([
-        {"provider": "imdb", "value": format!("tt000000{id}")},
-        {"provider": "tmdb", "value": id},
+        {"provider": "imdb", "value": "tt0000003"},
+        {"provider": "tmdb", "value": "3"},
     ]);
     assert_eq!(now["externalIds"], ids);
     assert_eq!(now["matchSource"], "hand");
@@ -641,13 +640,12 @@ async fn two_picks_at_once_leave_one_of_them_whole() {
         .fetch_one(w.h.state.db.pool())
         .await
         .unwrap();
-    assert_eq!(pick, id);
+    assert_eq!(pick, "3");
     let requests = w.tmdb.received_requests().await.unwrap();
     let posters: Vec<&str> = requests
         .iter()
         .map(|r| r.url.path())
         .filter(|p| p.starts_with("/img/"))
         .collect();
-    let last = format!("/img/w780/{name}.png");
-    assert_eq!(posters.last(), Some(&last.as_str()), "{posters:?}");
+    assert_eq!(posters.last(), Some(&"/img/w780/other.png"), "{posters:?}");
 }
