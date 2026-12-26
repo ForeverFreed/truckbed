@@ -57,28 +57,48 @@ pub async fn images(db: &Db, item_id: i64) -> Result<Vec<Image>> {
         .collect()
 }
 
-/// Images whose placeholder color hasn't been computed yet: `(item_id, kind, path)`.
-pub async fn images_without_color(db: &Db, limit: i64) -> Result<Vec<(i64, ImageKind, String)>> {
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(
-        "SELECT item_id, kind, path FROM item_images WHERE color IS NULL ORDER BY item_id LIMIT ?",
+/// Images whose placeholder color hasn't been computed yet, each with the id of its item.
+pub async fn images_without_color(db: &Db, limit: i64) -> Result<Vec<(i64, Image)>> {
+    let rows: Vec<(i64, String, String, String, i64)> = sqlx::query_as(
+        "SELECT item_id, kind, path, source, updated_at FROM item_images
+         WHERE color IS NULL ORDER BY item_id LIMIT ?",
     )
     .bind(limit)
     .fetch_all(db.pool())
     .await?;
     rows.into_iter()
-        .map(|(id, kind, path)| Ok((id, parse_enum(&kind)?, path)))
+        .map(|(id, kind, path, source, updated_at)| {
+            let image = Image {
+                kind: parse_enum(&kind)?,
+                path,
+                source,
+                updated_at,
+                color: None,
+            };
+            Ok((id, image))
+        })
         .collect()
 }
 
-/// Stores an image's placeholder color. An empty string marks an image that couldn't be
-/// read, so it isn't retried on every pass.
-pub async fn set_image_color(db: &Db, item_id: i64, kind: ImageKind, color: &str) -> Result<()> {
-    sqlx::query("UPDATE item_images SET color = ? WHERE item_id = ? AND kind = ?")
-        .bind(color)
-        .bind(item_id)
-        .bind(kind.as_str())
-        .execute(db.pool())
-        .await?;
+/// Stores the placeholder color of an image as it was at `updated_at`: another one that took
+/// its place since needs its own. An empty string marks an image that couldn't be read, so it
+/// isn't retried on every pass.
+pub async fn set_image_color(
+    db: &Db,
+    item_id: i64,
+    kind: ImageKind,
+    updated_at: i64,
+    color: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE item_images SET color = ? WHERE item_id = ? AND kind = ? AND updated_at = ?",
+    )
+    .bind(color)
+    .bind(item_id)
+    .bind(kind.as_str())
+    .bind(updated_at)
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
@@ -106,20 +126,18 @@ mod tests {
         set_image(&db, id, ImageKind::Poster, "/p.jpg", "local")
             .await
             .unwrap();
-        assert_eq!(images_without_color(&db, 10).await.unwrap().len(), 1);
-        set_image_color(&db, id, ImageKind::Poster, "#102030")
+        let old = images_without_color(&db, 10).await.unwrap();
+        assert_eq!(old.len(), 1);
+        let (_, old) = &old[0];
+        set_image_color(&db, id, old.kind, old.updated_at, "#102030")
             .await
             .unwrap();
         assert!(images_without_color(&db, 10).await.unwrap().is_empty());
-        assert_eq!(
-            image(&db, id, ImageKind::Poster)
-                .await
-                .unwrap()
-                .unwrap()
-                .color
-                .as_deref(),
-            Some("#102030")
-        );
+        let color = async || {
+            let poster = image(&db, id, ImageKind::Poster).await.unwrap();
+            poster.unwrap().color
+        };
+        assert_eq!(color().await.as_deref(), Some("#102030"));
         set_image(&db, id, ImageKind::Poster, "/p.jpg", "tmdb")
             .await
             .unwrap();
@@ -128,5 +146,15 @@ mod tests {
             1,
             "re-set image is recomputed"
         );
+        // Set in another millisecond than the first.
+        sqlx::query("UPDATE item_images SET updated_at = updated_at + 1")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        // Computed from the first one, and only stored when the second is there.
+        set_image_color(&db, id, old.kind, old.updated_at, "#102030")
+            .await
+            .unwrap();
+        assert_eq!(color().await, None, "that is the old image's");
     }
 }

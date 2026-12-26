@@ -1829,6 +1829,330 @@
         }
       }
     },
+    "/api/v1/items/{id}/match": {
+      "put": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Matches a movie or a series with an entry and keeps the match through scans and refreshes.\nThe answer has the entry's texts; its artwork, what plugins add, and a series' seasons and\nepisodes follow in the background. Needs the `manage_libraries` permission.",
+        "operationId": "pick_match",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id of a movie or a series",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unreadable body, no such provider, not an id there, or a season or an episode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`metadata_off`: the built-in provider is turned off (`metadata.tmdb_enabled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`entry_not_found`: the provider has no such entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_key_refused`: the provider refuses the server's API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_unavailable`: the provider can't be reached, is busy or fails; `unavailable`: the title is being refreshed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Gives a movie or a series back to automatic matching: by its NFO file, the ids in its\nfolder or file name, or a search. A title nobody picked an entry for stays as it is. Needs\nthe `manage_libraries` permission.",
+        "operationId": "take_back_match",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id of a movie or a series",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A season or an episode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_key_refused`: the provider refuses the server's API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_unavailable`: the provider can't be reached, is busy or fails; `unavailable`: the title is being refreshed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}/match/candidates": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Searches the metadata provider for the entry a movie or a series really is. Needs the\n`manage_libraries` permission.",
+        "operationId": "match_candidates",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id of a movie or a series",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text to search for, at most 200 characters, or an id as a folder name carries it:\n`tmdbid-603`, `[imdbid-tt0133093]`, `tvdb-81189`. Without it the search starts from the\ntitle and year in the title's folder or file name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Only entries of this year (1000–9999), or of any when there are none. Ignored without\n`q` and for an id.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchCandidates"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unreadable query, or a season or an episode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`metadata_off`: the built-in provider is turned off (`metadata.tmdb_enabled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_key_refused`: the provider refuses the server's API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_unavailable`: the provider can't be reached, is busy or fails",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/{id}/next-episode": {
       "get": {
         "tags": [
@@ -13378,6 +13702,17 @@
                 ],
                 "format": "int64"
               },
+              "matchSource": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MatchSource",
+                    "description": "Where a movie's or a series' match at the metadata provider came from. `null`: it has\nnone, or it was matched before the server kept track and not refreshed since. Only\nincluded with the `manage_libraries` permission, and not for seasons and episodes."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "officialRating": {
                 "type": [
                   "string",
@@ -13931,6 +14266,98 @@
           }
         }
       },
+      "MatchCandidate": {
+        "type": "object",
+        "description": "An entry at the metadata provider that a title can be matched with.",
+        "required": [
+          "provider",
+          "id",
+          "title",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "The title is matched with this entry."
+          },
+          "id": {
+            "type": "string",
+            "description": "The entry's id there."
+          },
+          "originalTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it differs from `title`."
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "posterUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small poster, at the provider's image host."
+          },
+          "provider": {
+            "type": "string",
+            "description": "The metadata provider: `tmdb`."
+          },
+          "title": {
+            "type": "string",
+            "description": "In the server's metadata language."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The year it was released or first aired."
+          }
+        }
+      },
+      "MatchCandidates": {
+        "type": "object",
+        "description": "What a search for a title's entry found.",
+        "required": [
+          "query",
+          "candidates"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchCandidate"
+            },
+            "description": "At most 20, in the provider's order."
+          },
+          "nfoTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title that an NFO file beside the movie or series sets. It has no ids, so it stays\nwhatever is picked. `null`: a pick sets the title."
+          },
+          "query": {
+            "type": "string",
+            "description": "What was searched for: `q`, or the title in the folder or file name."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The year that went with it."
+          }
+        }
+      },
       "MatchKind": {
         "type": "string",
         "description": "What a looked-for title is. Seasons and episodes aren't looked for.",
@@ -13973,6 +14400,16 @@
             "description": "For each looked-for title, in order: the id of a movie or series of that kind with any\nof its ids, in a library the caller can see (the lowest id when several are), or null."
           }
         }
+      },
+      "MatchSource": {
+        "type": "string",
+        "description": "Where a movie's or a series' match came from: the entry at the metadata provider that\nit is. In the order in which they win.",
+        "enum": [
+          "hand",
+          "nfo",
+          "name",
+          "search"
+        ]
       },
       "MatchWanted": {
         "type": "object",
@@ -14797,6 +15234,24 @@
           "manage_libraries",
           "manage_plugins"
         ]
+      },
+      "PickMatchRequest": {
+        "type": "object",
+        "description": "The entry a title really is, as a search result names it.",
+        "required": [
+          "provider",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The entry's id there: digits."
+          },
+          "provider": {
+            "type": "string",
+            "description": "`tmdb`."
+          }
+        }
       },
       "PlayMethodStat": {
         "type": "object",

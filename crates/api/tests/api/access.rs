@@ -295,6 +295,25 @@ fn rows() -> Vec<Row> {
             let body = json!({"ids": [x.movie]});
             with("/api/v1/items/bulk/refresh".into(), body)
         }),
+        // 409 `metadata_off`: there is no provider here. `matches.rs` has one.
+        row(
+            "GET /api/v1/items/{id}/match/candidates",
+            Forbidden,
+            StatusCode::CONFLICT,
+            |x| to(format!("/api/v1/items/{}/match/candidates", x.movie)),
+        ),
+        row(
+            "PUT /api/v1/items/{id}/match",
+            Forbidden,
+            StatusCode::CONFLICT,
+            |x| {
+                let uri = format!("/api/v1/items/{}/match", x.movie);
+                with(uri, json!({"provider": "tmdb", "id": "603"}))
+            },
+        ),
+        row("DELETE /api/v1/items/{id}/match", Forbidden, OK, |x| {
+            to(format!("/api/v1/items/{}/match", x.movie))
+        }),
         row("PATCH /api/v1/libraries/{id}", Forbidden, OK, |x| {
             let uri = format!("/api/v1/libraries/{}", x.library);
             with(uri, json!({"name": "Renamed"}))
@@ -440,7 +459,7 @@ fn every_operation_that_takes_an_id_of_a_library_is_in_the_table() {
 
 /// Everything the database holds but the sign-in sessions, which every request touches, and
 /// the playbacks in progress.
-async fn everything(h: &Harness) -> Vec<String> {
+pub async fn everything(h: &Harness) -> Vec<String> {
     let db = h.state.db.pool();
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'sessions' ORDER BY name",
@@ -477,7 +496,7 @@ async fn everything(h: &Harness) -> Vec<String> {
 }
 
 /// The rows of [`everything`] that are only in `before` (`-`) or only in `after` (`+`).
-fn changes(before: &[String], after: &[String]) -> Vec<String> {
+pub fn changes(before: &[String], after: &[String]) -> Vec<String> {
     let gone = before.iter().filter(|r| !after.contains(r));
     let new = after.iter().filter(|r| !before.contains(r));
     gone.map(|r| format!("- {r}"))

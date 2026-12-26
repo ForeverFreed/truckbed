@@ -1217,25 +1217,6 @@ impl ChildItemDto {
     }
 }
 
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ItemDetailDto {
-    #[serde(flatten)]
-    pub summary: ItemSummaryDto,
-    pub original_title: Option<String>,
-    pub overview: Option<String>,
-    pub tagline: Option<String>,
-    pub official_rating: Option<String>,
-    pub genres: Vec<String>,
-    pub studios: Vec<String>,
-    pub external_ids: Vec<ExternalId>,
-    /// Nearest first: season, then series (for episodes).
-    pub parents: Vec<ParentRef>,
-    pub files: Vec<MediaFileDto>,
-    pub play_count: i64,
-    pub last_played_at: Option<i64>,
-}
-
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressRequest {

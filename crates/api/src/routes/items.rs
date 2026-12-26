@@ -6,22 +6,25 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::Serialize;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
-use truckbed_core::model::{ImageKind, ItemKind, PlayMode, PlaybackState};
+use truckbed_core::model::{ImageKind, ItemKind, MatchSource, Permission, PlayMode, PlaybackState};
 use truckbed_db::filter::{GenreSection, ListQuery, SortBy};
 use truckbed_db::images;
 use truckbed_db::items;
+use truckbed_db::matches;
 use truckbed_db::media;
 use truckbed_db::user_data;
+use utoipa::ToSchema;
 
 use crate::dto::{
     BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ChildItemDto, ExternalId,
-    FilterGroup, GenreSectionDto, GenreSections, HomeParams, ImageParams, ItemDetailDto, ItemIds,
-    ItemPage, ItemSummaryDto, LibraryFilterOptions, ListItemsParams, MatchKind, MatchRequest,
-    MatchResult, MediaFileDto, ParentRef, ProgressDto, ProgressRequest, Resolution, SearchParams,
-    SortField, SortOrder, StopReason, StreamParams, UserDataDto, file_details_hidden, summaries,
+    FilterGroup, GenreSectionDto, GenreSections, HomeParams, ImageParams, ItemIds, ItemPage,
+    ItemSummaryDto, LibraryFilterOptions, ListItemsParams, MatchKind, MatchRequest, MatchResult,
+    MediaFileDto, ParentRef, ProgressDto, ProgressRequest, Resolution, SearchParams, SortField,
+    SortOrder, StopReason, StreamParams, UserDataDto, file_details_hidden, summaries,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path, Query};
@@ -291,6 +294,31 @@ pub async fn similar(
     Ok(Json(summaries(rows, &current.user)))
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemDetailDto {
+    #[serde(flatten)]
+    pub summary: ItemSummaryDto,
+    pub original_title: Option<String>,
+    pub overview: Option<String>,
+    pub tagline: Option<String>,
+    pub official_rating: Option<String>,
+    pub genres: Vec<String>,
+    pub studios: Vec<String>,
+    pub external_ids: Vec<ExternalId>,
+    /// Where a movie's or a series' match at the metadata provider came from. `null`: it has
+    /// none, or it was matched before the server kept track and not refreshed since. Only
+    /// included with the `manage_libraries` permission, and not for seasons and episodes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<MatchSource>)]
+    pub match_source: Option<Option<MatchSource>>,
+    /// Nearest first: season, then series (for episodes).
+    pub parents: Vec<ParentRef>,
+    pub files: Vec<MediaFileDto>,
+    pub play_count: i64,
+    pub last_played_at: Option<i64>,
+}
+
 /// Everything about one item, including its files and streams.
 #[utoipa::path(get, path = "/items/{id}", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
@@ -305,7 +333,16 @@ pub async fn get_item(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<ItemDetailDto>> {
-    let item = visible_item(&state, &current, id).await?;
+    Ok(Json(item_detail(&state, &current, id).await?))
+}
+
+/// [`get_item`]'s answer.
+pub(crate) async fn item_detail(
+    state: &AppState,
+    current: &CurrentUser,
+    id: i64,
+) -> ApiResult<ItemDetailDto> {
+    let item = visible_item(state, current, id).await?;
     let summary = items::summary(&state.db, id, current.user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("item"))?;
@@ -338,8 +375,14 @@ pub async fn get_item(
         .into_iter()
         .map(|(provider, value)| ExternalId { provider, value })
         .collect();
+    let top_level = matches!(item.kind, ItemKind::Movie | ItemKind::Series);
+    let match_source = if top_level && current.user.can(Permission::ManageLibraries) {
+        Some(matches::get(&state.db, id).await?.and_then(|m| m.source))
+    } else {
+        None
+    };
 
-    Ok(Json(ItemDetailDto {
+    Ok(ItemDetailDto {
         summary: ItemSummaryDto::for_user(summary, &current.user),
         original_title: item.original_title,
         overview: item.overview,
@@ -348,11 +391,12 @@ pub async fn get_item(
         genres: item.genres,
         studios: item.studios,
         external_ids,
+        match_source,
         parents,
         files,
         play_count: data.play_count,
         last_played_at: data.last_played_at,
-    }))
+    })
 }
 
 /// Seasons of a series, or episodes of a season.

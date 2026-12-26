@@ -114,10 +114,11 @@ pub struct TaskStatus {
     pub total: u64,
 }
 
+/// A scan that waits for its turn.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Job {
-    Scan { library_id: i64, refresh_all: bool },
-    Refresh { item_ids: Vec<i64> },
+struct Job {
+    library_id: i64,
+    refresh_all: bool,
 }
 
 /// An analysis of a file, shared by everyone who asks for it while it runs.
@@ -147,6 +148,10 @@ struct Inner {
     refresher: Arc<dyn MetadataRefresher>,
     queue: Mutex<VecDeque<Job>>,
     wake: Notify,
+    /// The items of each refresh somebody asked for. They have a worker of their own, so that
+    /// nobody who waits for a title waits for a scan.
+    refreshes: Mutex<VecDeque<Vec<i64>>>,
+    refresh_wake: Notify,
     status: RwLock<Option<TaskStatus>>,
     /// One scan at a time, whoever calls [`LibraryManager::scan`].
     scan_lock: tokio::sync::Mutex<()>,
@@ -250,7 +255,7 @@ impl std::fmt::Debug for LibraryManager {
 }
 
 impl LibraryManager {
-    /// Creates the manager and spawns its worker (and the periodic scan timer, if enabled).
+    /// Creates the manager and spawns its workers (and the periodic scan timer, if enabled).
     pub fn start(
         db: Db,
         bus: EventBus,
@@ -260,6 +265,8 @@ impl LibraryManager {
         let manager = Self::new(db, bus, options, refresher);
         let worker = manager.clone();
         tokio::spawn(async move { worker.run().await });
+        let refresher = manager.clone();
+        tokio::spawn(async move { refresher.run_refreshes().await });
         let indexer = manager.clone();
         tokio::spawn(async move { indexer.run_index().await });
         if let Some(interval) = manager.inner.options.scan_interval {
@@ -295,6 +302,8 @@ impl LibraryManager {
                 refresher,
                 queue: Mutex::new(VecDeque::new()),
                 wake: Notify::new(),
+                refreshes: Mutex::default(),
+                refresh_wake: Notify::new(),
                 status: RwLock::new(None),
                 scan_lock: tokio::sync::Mutex::new(()),
                 index_paused: watch::Sender::new(false),
@@ -310,34 +319,20 @@ impl LibraryManager {
         &self.inner.prober
     }
 
-    fn push(&self, job: Job) {
-        let mut queue = self.inner.queue.lock().expect("queue lock");
-        // A queued full refresh covers a plain scan of the same library, and vice versa.
-        let duplicate = queue.iter().any(|queued| match (&job, queued) {
-            (
-                Job::Scan {
-                    library_id: a,
-                    refresh_all: ra,
-                },
-                Job::Scan {
-                    library_id: b,
-                    refresh_all: rb,
-                },
-            ) => a == b && (*rb || !*ra),
-            (a, b) => a == b,
-        });
-        if !duplicate {
-            queue.push_back(job);
-            self.inner.wake.notify_one();
-        }
-    }
-
     /// Queues a scan. `refresh_all` re-fetches metadata for every item, not just new ones.
     pub fn queue_scan(&self, library_id: i64, refresh_all: bool) {
-        self.push(Job::Scan {
-            library_id,
-            refresh_all,
-        });
+        let mut queue = self.inner.queue.lock().expect("queue lock");
+        // A queued full refresh covers a plain scan of the same library, and vice versa.
+        let duplicate = queue
+            .iter()
+            .any(|queued| queued.library_id == library_id && (queued.refresh_all || !refresh_all));
+        if !duplicate {
+            queue.push_back(Job {
+                library_id,
+                refresh_all,
+            });
+            self.inner.wake.notify_one();
+        }
     }
 
     pub async fn queue_scan_all(&self, refresh_all: bool) {
@@ -351,12 +346,18 @@ impl LibraryManager {
         }
     }
 
-    /// Queues a metadata refresh of specific items.
+    /// Queues a metadata refresh of specific items, which somebody asked for. It runs beside
+    /// scans.
     pub fn queue_refresh(&self, item_ids: Vec<i64>) {
-        self.push(Job::Refresh { item_ids });
+        let mut queue = self.inner.refreshes.lock().expect("refresh queue lock");
+        if !queue.contains(&item_ids) {
+            queue.push_back(item_ids);
+            self.inner.refresh_wake.notify_one();
+        }
     }
 
-    /// What's running now, and the libraries waiting to be scanned.
+    /// The scan that's running now, and the libraries waiting to be scanned. Refreshes somebody
+    /// asked for ([`Self::queue_refresh`]) are in neither.
     pub fn status(&self) -> (Option<TaskStatus>, Vec<i64>) {
         let running = self.inner.status.read().expect("status lock").clone();
         let queued = self
@@ -365,10 +366,7 @@ impl LibraryManager {
             .lock()
             .expect("queue lock")
             .iter()
-            .filter_map(|j| match j {
-                Job::Scan { library_id, .. } => Some(*library_id),
-                Job::Refresh { .. } => None,
-            })
+            .map(|job| job.library_id)
             .collect();
         (running, queued)
     }
@@ -390,20 +388,26 @@ impl LibraryManager {
                 }
                 continue;
             };
-            match job {
-                Job::Scan {
-                    library_id,
-                    refresh_all,
-                } => {
-                    if let Err(e) = self.scan(library_id, refresh_all).await {
-                        tracing::error!(library_id, "library scan failed: {e}");
-                    }
-                }
-                Job::Refresh { item_ids } => {
-                    self.inner.refresher.refresh(&item_ids, &|_| {}).await;
-                }
+            let library_id = job.library_id;
+            if let Err(e) = self.scan(library_id, job.refresh_all).await {
+                tracing::error!(library_id, "library scan failed: {e}");
             }
             self.set_status(None);
+        }
+    }
+
+    /// Runs the refreshes somebody asked for, one at a time.
+    async fn run_refreshes(&self) {
+        let queue = &self.inner.refreshes;
+        loop {
+            let next = queue.lock().expect("refresh queue lock").pop_front();
+            match next {
+                Some(item_ids) => {
+                    self.inner.refresher.refresh(&item_ids, &|_| {}).await;
+                }
+                // One that was queued since is not missed: it left a wake-up behind.
+                None => self.inner.refresh_wake.notified().await,
+            }
         }
     }
 
@@ -945,6 +949,96 @@ mod tests {
             manager.queue_scan(1, true); // a full refresh is more than the queued plain scan
             assert_eq!(manager.status().1, vec![1, 2, 1]);
         }
+    }
+
+    /// Hands each refresh to the test, and ends it when the test says so.
+    struct HeldRefresher {
+        started: tokio::sync::mpsc::UnboundedSender<(Vec<i64>, tokio::sync::oneshot::Sender<()>)>,
+        /// Refreshes at this moment, and the most there were at once.
+        running: Mutex<(usize, usize)>,
+    }
+
+    #[async_trait::async_trait]
+    impl MetadataRefresher for HeldRefresher {
+        async fn refresh(&self, item_ids: &[i64], _progress: &Progress) -> u64 {
+            {
+                let mut running = self.running.lock().unwrap();
+                running.0 += 1;
+                running.1 = running.1.max(running.0);
+            }
+            let (finish, finished) = tokio::sync::oneshot::channel();
+            self.started.send((item_ids.to_vec(), finish)).unwrap();
+            finished.await.unwrap();
+            self.running.lock().unwrap().0 -= 1;
+            0
+        }
+    }
+
+    /// A refresh somebody asked for runs beside a scan that is fetching metadata, one at a
+    /// time. What the scan is doing, and which libraries wait, is reported as ever.
+    #[tokio::test]
+    async fn a_refresh_does_not_wait_for_a_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Alien (1979).mkv"), b"not a video").unwrap();
+        let db = Db::in_memory().await.unwrap();
+        let root = [dir.path().to_string_lossy().into_owned()];
+        let library = libraries::create(&db, "Movies", LibraryKind::Movies, &root)
+            .await
+            .unwrap();
+        let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+        let refresher = Arc::new(HeldRefresher {
+            started,
+            running: Mutex::default(),
+        });
+        let options = ScanOptions {
+            ffprobe_path: refusing_ffprobe(),
+            extract_keyframes: false,
+            ..Default::default()
+        };
+        let manager = LibraryManager::start(db, EventBus::default(), options, refresher.clone());
+        let mut next = async || {
+            tokio::time::timeout(Duration::from_secs(10), starts.recv())
+                .await
+                .expect("no refresh started")
+                .unwrap()
+        };
+
+        manager.queue_scan(library, false);
+        let (_, finish_scan) = next().await;
+        let scan = TaskStatus {
+            library_id: library,
+            phase: Phase::Metadata,
+            done: 0,
+            total: 1,
+        };
+        assert_eq!(manager.status(), (Some(scan.clone()), vec![]));
+
+        manager.queue_refresh(vec![901]);
+        let (items, finish) = next().await;
+        assert_eq!(items, [901]);
+        for items in [902, 902, 903] {
+            manager.queue_refresh(vec![items]);
+        }
+        manager.queue_scan(library, true);
+        assert_eq!(manager.status(), (Some(scan.clone()), vec![library]));
+        finish.send(()).unwrap();
+        for expected in [902, 903] {
+            let (items, finish) = next().await;
+            assert_eq!(items, [expected]);
+            finish.send(()).unwrap();
+        }
+        assert_eq!(manager.status(), (Some(scan), vec![library]));
+        assert_eq!(
+            refresher.running.lock().unwrap().1,
+            2,
+            "one beside the scan"
+        );
+
+        // The next scan starts when this one is done, not before.
+        finish_scan.send(()).unwrap();
+        let (_, finish_scan) = next().await;
+        assert_eq!(manager.status().1, Vec::<i64>::new());
+        finish_scan.send(()).unwrap();
     }
 
     /// Every event a receiver has waiting, oldest first.

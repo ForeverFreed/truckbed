@@ -241,7 +241,8 @@ pub async fn upgrade_sort_titles(db: &Db) -> Result<u64> {
 }
 
 /// Inserts an item, or updates its file-system facts if `identity` already exists.
-/// Returns `(id, created)`. Titles from metadata are never overwritten by a rescan.
+/// Returns `(id, created)`. Titles from metadata are never overwritten by a rescan: the title
+/// and year on disk are kept beside them ([`crate::matches::Match::scan_title`]).
 pub async fn upsert_scanned(db: &Db, item: &ScannedItem<'_>) -> Result<(i64, bool)> {
     upsert_scanned_on(&mut *db.pool().acquire().await?, item).await
 }
@@ -255,8 +256,9 @@ async fn upsert_scanned_on(
     // Insert first and fall back to updating, so concurrent scans can't both insert.
     let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, search_title,
-            year, index_number, index_number_end, path, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            year, scan_title, scan_year, index_number, index_number_end, path, created_at,
+            updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (library_id, identity) DO NOTHING
          RETURNING id",
     )
@@ -267,6 +269,8 @@ async fn upsert_scanned_on(
     .bind(item.title)
     .bind(sort_title(item.title))
     .bind(search_title(item.title))
+    .bind(item.year)
+    .bind(item.title)
     .bind(item.year)
     .bind(item.index_number)
     .bind(item.index_number_end)
@@ -291,7 +295,7 @@ async fn upsert_scanned_on(
         .fetch_optional(&mut *conn)
         .await?;
         if let Some(id) = renumbered {
-            forget_metadata_on(conn, id).await?;
+            forget_metadata_on(conn, &[id]).await?;
         }
     }
     let id: i64 = sqlx::query_scalar(
@@ -301,7 +305,7 @@ async fn upsert_scanned_on(
             sort_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE sort_title END,
             search_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE search_title END,
             year       = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE year END,
-            updated_at = ?
+            scan_title = ?, scan_year = ?, updated_at = ?
          WHERE library_id = ? AND identity = ?
          RETURNING id",
     )
@@ -313,6 +317,8 @@ async fn upsert_scanned_on(
     .bind(sort_title(item.title))
     .bind(search_title(item.title))
     .bind(item.year)
+    .bind(item.title)
+    .bind(item.year)
     .bind(now)
     .bind(item.library_id)
     .bind(item.identity)
@@ -321,25 +327,96 @@ async fn upsert_scanned_on(
     Ok((id, false))
 }
 
-/// Drops what was fetched for an item, so that the scan's title counts and the next refresh
-/// looks the item up afresh. Its files, local artwork and watch state stay.
-async fn forget_metadata_on(conn: &mut SqliteConnection, id: i64) -> Result<()> {
+/// Drops what was fetched for items, so that the scan's titles count and the next refresh
+/// looks them up afresh. Their files, local artwork, picks and watch state stay. Returns the
+/// paths of the artwork that isn't theirs any more.
+async fn forget_metadata_on(conn: &mut SqliteConnection, ids: &[i64]) -> Result<Vec<String>> {
+    let ids = json_ids(ids)?;
     sqlx::query(
         "UPDATE items SET original_title = NULL, overview = NULL, tagline = NULL,
             premiere_date = NULL, runtime_ms = NULL, community_rating = NULL,
-            official_rating = NULL, genres = '[]', studios = '[]', metadata_refreshed_at = NULL
-         WHERE id = ?",
+            official_rating = NULL, genres = '[]', studios = '[]', metadata_refreshed_at = NULL,
+            match_source = CASE
+                WHEN EXISTS (SELECT 1 FROM item_picks p WHERE p.item_id = items.id) THEN 'hand'
+            END
+         WHERE id IN (SELECT value FROM json_each(?))",
     )
-    .bind(id)
+    .bind(&ids)
     .execute(&mut *conn)
     .await?;
-    for sql in [
-        "DELETE FROM item_external_ids WHERE item_id = ?",
-        "DELETE FROM item_images WHERE item_id = ? AND source != 'local'",
-    ] {
-        sqlx::query(sql).bind(id).execute(&mut *conn).await?;
+    sqlx::query("DELETE FROM item_external_ids WHERE item_id IN (SELECT value FROM json_each(?))")
+        .bind(&ids)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_scalar(
+        "DELETE FROM item_images
+         WHERE item_id IN (SELECT value FROM json_each(?)) AND source != 'local'
+         RETURNING path",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// [`forget_metadata_on`] for an item and everything below it, which go by the titles in
+/// their names on disk from then on. Returns the paths of the artwork that isn't theirs any
+/// more, and the ids below the item, parents before children, without the missing ones.
+pub(crate) async fn forget_subtree_on(
+    conn: &mut SqliteConnection,
+    id: i64,
+) -> Result<(Vec<String>, Vec<i64>)> {
+    let subtree = subtree_on(conn, id, true).await?;
+    let ids: Vec<i64> = subtree.iter().map(|(id, _)| *id).collect();
+    let artwork = forget_metadata_on(conn, &ids).await?;
+    let names: Vec<(i64, String, Option<i32>)> = sqlx::query_as(
+        "SELECT id, scan_title, scan_year FROM items
+         WHERE id IN (SELECT value FROM json_each(?)) AND scan_title IS NOT NULL",
+    )
+    .bind(json_ids(&ids)?)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (id, title, year) in names {
+        sqlx::query(
+            "UPDATE items SET title = ?, sort_title = ?, search_title = ?, year = ?,
+                updated_at = ? WHERE id = ?",
+        )
+        .bind(&title)
+        .bind(sort_title(&title))
+        .bind(search_title(&title))
+        .bind(year)
+        .bind(now_ms())
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     }
-    Ok(())
+    let below = subtree
+        .into_iter()
+        .filter_map(|(below, present)| (present && below != id).then_some(below))
+        .collect();
+    Ok((artwork, below))
+}
+
+/// An item, and with `descendants` everything below it, parents before children: each id with
+/// whether the item is on disk.
+async fn subtree_on(
+    conn: &mut SqliteConnection,
+    id: i64,
+    descendants: bool,
+) -> Result<Vec<(i64, bool)>> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE subtree(id, depth) AS (
+             SELECT id, 0 FROM items WHERE id = ?
+             UNION ALL
+             SELECT i.id, s.depth + 1 FROM items i JOIN subtree s ON i.parent_id = s.id
+             WHERE ?
+         )
+         SELECT s.id, i.missing_since IS NULL FROM subtree s JOIN items i ON i.id = s.id
+         ORDER BY s.depth, s.id",
+    )
+    .bind(id)
+    .bind(descendants)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// An item by id, a missing one too: what shows titles to a user checks `missing_since`.
@@ -380,7 +457,17 @@ pub async fn needing_metadata(db: &Db, library_id: i64) -> Result<Vec<Item>> {
     rows.into_iter().map(Item::try_from).collect()
 }
 
+/// Stores what a refresh found: the item has been refreshed now.
 pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
+    set_metadata_on(&mut *db.pool().acquire().await?, id, m).await
+}
+
+/// [`set_metadata`] on the caller's connection.
+pub(crate) async fn set_metadata_on(
+    conn: &mut SqliteConnection,
+    id: i64,
+    m: &ItemMetadata,
+) -> Result<()> {
     let sort = m
         .sort_title
         .as_deref()
@@ -422,7 +509,7 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
     .bind(now_ms())
     .bind(now_ms())
     .bind(id)
-    .execute(db.pool())
+    .execute(conn)
     .await?;
     Ok(())
 }
@@ -439,20 +526,7 @@ fn json_ids(ids: &[i64]) -> Result<String> {
 /// them: they are refreshed when they are back.
 pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Result<Vec<i64>> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
-    let subtree: Vec<(i64, bool)> = sqlx::query_as(
-        "WITH RECURSIVE subtree(id, depth) AS (
-             SELECT id, 0 FROM items WHERE id = ?
-             UNION ALL
-             SELECT i.id, s.depth + 1 FROM items i JOIN subtree s ON i.parent_id = s.id
-             WHERE ?
-         )
-         SELECT s.id, i.missing_since IS NULL FROM subtree s JOIN items i ON i.id = s.id
-         ORDER BY s.depth, s.id",
-    )
-    .bind(id)
-    .bind(descendants)
-    .fetch_all(&mut *tx)
-    .await?;
+    let subtree = subtree_on(&mut tx, id, descendants).await?;
     let ids: Vec<i64> = subtree.iter().map(|(id, _)| *id).collect();
     sqlx::query(
         "UPDATE items SET metadata_wanted = 1
@@ -1090,8 +1164,8 @@ pub async fn set_external_id(db: &Db, item_id: i64, provider: &str, value: &str)
     set_external_id_on(&mut *db.pool().acquire().await?, item_id, provider, value).await
 }
 
-/// [`set_external_id`] on the caller's connection (a [`ScanBatch`]'s transaction).
-async fn set_external_id_on(
+/// [`set_external_id`] on the caller's connection.
+pub(crate) async fn set_external_id_on(
     conn: &mut SqliteConnection,
     item_id: i64,
     provider: &str,
@@ -1178,7 +1252,7 @@ pub async fn match_external(
 // ---- the scanner's batch ------------------------------------------------------------------
 
 /// The scanner's writes for one title (a movie, or a series with its seasons and
-/// episodes): items, their external ids, files and sidecar subtitle sets, in one
+/// episodes): items, the ids in their names, files and sidecar subtitle sets, in one
 /// `BEGIN IMMEDIATE` transaction. Nothing is written unless [`Self::commit`] is reached;
 /// dropped before that, the batch rolls back.
 ///
@@ -1268,17 +1342,31 @@ impl ScanBatch {
     /// Drops what was fetched for an item that turned out to be another title, so that the
     /// scan's title counts and the next refresh looks it up afresh.
     pub async fn forget_metadata(&mut self, id: i64) -> Result<()> {
-        forget_metadata_on(&mut self.tx, id).await
+        forget_metadata_on(&mut self.tx, &[id]).await?;
+        Ok(())
     }
 
-    /// [`set_external_id`] in the batch.
-    pub async fn set_external_id(
+    /// Stores the ids in a title's folder or file name (`(provider, id)`), in place of the
+    /// ones of the scan before. The ids of the entry the title is matched with are a
+    /// refresh's to write ([`crate::matches`]).
+    pub async fn set_name_ids(
         &mut self,
         item_id: i64,
-        provider: &str,
-        value: &str,
+        ids: impl Iterator<Item = (&str, &str)>,
     ) -> Result<()> {
-        set_external_id_on(&mut self.tx, item_id, provider, value).await
+        sqlx::query("DELETE FROM item_name_ids WHERE item_id = ?")
+            .bind(item_id)
+            .execute(&mut *self.tx)
+            .await?;
+        for (provider, value) in ids {
+            sqlx::query("INSERT INTO item_name_ids (item_id, provider, value) VALUES (?, ?, ?)")
+                .bind(item_id)
+                .bind(provider)
+                .bind(value)
+                .execute(&mut *self.tx)
+                .await?;
+        }
+        Ok(())
     }
 
     /// [`crate::media::upsert_file`] in the batch.

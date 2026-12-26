@@ -555,6 +555,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Matches a movie or a series with an entry and keeps the match through scans and refreshes.
+         *     The answer has the entry's texts; its artwork, what plugins add, and a series' seasons and
+         *     episodes follow in the background. Needs the `manage_libraries` permission.
+         */
+        put: operations["pick_match"];
+        post?: never;
+        /**
+         * Gives a movie or a series back to automatic matching: by its NFO file, the ids in its
+         *     folder or file name, or a search. A title nobody picked an entry for stays as it is. Needs
+         *     the `manage_libraries` permission.
+         */
+        delete: operations["take_back_match"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/match/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Searches the metadata provider for the entry a movie or a series really is. Needs the
+         *     `manage_libraries` permission.
+         */
+        get: operations["match_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/next-episode": {
         parameters: {
             query?: never;
@@ -1085,9 +1131,10 @@ export interface paths {
         /** Your UI preferences (defaults until first saved). */
         get: operations["get_preferences"];
         /**
-         * Replaces your UI preferences. The request is the whole document: a field it leaves out is
-         *     back at its default. A new `theme` must be one your role lets you pick (400), and the role
-         *     must let you choose at all (403). A language that is no language code is a 400.
+         * Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and
+         *     the role must let you choose at all (403). A language that is no language code is a 400;
+         *     `audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their
+         *     saved values (send `null` to clear one).
          */
         put: operations["put_preferences"];
         post?: never;
@@ -1387,7 +1434,7 @@ export interface paths {
         };
         /**
          * Every playback in progress, direct play included, with who is watching what, on which
-         *     device and from where. Stop one with `POST /playback/{session}/stop`. Needs the
+         *     device and from where. Stop one with `DELETE /playback/{session}`. Needs the
          *     `manage_users` permission.
          */
         get: operations["list_sessions"];
@@ -1436,9 +1483,11 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Ends one of your own playback sessions, as a player does when it closes. An HLS session's
+         * Ends a playback session: its own for the player, anyone's with the `manage_users`
+         *     permission. An HLS session's
          *     encoders stop and its files are deleted; a direct-play session's file URL stops answering.
-         *     Someone else's is a 404, as if there were none: `POST /playback/{session}/stop` stops it.
+         *     The player of a session someone else ended learns so from its next progress report
+         *     (`sessionStopped`).
          */
         delete: operations["stop_playback"];
         options?: never;
@@ -2926,7 +2975,10 @@ export interface components {
             libraryIds?: number[];
             /** @description 1-64 characters, unique whatever the case. */
             name: string;
-            /** @description What its accounts may manage, beside the settings. Default: nothing. */
+            /**
+             * @description Default: none. `manage_settings` stands for every settings area, and means nothing when
+             *     `settingsAreas` is sent.
+             */
             permissions?: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Default: true. */
             playlists?: boolean;
@@ -2936,8 +2988,11 @@ export interface components {
              *     no limit.
              */
             remoteStreams?: number;
-            /** @description The parts of the server's settings its accounts may see and change. Default: none. */
-            settingsAreas?: components["schemas"]["SettingsArea"][];
+            /**
+             * @description The parts of the server's settings it may see and change. Left out: every one with
+             *     `manage_settings` in `permissions`, none without.
+             */
+            settingsAreas?: components["schemas"]["SettingsArea"][] | null;
             /** @description The themes they may pick, for `allThemes: false`. */
             themeIds?: string[];
         };
@@ -3545,6 +3600,7 @@ export interface components {
             genres: string[];
             /** Format: int64 */
             lastPlayedAt?: number | null;
+            matchSource?: components["schemas"]["MatchSource"] | null;
             officialRating?: string | null;
             originalTitle?: string | null;
             overview?: string | null;
@@ -3755,6 +3811,44 @@ export interface components {
             token: string;
             user: components["schemas"]["UserDto"];
         };
+        /** @description An entry at the metadata provider that a title can be matched with. */
+        MatchCandidate: {
+            /** @description The title is matched with this entry. */
+            current: boolean;
+            /** @description The entry's id there. */
+            id: string;
+            /** @description When it differs from `title`. */
+            originalTitle?: string | null;
+            overview?: string | null;
+            /** @description A small poster, at the provider's image host. */
+            posterUrl?: string | null;
+            /** @description The metadata provider: `tmdb`. */
+            provider: string;
+            /** @description In the server's metadata language. */
+            title: string;
+            /**
+             * Format: int32
+             * @description The year it was released or first aired.
+             */
+            year?: number | null;
+        };
+        /** @description What a search for a title's entry found. */
+        MatchCandidates: {
+            /** @description At most 20, in the provider's order. */
+            candidates: components["schemas"]["MatchCandidate"][];
+            /**
+             * @description The title that an NFO file beside the movie or series sets. It has no ids, so it stays
+             *     whatever is picked. `null`: a pick sets the title.
+             */
+            nfoTitle?: string | null;
+            /** @description What was searched for: `q`, or the title in the folder or file name. */
+            query: string;
+            /**
+             * Format: int32
+             * @description The year that went with it.
+             */
+            year?: number | null;
+        };
         /**
          * @description What a looked-for title is. Seasons and episodes aren't looked for.
          * @enum {string}
@@ -3775,6 +3869,12 @@ export interface components {
              */
             matches: (number | null)[];
         };
+        /**
+         * @description Where a movie's or a series' match came from: the entry at the metadata provider that
+         *     it is. In the order in which they win.
+         * @enum {string}
+         */
+        MatchSource: "hand" | "nfo" | "name" | "search";
         /** @description One title to look for. */
         MatchWanted: {
             /**
@@ -4095,11 +4195,17 @@ export interface components {
             password: string;
         };
         /**
-         * @description A part of running the server that a role can be allowed to do. The server's settings
-         *     aren't one: they are granted by area (`SettingsArea`).
+         * @description A part of running the server that a role can be allowed to do.
          * @enum {string}
          */
-        Permission: "manage_users" | "manage_libraries" | "manage_plugins";
+        Permission: "manage_users" | "manage_libraries" | "manage_settings" | "manage_plugins";
+        /** @description The entry a title really is, as a search result names it. */
+        PickMatchRequest: {
+            /** @description The entry's id there: digits. */
+            id: string;
+            /** @description `tmdb`. */
+            provider: string;
+        };
         /** @description Plays and playing time of one play method. */
         PlayMethodStat: {
             playMethod: components["schemas"]["PlayMode"];
@@ -4560,7 +4666,10 @@ export interface components {
             libraryIds: number[];
             /** @description Unique, whatever the case. */
             name: string;
-            /** @description What the role's accounts may manage, beside the settings. */
+            /**
+             * @description What the role's accounts may manage. `manage_settings` is listed exactly when the role
+             *     holds every settings area: read `settingsAreas` instead.
+             */
             permissions: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Turning it off hides them without deleting them. */
             playlists: boolean;
@@ -5128,8 +5237,7 @@ export interface components {
         };
         /**
          * @description Changes to a role; fields left out stay as they are. A field sent with the value it
-         *     already has changes nothing, so all of a role's settings can be sent back: what `GET /roles`
-         *     answers without `id`, `builtin` and `userCount`.
+         *     already has changes nothing, so a whole role can be sent back.
          */
         UpdateRoleRequest: {
             allLibraries?: boolean | null;
@@ -5140,7 +5248,10 @@ export interface components {
             /** @description Replaces the role's library list. */
             libraryIds?: number[] | null;
             name?: string | null;
-            /** @description Replaces the role's permissions. Its settings areas stay as they are. */
+            /**
+             * @description Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings
+             *     areas too: `manage_settings` in it gives every area, and without it the role has none.
+             */
             permissions?: components["schemas"]["Permission"][] | null;
             playlists?: boolean | null;
             /**
@@ -5148,7 +5259,10 @@ export interface components {
              * @description Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.
              */
             remoteStreams?: number | null;
-            /** @description Replaces the role's settings areas. Its permissions stay as they are. */
+            /**
+             * @description Replaces the role's settings areas, whatever `permissions` says about
+             *     `manage_settings`.
+             */
             settingsAreas?: components["schemas"]["SettingsArea"][] | null;
             /** @description Replaces the role's theme list. */
             themeIds?: string[] | null;
@@ -5245,7 +5359,11 @@ export interface components {
              * @description Registered passkeys.
              */
             passkeys: number;
-            /** @description What the role lets the account manage, beside the settings. */
+            /**
+             * @description What the role lets the account manage. `manage_settings` is listed exactly when the
+             *     role holds every settings area: read `settingsAreas` instead. Both lists are empty for
+             *     a role that only watches.
+             */
             permissions: components["schemas"]["Permission"][];
             /**
              * @description The role gives the account playlists. When `false`, the playlist routes answer 403
@@ -5259,10 +5377,7 @@ export interface components {
             roleId: number;
             roleLanguageDefaults?: components["schemas"]["LanguageDefaults"] | null;
             roleName: string;
-            /**
-             * @description The parts of the server's settings the role lets the account see and change. This list
-             *     and `permissions` are both empty for a role that only watches.
-             */
+            /** @description The parts of the server's settings the role lets the account see and change. */
             settingsAreas: components["schemas"]["SettingsArea"][];
             /** @description An authenticator app is set up. */
             totpEnabled: boolean;
@@ -5270,8 +5385,8 @@ export interface components {
         };
         /**
          * @description Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-         *     to every device. Missing fields take their defaults. A request with a field that isn't one
-         *     of these is refused; in a stored document it is dropped.
+         *     to every device. Missing fields take their defaults, except the three language fields,
+         *     which keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.
          */
         UserPreferences: {
             /**
@@ -6902,6 +7017,268 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    pick_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id of a movie or a series */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickMatchRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDetailDto"];
+                };
+            };
+            /** @description An unreadable body, no such provider, not an id there, or a season or an episode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `metadata_off`: the built-in provider is turned off (`metadata.tmdb_enabled`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `entry_not_found`: the provider has no such entry */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_key_refused`: the provider refuses the server's API key */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the provider can't be reached, is busy or fails; `unavailable`: the title is being refreshed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    take_back_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id of a movie or a series */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDetailDto"];
+                };
+            };
+            /** @description A season or an episode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_key_refused`: the provider refuses the server's API key */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the provider can't be reached, is busy or fails; `unavailable`: the title is being refreshed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    match_candidates: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Text to search for, at most 200 characters, or an id as a folder name carries it:
+                 *     `tmdbid-603`, `[imdbid-tt0133093]`, `tvdb-81189`. Without it the search starts from the
+                 *     title and year in the title's folder or file name.
+                 */
+                q?: string;
+                /**
+                 * @description Only entries of this year (1000–9999), or of any when there are none. Ignored without
+                 *     `q` and for an id.
+                 */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Item id of a movie or a series */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchCandidates"];
+                };
+            };
+            /** @description An unreadable query, or a season or an episode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `metadata_off`: the built-in provider is turned off (`metadata.tmdb_enabled`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_key_refused`: the provider refuses the server's API key */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the provider can't be reached, is busy or fails */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
         };
     };

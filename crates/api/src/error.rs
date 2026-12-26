@@ -177,6 +177,48 @@ impl From<truckbed_auth::AuthError> for ApiError {
     }
 }
 
+impl From<truckbed_metadata::MatchError> for ApiError {
+    fn from(e: truckbed_metadata::MatchError) -> Self {
+        use truckbed_metadata::MatchError as E;
+        /// Seconds after which a provider or a title that is busy is worth another try.
+        const AGAIN: u64 = 10;
+        match e {
+            E::NotATitle => ApiError::bad_request(
+                "Only movies and series have a match; seasons and episodes follow their series.",
+            ),
+            E::Gone => ApiError::not_found("item"),
+            E::Off => ApiError::new(
+                StatusCode::CONFLICT,
+                "metadata_off",
+                "The built-in metadata provider is turned off in the server's settings.",
+            ),
+            E::NoSuchEntry => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "entry_not_found",
+                "The metadata provider has no such entry.",
+            ),
+            E::KeyRefused => ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "provider_key_refused",
+                "The metadata provider refuses the server's API key.",
+            ),
+            E::Unavailable => ApiError {
+                retry_after: Some(AGAIN),
+                ..ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "provider_unavailable",
+                    "The metadata provider can't be reached or is busy. Try again in a moment.",
+                )
+            },
+            E::Busy => ApiError::unavailable(
+                "This title is being refreshed right now. Try again in a moment.",
+                AGAIN,
+            ),
+            E::Db(e) => e.into(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
