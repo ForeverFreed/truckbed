@@ -20,6 +20,7 @@ import { Link, NavigationType, NavLink, useLocation, useNavigate, useNavigationT
 import { usePluginPages } from "@/api/extensions";
 import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/api/queries";
 import { savedQueryParams } from "@/lib/libraryView";
+import { sayPartMissing } from "@/lib/chunkErrors";
 import { cx } from "@/lib/cx";
 import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
 import { useBrand } from "@/lib/branding";
@@ -83,16 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // The viewer asked for it, so its missing code is said (DESIGN.md §9); the page stays.
   const overlayGone = () => {
     closeOverlay();
-    import("./Toast").then(
-      ({ toast }) =>
-        toast({
-          title: t("states.outdatedTitle"),
-          description: t("states.outdatedBody"),
-          tone: "error",
-          action: { label: t("common.reload"), onClick: () => window.location.reload() },
-        }),
-      () => undefined, // Toasts are missing too.
-    );
+    sayPartMissing();
   };
 
   return (

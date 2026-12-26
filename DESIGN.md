@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.68.
+> **Status:** Living document. Version 0.69.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -401,7 +401,7 @@ Header (title + primary action + view controls) → optional toolbar (filters, s
 
 ### 6.8 Toasts / notifications
 - Bottom-left (desktop), bottom-center above the tab bar (phone). Max 3 stacked; one with an Undo is never pushed out.
-- Only for results of a user's own action, or events they explicitly subscribed to.
+- Only for results of a user's own action, events they explicitly subscribed to, or plugin scripts that can't be loaded (§9).
 - Auto-dismiss after 5s; 8s with an action (Undo) or for an error. Pause the timer on hover/focus.
 - **MUST NOT:** Toast for things already visible on screen.
 
@@ -499,7 +499,7 @@ The arrows do the same on the scrub bar (on a TV `↑/↓` leave it, §12.4); on
 | **Error – recoverable** | Inline, where the content would be: what happened in plain words + Retry. Technical detail behind "Details" |
 | **Error – page-level** | Same, full content area. Never a blank screen; the shell (nav) stays usable |
 | **Error – page stopped** | A page that stops, or whose code is gone after a server update, shows the page-level error with **Reload**, focused so a remote's OK works. It never reloads by itself, which could loop. Going to another page tries again |
-| **Error – part of the shell missing** | A deferred piece of the shell whose code can't be loaded never takes the page away: it is left out, or replaced by a plain link. One the viewer asked for says so in a toast with Reload |
+| **Error – part of the shell missing** | A deferred piece of the shell whose code can't be loaded never takes the page away: it is left out, or replaced by a plain link. One the viewer asked for says so in a toast with Reload, and so does the loader of plugin scripts, once per page load |
 | **Partial** | Show what loaded; mark what failed inline. One failing row never breaks the page. Items further down a long list that fail say so where the viewer is, pinned to the bottom edge, within a remote's reach |
 | **Offline / server unreachable** | A slim banner (`--banner-h`) under the top bar, its icon in `--warning`. Cached content stays browsable; whatever starts playback (`PlayLink`) is disabled, keeps its place and focus, and says why. Auto-recover silently. Only a request that got no answer counts, not a proxy's 502, 503 or 504 |
 | **Permission denied** | "You don't have access to this" + link home. Never a raw 403. The page asks the server for nothing (§2.4) |
@@ -782,3 +782,4 @@ A change to a UI rule bumps the version at the top and adds a row: date, what ch
 | 2026-12-25 | v0.66: §8 the controls' 3s count from the last input; a finished title ends its playback | The controls hid 3s after they appeared, however recently the mouse had moved; a film left open on its last frame held a conversion |
 | 2026-12-25 | v0.67: §11 removing a passkey asks for the current password | For an account whose only second step is a passkey, one request from an open session turned two-step sign-in off |
 | 2026-12-25 | v0.68: §7.4 Fix match, a dialog on a movie's or series' page, and where a match came from | A wrong match could only be fixed on the server's disk, which the people who notice it often can't reach |
+| 2026-12-26 | v0.69: §9 plugin scripts that can't be loaded say so in a toast, once per page load | They failed without a word, and what a plugin adds to the app was missing for no visible reason |

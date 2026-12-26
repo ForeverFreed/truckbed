@@ -12,6 +12,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
 import { useBrandSync } from "@/lib/branding";
+import { sayPartMissing } from "@/lib/chunkErrors";
 import { setReadsServerLog } from "@/lib/errors";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
@@ -153,11 +154,15 @@ function Boot() {
 
 /** Whether the script loader has run this page load: after that it also hears of an empty list. */
 let scriptsLoaded = false;
+/** Whether the viewer was told that the loader is missing: once per page load, not once per list. */
+let saidMissing = false;
 
 /**
  * Plugin scripts (`docs/plugins.md`, Scripts): the loader (`@/plugins/scripts`, its own chunk)
  * comes only when the server lists scripts for the signed-in account. Once it has run, it is
  * told of every change, an empty list and signing out included, so it can reload the page.
+ * Where its code can't be loaded any more, no script has run: the viewer is told, and the next
+ * change of the list tries again.
  */
 function PluginScripts({ signedIn }: { signedIn: boolean }) {
   const list = useUiExtensions(signedIn).data;
@@ -169,7 +174,15 @@ function PluginScripts({ signedIn }: { signedIn: boolean }) {
     const wanted = JSON.parse(key) as { plugin: string; route: string }[];
     if (wanted.length === 0 && !scriptsLoaded) return;
     scriptsLoaded = true;
-    void import("@/plugins/scripts").then((m) => m.syncScripts(wanted));
+    import("@/plugins/scripts").then(
+      (m) => m.syncScripts(wanted),
+      () => {
+        scriptsLoaded = false;
+        if (saidMissing) return;
+        saidMissing = true;
+        sayPartMissing();
+      },
+    );
   }, [key]);
   return null;
 }

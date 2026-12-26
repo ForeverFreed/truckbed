@@ -70,6 +70,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
       "live.spec.ts",
       "my-settings.spec.ts",
       "plugin-pages.spec.ts",
+      "plugin-scripts-gone.spec.ts",
       "plugin-slots.spec.ts",
       "resume.spec.ts",
       "shell-pages.spec.ts",
