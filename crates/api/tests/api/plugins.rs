@@ -4,6 +4,7 @@
 //! built plugins.
 
 use std::path::PathBuf;
+use std::task::Poll;
 use std::time::Duration;
 
 use crate::common::{Harness, Resp, wait_for};
@@ -898,6 +899,47 @@ async fn saving_settings_does_not_wait_for_a_running_call() {
         (p["state"].clone(), p["error"].clone()),
         (json!("enabled"), Value::Null)
     );
+}
+
+/// A client that goes away once its settings are in the config file: they are in the settings
+/// history too, and the plugin runs with them.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_dropped_settings_save_is_not_half_made() {
+    let h = harness(true).await;
+    let admin = running_probe(&h).await;
+    let in_the_file = || {
+        let config = std::fs::read_to_string(&h.config_file).unwrap_or_default();
+        config.contains("count = 7")
+    };
+    {
+        let uri = "/api/v1/plugins/probe/settings";
+        let mut save = std::pin::pin!(h.put(uri, Some(&admin), json!({"count": 7})));
+        std::future::poll_fn(|cx| {
+            if in_the_file() {
+                return Poll::Ready(());
+            }
+            let answer = save.as_mut().poll(cx);
+            answer.map(|r| panic!("answered before it was dropped: {}", r.text()))
+        })
+        .await;
+    }
+    let host = h.state.plugins.as_ref().unwrap();
+    wait_for("the save to be whole", Duration::from_secs(5), async || {
+        let history = truckbed_db::audit::list(&h.state.db, 10, None).await;
+        let history: Vec<String> = (history.unwrap().into_iter()).map(|e| e.changes).collect();
+        host.run_task("probe", "echo").await.unwrap();
+        let echoed = truckbed_db::plugins::storage_get(&h.state.db, "probe", "settings").await;
+        let echoed: Value = serde_json::from_slice(&echoed.unwrap().unwrap()).unwrap();
+        if history.len() == 1 && echoed["count"] == 7 {
+            Ok(())
+        } else {
+            Err(format!(
+                "the history is {history:?}, the plugin runs with {echoed}"
+            ))
+        }
+    })
+    .await;
 }
 
 /// A plugin that provides neither routes nor UI is listed without any, and nothing answers

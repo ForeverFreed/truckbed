@@ -715,20 +715,38 @@ pub async fn put_plugin_settings(
     let schema = host
         .settings_schema(&id)
         .ok_or_else(|| ApiError::not_found("plugin"))?;
-    let s = settings_admin(&state)?;
-    reject_env_overrides(s, &format!("{TABLE}.{id}."), &values)?;
+    reject_env_overrides(settings_admin(&state)?, &format!("{TABLE}.{id}."), &values)?;
+    // In a task of its own: once the file is written, the history and the running plugin follow
+    // also when the client goes away.
+    tokio::spawn(async move { save_settings(&state, &user, &id, schema, &headers, values).await })
+        .await
+        .map_err(ApiError::internal)?
+        .map(Json)
+}
+
+/// Saves what [`put_plugin_settings`] was sent, records the change and restarts the plugin with
+/// it.
+async fn save_settings(
+    state: &AppState,
+    user: &CurrentUser,
+    id: &str,
+    schema: Option<Value>,
+    headers: &HeaderMap,
+    values: Map<String, Value>,
+) -> ApiResult<PluginSettingsView> {
+    let s = settings_admin(state)?;
     let _guard = s.write_lock.lock().await;
-    let before = saved_table(s, &id).await?;
+    let before = saved_table(s, id).await?;
     check_if_match(
-        &headers,
+        headers,
         &truckbed_settings::version_of(&Value::Object(before.clone())),
         &format!("{TABLE}.{id}"),
     )?;
-    let (_, secrets) = plugin_schema(&id, schema.clone());
+    let (_, secrets) = plugin_schema(id, schema.clone());
     let registry = s.registry.clone();
     let path = s.config_file.clone();
     let check_schema = schema.clone();
-    let table_id = id.clone();
+    let table_id = id.to_owned();
     let secret_list = secrets.clone();
     let after = tokio::task::spawn_blocking(move || {
         registry.save_table(&path, TABLE, &table_id, &values, &secret_list, |table| {
@@ -740,10 +758,10 @@ pub async fn put_plugin_settings(
     .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_settings", e.to_string()))?;
 
     // The settings audit log, like the server's own settings.
-    let changes = table_changes(&id, &secrets, &before, &after);
-    record_changes(&state, &user, AuditAction::Save, &changes).await?;
-    host.reload_settings(&id).await;
-    Ok(Json(settings_view(s, &id, schema, &after)))
+    let changes = table_changes(id, &secrets, &before, &after);
+    record_changes(state, user, AuditAction::Save, &changes).await?;
+    host(state)?.reload_settings(id).await;
+    Ok(settings_view(s, id, schema, &after))
 }
 
 /// What changed in `[plugin.<id>]`, for the settings audit log: secrets are masked.

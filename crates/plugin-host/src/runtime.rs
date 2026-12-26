@@ -253,18 +253,50 @@ pub fn http_client(allowed: Capabilities) -> reqwest::Result<reqwest::Client> {
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             // Redirects stay within the approved hosts, too.
             if attempt.previous().len() >= MAX_REDIRECTS {
-                attempt.error("too many redirects")
-            } else if attempt
-                .url()
-                .host_str()
-                .is_some_and(|h| allowed.allows_host(h))
-            {
-                attempt.follow()
-            } else {
-                attempt.error("redirect to a host the plugin may not reach")
+                return attempt.error("too many redirects");
+            }
+            match check_host(&allowed, attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(refusal) => attempt.error(refusal),
             }
         }))
         .build()
+}
+
+/// The host a URL names, as a manifest lists it: an IPv6 address without its brackets.
+fn host_of(url: &reqwest::Url) -> &str {
+    let host = url.host_str().unwrap_or_default();
+    host.trim_start_matches('[').trim_end_matches(']')
+}
+
+/// Refuses a URL whose host isn't among the `allowed` ones. The refusal names the host only.
+fn check_host(allowed: &Capabilities, url: &reqwest::Url) -> Result<(), String> {
+    let host = host_of(url);
+    if allowed.allows_host(host) {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{host}` isn't among the hosts this plugin was allowed to reach"
+        ))
+    }
+}
+
+/// Why a request got no whole answer: the host it went to and the causes. The rest of the URL
+/// stays out, since its path, query and credentials can hold a key and what a plugin is told
+/// comes back in its own errors, which the log, the dashboard and its routes' callers get.
+fn request_error(e: reqwest::Error) -> String {
+    if e.is_timeout() {
+        return "the request timed out".into();
+    }
+    let host = e.url().map(|url| format!(" ({})", host_of(url)));
+    let e = e.without_url();
+    let causes = std::iter::successors(Some(&e as &dyn std::error::Error), |e| e.source());
+    let causes: Vec<String> = causes.map(ToString::to_string).collect();
+    format!(
+        "request failed{}: {}",
+        host.unwrap_or_default(),
+        causes.join(": ")
+    )
 }
 
 impl PluginContext {
@@ -291,31 +323,21 @@ impl PluginContext {
             .ok_or_else(|| "this plugin may not use the network".to_owned())
     }
 
-    /// Checks a URL against the plugin's `network` capability.
+    /// Checks a URL against the plugin's `network` capability. A refusal doesn't repeat the URL
+    /// (see [`request_error`]), nor its scheme: in `user:password@host` that is the user name.
     pub fn check_url(&self, url: &str) -> Result<reqwest::Url, String> {
-        let url = reqwest::Url::parse(url).map_err(|e| format!("bad URL `{url}`: {e}"))?;
+        let url = reqwest::Url::parse(url).map_err(|e| format!("bad URL: {e}"))?;
         if !matches!(url.scheme(), "http" | "https") {
-            return Err(format!("only http and https URLs are allowed, not `{url}`"));
+            return Err("only http and https URLs are allowed".into());
         }
-        let host = url.host_str().unwrap_or_default();
-        let host = host.trim_start_matches('[').trim_end_matches(']');
-        if !self.capabilities.allows_host(host) {
-            return Err(format!(
-                "`{host}` isn't among the hosts this plugin was allowed to reach"
-            ));
-        }
+        check_host(&self.capabilities, &url)?;
         Ok(url)
     }
 
     /// Downloads `url` within the plugin's network capability (for artwork it suggests).
     pub async fn download(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
         let url = self.check_url(url)?;
-        let response = self
-            .http()?
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
+        let response = self.http()?.get(url).send().await.map_err(request_error)?;
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status().as_u16()));
         }
@@ -337,13 +359,7 @@ impl PluginContext {
         if let Some(body) = request.body {
             builder = builder.body(body);
         }
-        let response = builder.send().await.map_err(|e| {
-            if e.is_timeout() {
-                "the request timed out".to_owned()
-            } else {
-                format!("request failed: {e}")
-            }
-        })?;
+        let response = builder.send().await.map_err(request_error)?;
         let status = response.status().as_u16();
         let headers = response
             .headers()
@@ -361,7 +377,7 @@ impl PluginContext {
 
 async fn read_body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = response.chunk().await.map_err(request_error)? {
         if body.len() + chunk.len() > max {
             return Err(format!("the response is larger than {} MiB", max >> 20));
         }
@@ -757,6 +773,119 @@ mod tests {
             let for_requests = budget - ANSWER_TIME.min(budget / 8);
             assert!(for_requests >= HTTP_TIMEOUT, "{budget:?}");
         }
+    }
+
+    /// What a plugin's address may hold that nobody but its server should see: a user name and a
+    /// password, and a key in the path, in the query or in the fragment.
+    const KEY: &str = "s3cret";
+
+    /// The address of an HTTP server that answers every request with `answer` and hangs up.
+    async fn answering(answer: String) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut received = Vec::new();
+                while !received.ends_with(b"\r\n\r\n") {
+                    if socket.read_buf(&mut received).await.unwrap_or(0) == 0 {
+                        break;
+                    }
+                }
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        });
+        address
+    }
+
+    fn redirect_to(location: &str) -> String {
+        format!(
+            "HTTP/1.1 302 Found\r\nlocation: {location}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        )
+    }
+
+    /// A context for a plugin that may reach `hosts`.
+    async fn context(hosts: &[&str]) -> PluginContext {
+        let allowed = Capabilities {
+            network: hosts.iter().map(|h| (*h).to_owned()).collect(),
+            ..Capabilities::default()
+        };
+        let http = http_client(allowed.clone()).unwrap();
+        let db = Db::in_memory().await.unwrap();
+        PluginContext::new("test".into(), db, allowed, Value::Null, Some(http))
+    }
+
+    /// An address on this computer nobody listens on.
+    const NOBODY: &str = "127.0.0.1:1";
+
+    /// Whatever goes wrong with a request, its error says why and which host it was about, and
+    /// nothing else of an address: errors end in the log, on the dashboard and in the answers of
+    /// the plugin's routes.
+    #[tokio::test]
+    async fn a_failed_request_does_not_tell_its_address() {
+        let context = context(&["127.0.0.1"]).await;
+        let secret = format!("/{KEY}/x?key={KEY}#{KEY}");
+        let at = |address: &str| format!("http://{KEY}:{KEY}@{address}{secret}");
+        let elsewhere = answering(redirect_to(&format!("http://elsewhere.test{secret}"))).await;
+        let other_scheme = answering(redirect_to(&format!("ftp://127.0.0.1{secret}"))).await;
+        let in_circles = answering(redirect_to(&secret)).await;
+        let cut_off = answering("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nok".to_owned()).await;
+
+        let mut wrong = Vec::new();
+        for (url, says) in [
+            (format!("http://{KEY}:{KEY}@[{secret}"), vec!["URL"]),
+            (format!("{KEY}{secret}"), vec!["URL"]),
+            (
+                format!("{KEY}:{KEY}@127.0.0.1{secret}"),
+                vec!["http and https"],
+            ),
+            (
+                format!("ftp://{KEY}@127.0.0.1{secret}"),
+                vec!["http and https"],
+            ),
+            (
+                format!("http://{KEY}:{KEY}@elsewhere.test{secret}"),
+                vec!["`elsewhere.test`", "allowed to reach"],
+            ),
+            (at(&elsewhere), vec!["`elsewhere.test`", "allowed to reach"]),
+            (at(&other_scheme), vec!["127.0.0.1"]),
+            (at(&in_circles), vec!["127.0.0.1", "too many redirects"]),
+            (at(&cut_off), vec!["request failed", "body"]),
+            (at(NOBODY), vec!["127.0.0.1", "onnect"]),
+        ] {
+            let request = HttpRequest {
+                method: "GET".into(),
+                url: url.clone(),
+                headers: vec![],
+                body: None,
+            };
+            let fetched = context.fetch(request, HTTP_TIMEOUT).await.map(|r| r.status);
+            let downloaded = context.download(&url, 1024).await.map(|_| 200);
+            for error in [fetched.unwrap_err(), downloaded.unwrap_err()] {
+                let missing: Vec<&str> = (says.iter().copied())
+                    .filter(|part| !error.contains(part))
+                    .collect();
+                if error.to_lowercase().contains(KEY) || !missing.is_empty() {
+                    wrong.push(format!("{error} (lacks {missing:?})"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A manifest lists an IPv6 address without the brackets it has in a URL, and a redirect is
+    /// compared with the list the way a request is.
+    #[tokio::test]
+    async fn a_redirect_to_an_approved_ipv6_address_is_followed() {
+        let target = "http://[::1]:1/";
+        let server = answering(redirect_to(target)).await;
+        let context = context(&["127.0.0.1", "::1"]).await;
+        assert_eq!(context.check_url(target).map(|_| ()), Ok(()));
+        // Nobody answers there: the error is about that address, not about the redirect.
+        let error = context.download(&format!("http://{server}/"), 1024).await;
+        let error = error.unwrap_err();
+        assert!(!error.contains("redirect"), "{error}");
+        assert!(error.contains("onnect"), "{error}");
     }
 
     #[test]

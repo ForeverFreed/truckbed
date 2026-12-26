@@ -92,6 +92,25 @@ test("the bridge's fetch reaches only the page's own plugin's routes", async ({ 
   expect(state.calls.slice(count).map((c) => c.path)).toEqual([`${ID}:/echo`]);
 });
 
+test("a page's text and bytes arrive as it sent them", async ({ page }) => {
+  await fake(page);
+  await page.goto(`/plugin/${ID}/main`);
+  const frame = await pageFrame(page, "Fake page");
+  const text = "text/plain;charset=utf-8";
+  for (const [body, bytes, contentType] of [
+    [`"héllo"`, [...Buffer.from("héllo")], text],
+    // Not UTF-8, and only a part of its buffer.
+    [`new Uint8Array([1, 0, 255, 104]).subarray(1)`, [0, 255, 104], "application/octet-stream"],
+    [`""`, [], text],
+  ] as const) {
+    const sent = page.waitForRequest((r) => r.method() === "PUT");
+    expect(await inFrame(frame, `return (await truckbed.fetch("/echo", { method: "PUT", body: ${body} })).status;`), body).toBe(200);
+    const request = await sent;
+    expect([...(request.postDataBuffer() ?? [])], body).toEqual(bytes);
+    expect(await request.headerValue("content-type"), body).toBe(contentType);
+  }
+});
+
 test("a page's request the browser can't make fails for the page alone", async ({ page }) => {
   await fake(page);
   await page.goto(`/plugin/${ID}/main`);

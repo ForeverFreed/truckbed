@@ -414,7 +414,8 @@ impl PluginHost {
     /// the same keeps running; it restarts only when its settings or what the database says
     /// about it changed.
     pub async fn rescan(&self) -> Result<(), PluginError> {
-        self.inner.rescan().await
+        self.whole(|host| async move { host.inner.rescan().await })
+            .await
     }
 
     /// Installs (or updates) a plugin from an uploaded file. It starts disabled when new; an
@@ -423,46 +424,48 @@ impl PluginHost {
         if bytes.len() > MAX_PLUGIN_BYTES {
             return Err(too_large());
         }
-        let (manifest, component) = self.inner.inspect(&bytes).await?;
-        let (id, version) = (manifest.id.clone(), manifest.version.clone());
-        let target = self.inner.dir.join(format!("{id}.wasm"));
-        let tmp = self.inner.write_temporary(&id, &bytes).await?;
-        {
-            let _changes = self.inner.changes.lock().await;
-            if let Err(e) = tokio::fs::rename(&tmp, &target).await {
-                let _ = tokio::fs::remove_file(&tmp).await;
-                return Err(e.into());
-            }
-            let stamp = Stamp::of(&tokio::fs::metadata(&target).await?);
-            // The same plugin under other file names (e.g. dropped into the folder).
-            let mut old: Vec<PathBuf> = self
-                .loaded(&id)
-                .map(|p| p.file.clone())
-                .into_iter()
-                .collect();
-            old.extend(
-                self.broken()
+        self.whole(|host| async move {
+            let inner = &host.inner;
+            let (manifest, component) = inner.inspect(&bytes).await?;
+            let (id, version) = (manifest.id.clone(), manifest.version.clone());
+            let target = inner.dir.join(format!("{id}.wasm"));
+            let tmp = inner.write_temporary(&id, &bytes).await?;
+            {
+                let _changes = inner.changes.lock().await;
+                if let Err(e) = tokio::fs::rename(&tmp, &target).await {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Err(e.into());
+                }
+                let stamp = Stamp::of(&tokio::fs::metadata(&target).await?);
+                // The same plugin under other file names (e.g. dropped into the folder).
+                let mut old: Vec<PathBuf> = host
+                    .loaded(&id)
+                    .map(|p| p.file.clone())
                     .into_iter()
-                    .filter(|b| b.id.as_deref() == Some(id.as_str()))
-                    .map(|b| self.inner.dir.join(b.file)),
-            );
-            for file in old.into_iter().filter(|f| *f != target) {
-                let _ = tokio::fs::remove_file(file).await;
+                    .collect();
+                old.extend(
+                    host.broken()
+                        .into_iter()
+                        .filter(|b| b.id.as_deref() == Some(id.as_str()))
+                        .map(|b| inner.dir.join(b.file)),
+                );
+                for file in old.into_iter().filter(|f| *f != target) {
+                    let _ = tokio::fs::remove_file(file).await;
+                }
+                let plugin = inner.load(&target, stamp, manifest, component).await?;
+                let file = file_name(&target);
+                (inner.broken.lock().expect("broken lock"))
+                    .retain(|b| b.id.as_ref() != Some(&id) && b.file != file);
+                let mut plugins = inner.plugins.read().expect("plugins lock").clone();
+                // The file may have held another plugin, which is gone with it.
+                plugins.retain(|_, p| p.file != target);
+                plugins.insert(id.clone(), plugin);
+                inner.replace_plugins(plugins).await;
             }
-            let plugin = (self.inner)
-                .load(&target, stamp, manifest, component)
-                .await?;
-            let file = file_name(&target);
-            (self.inner.broken.lock().expect("broken lock"))
-                .retain(|b| b.id.as_ref() != Some(&id) && b.file != file);
-            let mut plugins = self.inner.plugins.read().expect("plugins lock").clone();
-            // The file may have held another plugin, which is gone with it.
-            plugins.retain(|_, p| p.file != target);
-            plugins.insert(id.clone(), plugin);
-            self.inner.replace_plugins(plugins).await;
-        }
-        tracing::info!(plugin = id, version, "plugin installed");
-        self.info(&id).await
+            tracing::info!(plugin = id, version, "plugin installed");
+            host.info(&id).await
+        })
+        .await
     }
 
     /// Enables a plugin. `approved` must cover everything its manifest asks for: it's what
@@ -472,65 +475,78 @@ impl PluginHost {
         id: &str,
         approved: Capabilities,
     ) -> Result<PluginInfo, PluginError> {
-        let changes = self.inner.changes.lock().await;
-        let plugin = self.require(id)?;
-        if !plugin.manifest.capabilities.within(&approved) {
-            return Err(PluginError::NotApproved(id.to_owned()));
-        }
-        let granted = serde_json::to_string(&approved).expect("capabilities serialize");
-        db::set_enabled(&self.inner.db, id, true, Some(&granted)).await?;
-        {
-            let mut status = plugin.status.lock().expect("status lock");
-            status.enabled = true;
-            status.granted = approved;
-            status.error = None;
-            status.traps = 0;
-            status.lookups_failing_since = None;
-            // Restart it, so it runs with what was just approved.
-            status.end_run();
-        }
-        plugin.free_sandbox();
-        drop(changes);
-        tracing::info!(plugin = id, "plugin enabled");
-        self.info(id).await
+        let id = id.to_owned();
+        self.whole(|host| async move {
+            let changes = host.inner.changes.lock().await;
+            let plugin = host.require(&id)?;
+            if !plugin.manifest.capabilities.within(&approved) {
+                return Err(PluginError::NotApproved(id));
+            }
+            let granted = serde_json::to_string(&approved).expect("capabilities serialize");
+            db::set_enabled(&host.inner.db, &id, true, Some(&granted)).await?;
+            {
+                let mut status = plugin.status.lock().expect("status lock");
+                status.enabled = true;
+                status.granted = approved;
+                status.error = None;
+                status.traps = 0;
+                status.lookups_failing_since = None;
+                // Restart it, so it runs with what was just approved.
+                status.end_run();
+            }
+            plugin.free_sandbox();
+            drop(changes);
+            tracing::info!(plugin = id, "plugin enabled");
+            host.info(&id).await
+        })
+        .await
     }
 
     /// Turns a plugin off. A call that is under way is stopped, not waited for.
     pub async fn disable(&self, id: &str) -> Result<PluginInfo, PluginError> {
-        let changes = self.inner.changes.lock().await;
-        let plugin = self.require(id)?;
-        db::set_enabled(&self.inner.db, id, false, None).await?;
-        plugin.stop().await;
-        drop(changes);
-        tracing::info!(plugin = id, "plugin disabled");
-        self.info(id).await
+        let id = id.to_owned();
+        self.whole(|host| async move {
+            let changes = host.inner.changes.lock().await;
+            let plugin = host.require(&id)?;
+            db::set_enabled(&host.inner.db, &id, false, None).await?;
+            plugin.stop().await;
+            drop(changes);
+            tracing::info!(plugin = id, "plugin disabled");
+            host.info(&id).await
+        })
+        .await
     }
 
     /// Removes the plugin's file, its storage and what was approved for it. Other plugins
     /// aren't touched.
     pub async fn remove(&self, id: &str) -> Result<(), PluginError> {
-        let changes = self.inner.changes.lock().await;
-        let plugin = self.require(id)?;
-        match tokio::fs::remove_file(&plugin.file).await {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        // Before its storage goes, so it can't write there anymore.
-        plugin.stop().await;
-        db::delete(&self.inner.db, id).await?;
-        for task in &plugin.manifest.tasks {
-            meta::delete(&self.inner.db, &task_key(id, &task.name)).await?;
-        }
-        (self.inner.plugins.write().expect("plugins lock")).remove(id);
-        // A second file with the same id takes its place, as a new plugin.
-        let second = self.broken().iter().any(|b| b.id.as_deref() == Some(id));
-        drop(changes);
-        if second {
-            self.inner.rescan().await?;
-        }
-        tracing::info!(plugin = id, "plugin removed");
-        Ok(())
+        let id = id.to_owned();
+        self.whole(|host| async move {
+            let (inner, id) = (&host.inner, id.as_str());
+            let changes = inner.changes.lock().await;
+            let plugin = host.require(id)?;
+            match tokio::fs::remove_file(&plugin.file).await {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+            // Before its storage goes, so it can't write there anymore.
+            plugin.stop().await;
+            db::delete(&inner.db, id).await?;
+            for task in &plugin.manifest.tasks {
+                meta::delete(&inner.db, &task_key(id, &task.name)).await?;
+            }
+            (inner.plugins.write().expect("plugins lock")).remove(id);
+            // A second file with the same id takes its place, as a new plugin.
+            let second = host.broken().iter().any(|b| b.id.as_deref() == Some(id));
+            drop(changes);
+            if second {
+                inner.rescan().await?;
+            }
+            tracing::info!(plugin = id, "plugin removed");
+            Ok(())
+        })
+        .await
     }
 
     /// The plugin's settings changed: they're checked again and it restarts with them. A call
@@ -776,6 +792,22 @@ impl PluginHost {
             .context(&self.inner.db)?
             .download(url, max_bytes)
             .await
+    }
+
+    /// Makes a change in a task of its own and waits for it. A change has several parts (the
+    /// file, the database, what runs), and whoever asks for it can go away between two of them:
+    /// a request handler is dropped when its client does. The task still makes all of them.
+    async fn whole<T, F>(&self, change: impl FnOnce(Self) -> F) -> Result<T, PluginError>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, PluginError>> + Send + 'static,
+    {
+        let inner = self.inner.clone();
+        match tokio::spawn(change(Self { inner })).await {
+            Ok(done) => done,
+            Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+            Err(e) => Err(PluginError::Invalid(format!("the server is stopping: {e}"))),
+        }
     }
 
     fn loaded(&self, id: &str) -> Option<Arc<Loaded>> {

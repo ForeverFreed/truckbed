@@ -412,7 +412,7 @@ Other open clients see a plugin's new extensions at their next load or when they
 | Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free). Waiting counts: a plugin that sleeps past its time is stopped like one that computes, which counts as a crash |
 | Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
 | UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; slot answers up to 512 KiB, with 50 items and 3 actions per item shown ([what the app does](#slots)); a page's document and a script up to 2 MiB; a page's requests through the bridge up to 1 MiB, answers up to 16 MiB, 6 at once; 5 toasts in 10 seconds |
-| HTTP | 30 s per request, and none runs into the last 5 s of its call: the plugin gets an error and can still finish; 16 MiB per response, 5 redirects; `http`/`https` only |
+| HTTP | 30 s per request, and none runs into the last 5 s of its call: the plugin gets an error and can still finish; 16 MiB per response, 5 redirects; `http`/`https` only. An error about a request names its host and the cause, never the rest of the URL: a plugin's errors are shown on the dashboard and to its routes' callers, and logged |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
 | Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |
 
