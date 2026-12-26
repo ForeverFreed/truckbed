@@ -41,7 +41,7 @@ pub(crate) fn refusing_ffprobe() -> String {
 /// process had open for writing could still be open in a child another test is starting, and
 /// can't be run until it isn't.
 #[cfg(unix)]
-fn ffprobe_script(dir: &Path, script: &str) -> String {
+pub(crate) fn ffprobe_script(dir: &Path, script: &str) -> String {
     let path = dir.join("ffprobe");
     let status = std::process::Command::new("sh")
         .args([

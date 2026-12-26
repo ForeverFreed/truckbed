@@ -663,7 +663,9 @@ impl LibraryManager {
                     return Ok(true);
                 }
                 self.set_index_state(Ok(Some(IndexPhase::Keyframes)));
-                self.index_keyframes(lib.id, &file, given_up).await;
+                if !self.index_keyframes(lib.id, &file, given_up).await {
+                    return Ok(true);
+                }
                 if given_up.no_ffprobe {
                     return Ok(false);
                 }
@@ -822,9 +824,15 @@ impl LibraryManager {
         Ok(())
     }
 
-    /// Builds and stores one file's keyframe index, unless the index is paused meanwhile. A
-    /// file that can't be opened, or an ffprobe that can't be started, goes into `given_up`.
-    async fn index_keyframes(&self, library_id: i64, file: &MediaFile, given_up: &mut GivenUp) {
+    /// Builds and stores one file's keyframe index. `false`: the index was paused meanwhile,
+    /// and the file is still to be done. A file that can't be opened, or an ffprobe that can't
+    /// be started, goes into `given_up`.
+    async fn index_keyframes(
+        &self,
+        library_id: i64,
+        file: &MediaFile,
+        given_up: &mut GivenUp,
+    ) -> bool {
         let db = &self.inner.db;
         let has_video = media::streams(db, file.id)
             .await
@@ -839,12 +847,12 @@ impl LibraryManager {
                 self.inner.options.keyframe_timeout,
             );
             match self.unless_paused(read).await {
-                None => return,
+                None => return false,
                 Some(Ok(k)) => k,
                 Some(Err(e)) => {
                     if matches!(e, ProbeError::Spawn { .. }) || !can_be_opened(&file.path).await {
                         given_up.add(library_id, file, &e);
-                        return;
+                        return true;
                     }
                     tracing::warn!(path = %file.path, "keyframe extraction failed: {e}");
                     vec![] // stored empty: "unknown", not retried until the file changes
@@ -856,12 +864,15 @@ impl LibraryManager {
         if let Err(e) = media::set_keyframes(db, file.id, &keyframes).await {
             tracing::error!("cannot store keyframes: {e}");
         }
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::tests::ffprobe_script;
     use crate::tests::refusing_ffprobe;
     use truckbed_core::model::LibraryKind;
 
@@ -1138,6 +1149,104 @@ mod tests {
 
         manager.set_index_paused(false).await.unwrap();
         settled(0).await;
+    }
+
+    /// A library over `dir` with one film in it, already analyzed: only its keyframes are left
+    /// to read.
+    #[cfg(unix)]
+    async fn film_without_keyframes(dir: &std::path::Path) -> (Db, i64) {
+        std::fs::write(dir.join("Alien (1979).mkv"), b"not a video").unwrap();
+        let db = Db::in_memory().await.unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let lib = libraries::create(&db, "Movies", LibraryKind::Movies, &[root])
+            .await
+            .unwrap();
+        let manager = LibraryManager::new(
+            db.clone(),
+            EventBus::default(),
+            ScanOptions::default(),
+            Arc::new(NoMetadata),
+        );
+        manager.scan(lib, false).await.unwrap();
+        let probe = media::ProbeResult {
+            streams: vec![media::MediaStream {
+                kind: Some(truckbed_core::model::StreamKind::Video),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for file in media::files_needing_probe(&db, lib).await.unwrap() {
+            media::set_probe(&db, file.id, &probe).await.unwrap();
+        }
+        (db, lib)
+    }
+
+    /// Waits until `done` says so, for up to 10 s.
+    #[cfg(unix)]
+    async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !done().await {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{what}: not within 10 s"));
+    }
+
+    /// Stands in for ffprobe where keyframes are read: notes the read and its process in
+    /// `ffprobe.log` and `ffprobe.pid`, and gets nowhere until there is a file `ffprobe.go`.
+    #[cfg(unix)]
+    const KEYFRAME_READ: &str = r#"case "$*" in *flags*)
+    echo $$ > "$0.pid"; echo keyframes >> "$0.log"
+    [ -e "$0.go" ] || exec sleep 600
+    echo packet,0.000000,K__; echo format,0.000000; exit;;
+esac
+"#;
+
+    /// A pause stops the read of a video's keyframes, and going on starts it again, also when
+    /// it was the last thing left to do.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_keyframe_read_stopped_by_a_pause_is_done_afterwards() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, lib) = film_without_keyframes(dir.path()).await;
+        let bin = tempfile::tempdir().unwrap();
+        let options = ScanOptions {
+            ffprobe_path: ffprobe_script(bin.path(), KEYFRAME_READ),
+            ..Default::default()
+        };
+        let manager = LibraryManager::start(
+            db.clone(),
+            EventBus::default(),
+            options,
+            Arc::new(NoMetadata),
+        );
+        let log = bin.path().join("ffprobe.log");
+        until("the read starts", async || log.exists()).await;
+        std::fs::write(bin.path().join("ffprobe.go"), "").unwrap();
+        manager.set_index_paused(true).await.unwrap();
+        until("the read stops", async || {
+            let pid = std::fs::read_to_string(bin.path().join("ffprobe.pid")).unwrap();
+            !runs(&pid)
+        })
+        .await;
+        manager.set_index_paused(false).await.unwrap();
+        until("the keyframes are stored", async || {
+            let waiting = media::files_needing_keyframes(&db, lib).await.unwrap();
+            waiting.is_empty()
+        })
+        .await;
+    }
+
+    /// Whether a process is there, and not only waiting to be cleaned up after.
+    #[cfg(unix)]
+    fn runs(pid: &str) -> bool {
+        let state = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", pid.trim()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
+        !state.is_empty() && !state.starts_with('Z')
     }
 
     /// Without an ffprobe to run, the index worker stops until the next scan and stores
