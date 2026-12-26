@@ -795,7 +795,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(dup.is_unique_violation());
+        assert!(matches!(dup, DbError::Refused(Refusal::UsernameTaken)));
 
         assert!(
             update(
@@ -877,7 +877,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(taken.is_unique_violation());
+        assert!(matches!(taken, DbError::Refused(Refusal::EmailTaken)));
         update(
             &db,
             id,
