@@ -46,10 +46,30 @@ export function useSetupStatus() {
   });
 }
 
+/**
+ * Who is signed in: the user, or `null` for nobody. Nobody is an answer like any other, not an
+ * error, so asking again keeps the last answer until there is a new one, and when none comes
+ * (DESIGN.md §9, data before errors).
+ */
 export function useMe(enabled: boolean) {
   return useQuery({
     queryKey: keys.me,
-    queryFn: ({ signal }) => call(api.GET("/api/v1/auth/me", { signal })),
+    queryFn: async ({ client, signal }): Promise<User | null> => {
+      const before = client.getQueryData<User | null>(keys.me);
+      try {
+        return await call(api.GET("/api/v1/auth/me", { signal }));
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) throw e;
+        const now = client.getQueryData<User | null>(keys.me);
+        // Somebody signed in here meanwhile: this answer is about the time before.
+        if (now && now !== before) return now;
+        // The session ended (expired, revoked, signed out elsewhere).
+        if (now) clearUserData(client);
+        return null;
+      }
+    },
+    // Signed out, every return to the tab asks: somebody may have signed in in another one.
+    staleTime: (q) => (q.state.data ? 30_000 : 0),
     enabled,
     retry: false,
   });
@@ -136,8 +156,11 @@ function clearUserData(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: keys.appearance });
 }
 
-/** Signed out (or the session ended): forget the user, and `Boot` shows sign-in. */
-export function signedOut(qc: QueryClient) {
+/**
+ * The viewer signed out: forget the user at once, so their page goes, and ask whether the session is
+ * over. A sign-out that didn't reach the server leaves it open, which the sign-in page would hide.
+ */
+function signedOut(qc: QueryClient) {
   clearUserData(qc);
   void qc.resetQueries({ queryKey: keys.me });
 }

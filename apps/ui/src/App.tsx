@@ -5,7 +5,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { isApiError, setMfaSetupRequiredHandler, setUnauthorizedHandler } from "@/api/client";
 import { useUiExtensions } from "@/api/extensions";
 import { keys } from "@/api/keys";
-import { signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
+import { useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Optional } from "@/components/Boundary";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -99,11 +99,13 @@ function Boot() {
   useBrandSync();
 
   useEffect(() => {
-    // The session ended (expired, revoked, signed out elsewhere): drop user data, ask again.
-    setUnauthorizedHandler(() => signedOut(qc));
+    // The answer to who is signed in decides what shows, not the request that was refused.
+    const askAgain = () => void qc.invalidateQueries({ queryKey: keys.me });
+    // The session may have ended (expired, revoked, signed out elsewhere).
+    setUnauthorizedHandler(askAgain);
     // The server now wants a second sign-in step from this user: `me` says so, and the app
     // switches to the setup screen.
-    setMfaSetupRequiredHandler(() => void qc.invalidateQueries({ queryKey: keys.me }));
+    setMfaSetupRequiredHandler(askAgain);
   }, [qc]);
 
   const signedIn = Boolean(me.data && !me.data.mfaSetupRequired);
@@ -123,7 +125,22 @@ function Boot() {
         <Setup onDone={() => void navigate("/admin/libraries?welcome=1", { replace: true })} />
       </Suspense>
     );
-  if (me.data?.mfaSetupRequired)
+  // Not known yet who is signed in: the first ask, and the one after signing out. Any other keeps
+  // the last answer, and with it the page, until a new answer changes it (DESIGN.md §9).
+  if (me.data === undefined)
+    return me.error ? (
+      <Centered><ErrorState error={me.error} onRetry={() => void me.refetch()} page /></Centered>
+    ) : (
+      <Delayed><Centered /></Delayed>
+    );
+  if (me.data === null)
+    return (
+      <>
+        {scripts}
+        <SignedOut />
+      </>
+    );
+  if (me.data.mfaSetupRequired)
     return (
       <>
         {scripts}
@@ -132,24 +149,12 @@ function Boot() {
         </Suspense>
       </>
     );
-  if (me.data)
-    return (
-      <>
-        {scripts}
-        <SignedIn user={me.data} />
-      </>
-    );
-  if (me.error && !isApiError(me.error, 401))
-    return <Centered><ErrorState error={me.error} onRetry={() => void me.refetch()} page /></Centered>;
-  if (me.error)
-    return (
-      <>
-        {scripts}
-        <SignedOut />
-      </>
-    );
-  // Still asking who is signed in.
-  return <Delayed><Centered /></Delayed>;
+  return (
+    <>
+      {scripts}
+      <SignedIn user={me.data} />
+    </>
+  );
 }
 
 /** Whether the script loader has run this page load: after that it also hears of an empty list. */

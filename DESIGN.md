@@ -552,6 +552,7 @@ The arrows do the same on the scrub bar (on a TV `↑/↓` leave it, §12.4); on
 - Sign-in stays small because every signed-out device, TVs included, downloads it; the other pages are lazy.
 - **Only what works is offered:** a passkey where the browser can, a code, a reset link or a sign-up where the server allows them. On TVs and very wide screens signing in with a code comes first, because typing a password with a remote is slow.
 - Errors say what to do next. An expired step or a used link offers the way on.
+- **MUST:** Asking again who is signed in (on coming back to the tab, after a refused request) keeps the page on screen, signed in or out, with what was typed and the focus. The page changes only when the answer does.
 - **MUST:** Asking for a reset link gets the same answer whether or not the account exists.
 
 ### 11.2 Plugins
@@ -782,4 +783,4 @@ A change to a UI rule bumps the version at the top and adds a row: date, what ch
 | 2026-12-25 | v0.66: §8 the controls' 3s count from the last input; a finished title ends its playback | The controls hid 3s after they appeared, however recently the mouse had moved; a film left open on its last frame held a conversion |
 | 2026-12-25 | v0.67: §11 removing a passkey asks for the current password | For an account whose only second step is a passkey, one request from an open session turned two-step sign-in off |
 | 2026-12-25 | v0.68: §7.4 Fix match, a dialog on a movie's or series' page, and where a match came from | A wrong match could only be fixed on the server's disk, which the people who notice it often can't reach |
-| 2026-12-26 | v0.69: §9 plugin scripts that can't be loaded say so in a toast, once per page load | They failed without a word, and what a plugin adds to the app was missing for no visible reason |
+| 2026-12-26 | v0.69: §9 plugin scripts that can't be loaded say so in a toast, once per page load; §11.1 asking again who is signed in keeps the page | The scripts failed without a word; coming back to the tab emptied the sign-in page |
