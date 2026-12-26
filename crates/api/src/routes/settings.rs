@@ -5,6 +5,7 @@
 //! the section's version so two admins can't silently overwrite each other.
 
 use std::collections::BTreeMap;
+use std::path::Path as FsPath;
 
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::request::Parts;
@@ -215,14 +216,72 @@ fn invalid(e: truckbed_settings::SettingsError) -> ApiError {
     }
 }
 
-async fn load_saved(s: &SettingsAdmin) -> ApiResult<truckbed_settings::Settings> {
+/// 500 `config_unreadable`: the server's own config file can't be used, whatever the request
+/// asks. The message says where the file is broken and never what it has there, which can be a
+/// secret in the wrong place; the server log has the reason.
+fn unreadable(registry: &SettingsRegistry, e: &truckbed_settings::SettingsError) -> ApiError {
+    use truckbed_settings::SettingsError as E;
+    tracing::error!("the config file can't be used: {e}");
+    let place = match e {
+        E::Invalid { section, .. } => Some(format!("a value in [{section}] can't be used")),
+        E::Load(said) => toml_position(said).or_else(|| named_setting(registry, said)),
+        _ => None,
+    };
+    let place = place.unwrap_or_else(|| "the server log says why".into());
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "config_unreadable",
+        format!("the server's config file is broken: {place}"),
+    )
+}
+
+/// Where the TOML parser stopped, out of its message.
+fn toml_position(said: &str) -> Option<String> {
+    let (line, rest) = said
+        .strip_prefix("TOML parse error at line ")?
+        .split_once(", column ")?;
+    let column = rest.split(|c: char| !c.is_ascii_digit()).next()?;
+    let (line, column): (u32, u32) = (line.parse().ok()?, column.parse().ok()?);
+    Some(format!(
+        "it isn't valid TOML at line {line}, column {column}"
+    ))
+}
+
+/// The setting whose value doesn't fit, out of a message that ends in `for key
+/// "default.<section>.<key>" in <file>`. Only a name the registry has is taken, so nothing
+/// else of the message gets through.
+fn named_setting(registry: &SettingsRegistry, said: &str) -> Option<String> {
+    let (_, key) = said.rsplit_once(" for key \"")?;
+    let mut path = key.split_once('"')?.0.split('.').skip(1);
+    let (section, field) = (path.next()?, path.next());
+    let schema = registry.json_schema();
+    let section_schema = schema["properties"].get(section)?;
+    let known = field.filter(|field| section_schema["properties"].get(field).is_some());
+    Some(match known {
+        Some(field) => format!("the value of `{section}.{field}` can't be used"),
+        None => format!("[{section}] can't be used"),
+    })
+}
+
+/// Runs `read` on the settings registry and the config file; what it can't read there is
+/// [`unreadable`].
+async fn read_config<T: Send + 'static>(
+    s: &SettingsAdmin,
+    read: impl FnOnce(&SettingsRegistry, &FsPath) -> Result<T, truckbed_settings::SettingsError>
+    + Send
+    + 'static,
+) -> ApiResult<T> {
     let registry = s.registry.clone();
     let path = s.config_file.clone();
-    tokio::task::spawn_blocking(move || registry.load(Some(&path)))
-        .await
-        .map_err(ApiError::internal)?
-        .map(|l| l.settings)
-        .map_err(invalid)
+    tokio::task::spawn_blocking(move || {
+        read(&registry, &path).map_err(|e| unreadable(&registry, &e))
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+async fn load_saved(s: &SettingsAdmin) -> ApiResult<truckbed_settings::Settings> {
+    read_config(s, |registry, path| Ok(registry.load(Some(path))?.settings)).await
 }
 
 /// Puts settings that apply without a restart into effect (the sign-in policy, the
@@ -334,9 +393,9 @@ async fn audit(
 #[utoipa::path(get, path = "/settings", tag = "settings",
     responses(
         (status = 200, body = SettingsView),
-        (status = 400, description = "`invalid_settings`: the config file can't be read", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role has no settings area", body = truckbed_core::ApiErrorBody),
+        (status = 500, description = "`config_unreadable`: the server's config file is broken, and the `message` says where", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn get_settings(
@@ -368,6 +427,7 @@ pub async fn get_settings(
         (status = 403, description = "Your role doesn't have the section's settings area", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 412, description = "Changed by someone else since it was loaded", body = truckbed_core::ApiErrorBody),
+        (status = 500, description = "`config_unreadable`: the server's config file is broken, and the `message` says where", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn put_section(
@@ -463,6 +523,7 @@ pub async fn audit_log(
         (status = 200, description = "truckbed-settings.toml", content_type = "application/toml"),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role has no settings area", body = truckbed_core::ApiErrorBody),
+        (status = 500, description = "`config_unreadable`: the server's config file is broken, and the `message` says where", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn export(State(state): State<AppState>, AnyArea(user): AnyArea) -> ApiResult<Response> {
@@ -479,20 +540,18 @@ pub async fn export(State(state): State<AppState>, AnyArea(user): AnyArea) -> Ap
         state.server_name,
         truckbed_core::SERVER_VERSION
     );
-    let registry = s.registry.clone();
-    let path = s.config_file.clone();
     let plugin_secret = plugins::export_secret(&state);
-    let text = tokio::task::spawn_blocking(move || {
+    let text = read_config(s, move |registry, path| {
+        // A file with a value the server can't use would be a backup no import takes.
+        registry.load(Some(path))?;
         registry.export(
-            &path,
-            &|section| scope.sees(&registry, section),
+            path,
+            &|section| scope.sees(registry, section),
             // A table without a field that may be shown is left out.
             &|id, field| !scope.plugins || plugin_secret(id, field),
         )
     })
-    .await
-    .map_err(ApiError::internal)?
-    .map_err(|e| ApiError::internal(e.to_string()))?;
+    .await?;
     let body = header_text + &text;
     Ok((
         [
@@ -508,22 +567,31 @@ pub async fn export(State(state): State<AppState>, AnyArea(user): AnyArea) -> Ap
 }
 
 /// Refuses a file with anything the caller couldn't save on its own page: 403 for a section
-/// outside their areas, and for plugins' tables without `manage_plugins`.
+/// outside their areas, and for plugins' tables without `manage_plugins`. Then 400 for a
+/// section this server doesn't have, in the words for a body's field no request has.
 fn check_import(
     s: &SettingsAdmin,
     user: &User,
     file: &BTreeMap<String, Map<String, Value>>,
 ) -> ApiResult<()> {
+    let mut unknown = None;
     for section in file.keys() {
         let allowed = match s.registry.area(section) {
             Some(area) => require_area(user, area),
             None if section == plugins::TABLE => require(user, Permission::ManagePlugins),
-            // Refused as unknown when the file is saved.
-            None => Ok(()),
+            None => {
+                unknown = unknown.or(Some(section));
+                continue;
+            }
         };
         allowed.map_err(|e| ApiError::forbidden(format!("[{section}]: {}", e.message())))?;
     }
-    Ok(())
+    match unknown {
+        None => Ok(()),
+        Some(section) => Err(ApiError::bad_request(format!(
+            "unknown field `{section}`: this request doesn't take it"
+        ))),
+    }
 }
 
 /// Applies an exported settings file: every value in it is saved; settings it doesn't
@@ -535,10 +603,11 @@ fn check_import(
 #[utoipa::path(post, path = "/settings/import", tag = "settings", request_body = ImportSettingsRequest,
     responses(
         (status = 200, body = SettingsView),
-        (status = 400, description = "Not a valid settings file, or `secret_required` as for `PUT /settings/{section}`", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "Not a valid settings file, one with a section this server doesn't have (the `message` names it), or `secret_required` as for `PUT /settings/{section}`", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The file has a section your role can't change", body = truckbed_core::ApiErrorBody),
-        (status = 404, description = "The file has a section this server doesn't know, or settings of a plugin it doesn't have", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "The file has settings of a plugin this server doesn't have", body = truckbed_core::ApiErrorBody),
+        (status = 500, description = "`config_unreadable`: the server's config file is broken, and the `message` says where", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "`settings_unavailable`, or `plugins_disabled`: the file has a plugin's settings and plugins are turned off", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn import(
@@ -611,6 +680,62 @@ pub async fn restart(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whatever the settings say of a broken file, the answer has a place in it at most.
+    #[test]
+    fn a_broken_config_file_is_never_quoted() {
+        use truckbed_settings::SettingsError as E;
+
+        #[derive(Default, Serialize, Deserialize, schemars::JsonSchema)]
+        #[serde(default)]
+        struct Demo {
+            /// A number.
+            count: u32,
+        }
+        impl truckbed_settings::SettingsSection for Demo {
+            const KEY: &'static str = "demo";
+            const TITLE: &'static str = "Demo";
+            const AREA: truckbed_core::model::SettingsArea =
+                truckbed_core::model::SettingsArea::Server;
+        }
+        let mut registry = SettingsRegistry::new();
+        registry.register::<Demo>();
+
+        let log = "the server log says why";
+        let refused = E::Invalid {
+            section: "demo",
+            message: "`hunter2` is no number".into(),
+        };
+        let load = |said: &str| E::Load(said.into());
+        for (error, place) in [
+            (refused, "a value in [demo] can't be used"),
+            (
+                load("TOML parse error at line 3, column 14: hunter2: in x.toml TOML file"),
+                "it isn't valid TOML at line 3, column 14",
+            ),
+            (load("TOML parse error at line hunter2, column 1"), log),
+            (
+                load("found string \"hunter2\" for key \"default.demo.count\" in x.toml"),
+                "the value of `demo.count` can't be used",
+            ),
+            (
+                load("found hunter2 for key \"default.demo.hunter2\" in x.toml"),
+                "[demo] can't be used",
+            ),
+            (
+                load("found x for key \"default.hunter2.count\" in x.toml"),
+                log,
+            ),
+            (load("hunter2"), log),
+            (E::File("hunter2".into()), log),
+            (E::Io(std::io::Error::other("hunter2")), log),
+        ] {
+            let answer = unreadable(&registry, &error);
+            assert_eq!(answer.code(), "config_unreadable");
+            let message = format!("the server's config file is broken: {place}");
+            assert_eq!(answer.message(), message, "{error}");
+        }
+    }
 
     #[test]
     fn if_match_compares_the_version() {

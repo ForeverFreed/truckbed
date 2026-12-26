@@ -60,9 +60,9 @@ async fn a_file_covers_the_callers_areas() {
         let message = refused(&import(&h, &sam, file).await, file);
         assert!(message.contains(named), "{file}: {message}");
     }
-    // One this server doesn't know is still said to be unknown.
+    // One this server doesn't know is not said to be another role's.
     let r = import(&h, &sam, "[library]\nvalue = 9\n[kitchen]\nx = 1\n").await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text());
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
     assert_eq!(saved(&h), before, "nothing was written");
     assert_eq!(entries(&h, &admin).await, logged, "nothing was logged");
 
@@ -267,4 +267,86 @@ async fn a_changed_mail_server_asks_for_the_password_again() {
     let r = import(&h, &admin, file).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     assert_eq!(password().as_deref(), Some("file"));
+}
+
+/// A section the server doesn't have is a field the request doesn't take, by its name. A
+/// section outside the caller's areas in the same file is still said first.
+#[tokio::test]
+async fn a_section_nobody_knows_is_refused_by_its_name() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let sam = holder(&h, &admin, "sam", &["library"], &[]).await;
+    for file in [
+        "[library]\nvalue = 9\n[kitchen]\nx = 1\n",
+        "[kitchen]\n",
+        "[kitchen]\nx = 1\n[pantry]\nx = 1\n[library]\nvalue = 9\n",
+    ] {
+        for token in [&admin, &sam] {
+            let r = import(&h, token, file).await;
+            let body = r.json_at(StatusCode::BAD_REQUEST);
+            let field = json!({
+                "code": "bad_request",
+                "message": "unknown field `kitchen`: this request doesn't take it",
+            });
+            assert_eq!(body, field, "{file}");
+        }
+    }
+    let both = "[kitchen]\nx = 1\n[server]\nvalue = 9\n";
+    let message = refused(&import(&h, &sam, both).await, both);
+    assert!(message.contains("[server]"), "{message}");
+    assert_eq!(saved(&h), "", "nothing was written");
+    assert_eq!(entries(&h, &admin).await, 0, "nothing was logged");
+}
+
+/// A config file somebody broke while the server runs is no fault of the request: every route
+/// that reads it says so alike, and where, without what the file has there.
+#[tokio::test]
+async fn a_broken_config_file_is_the_servers_error_and_says_where() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let r = import(&h, &admin, "[library]\nvalue = 1\n").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let good = saved(&h);
+    let change = json!({"value": 2});
+    let file = json!({"toml": "[library]\nvalue = 2\n"});
+    for (broken, place) in [
+        (
+            &b"[library]\nvalue = 1\n[email]\nsmtp_password = hunter2\n"[..],
+            "line 4, column 17",
+        ),
+        (b"[library]\nvalue = \"hunter2\"\n", "`library.value`"),
+        (
+            b"[email]\nsmtp_password = [\"hunter2\"]\n",
+            "`email.smtp_password`",
+        ),
+        (b"library = \"hunter2\"\n", "[library]"),
+        // Not text at all.
+        (b"# hunter2 \xff\n", "the server log says"),
+    ] {
+        std::fs::write(&h.config_file, broken).unwrap();
+        let what = String::from_utf8_lossy(broken);
+        let answers = [
+            h.get("/api/v1/settings", Some(&admin)).await,
+            h.get(EXPORT, Some(&admin)).await,
+            h.put("/api/v1/settings/library", Some(&admin), change.clone())
+                .await,
+            h.post(IMPORT, Some(&admin), file.clone()).await,
+        ];
+        for answer in &answers {
+            let body = answer.json_at(StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(body["code"], "config_unreadable", "{what}: {body}");
+            let message = body["message"].as_str().unwrap();
+            assert!(message.contains(place), "{what}: {message}");
+            assert!(!message.contains("hunter2"), "{what}: {message}");
+            assert_eq!(body, answers[0].json(), "{what}: all say the same");
+        }
+        assert_eq!(std::fs::read(&h.config_file).unwrap(), broken, "{what}");
+    }
+
+    // Mended, it is read again.
+    std::fs::write(&h.config_file, good).unwrap();
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json_ok();
+    assert_eq!(view["values"]["library"]["value"], 1);
+    let export = h.get(EXPORT, Some(&admin)).await;
+    assert_eq!(export.status, StatusCode::OK, "{}", export.text());
 }

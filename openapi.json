@@ -8754,16 +8754,6 @@
               }
             }
           },
-          "400": {
-            "description": "`invalid_settings`: the config file can't be read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
-          },
           "401": {
             "content": {
               "application/json": {
@@ -8775,6 +8765,16 @@
           },
           "403": {
             "description": "Your role has no settings area",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
             "content": {
               "application/json": {
                 "schema": {
@@ -8912,6 +8912,16 @@
               }
             }
           },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`settings_unavailable`",
             "content": {
@@ -8954,7 +8964,7 @@
             }
           },
           "400": {
-            "description": "Not a valid settings file, or `secret_required` as for `PUT /settings/{section}`",
+            "description": "Not a valid settings file, one with a section this server doesn't have (the `message` names it), or `secret_required` as for `PUT /settings/{section}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8983,7 +8993,17 @@
             }
           },
           "404": {
-            "description": "The file has a section this server doesn't know, or settings of a plugin it doesn't have",
+            "description": "The file has settings of a plugin this server doesn't have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
             "content": {
               "application/json": {
                 "schema": {
@@ -9101,6 +9121,16 @@
           },
           "412": {
             "description": "Changed by someone else since it was loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
             "content": {
               "application/json": {
                 "schema": {
