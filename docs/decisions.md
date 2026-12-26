@@ -458,10 +458,10 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-26*
 
-- **Decision** *(planned)*: `PATCH /me/preferences` takes only what changed and is the one way to save preferences; the whole-document `PUT` goes. A field in the request replaces the stored one, `null` puts it back to its default, and a field left out stays as it is. In the per-library views and the panels' open states, each library or panel is a field of its own.
+- **Decision:** `PATCH /me/preferences` takes only what changed and is the one way to save preferences. A field in the request replaces the stored one, `null` puts it back to its default, and a field left out stays as it is. In the per-library views and the panels' open states, each library or panel is a field of its own. A theme is checked against what the role allows whenever a request names one.
 - **Why:** preferences follow an account to every device, and a screen's copy can be days old. A client that sends the whole document overwrites what another device saved in between; reading the server's copy first only narrows the gap.
-- **One write** *(planned)*: the server reads the stored document, applies the request and saves it in one transaction, so two devices saving different fields at the same moment both land. The answer is the whole document, checked by the rules a whole document was.
-- **Rejected:** keeping `PUT` beside it. Two ways to the same data need the same checks twice, and nothing needs the old one before a first release.
+- **One write:** the server reads the stored document, applies the request and saves it in one transaction, so two devices saving different fields at the same moment both land. The answer is the whole document, checked by the rules a whole document was.
+- **Rejected:** a whole-document `PUT` beside it. Two ways to the same data need the same checks twice, and nothing needs one before a first release.
 
 ### Passkeys, TOTP and email libraries
 

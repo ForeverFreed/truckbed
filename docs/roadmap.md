@@ -395,10 +395,8 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Web UI logic (API hooks, player, platform, tooling)
 
 **Smaller**
-- **TS-047** (`apps/ui/src/lib/preferences.ts`). Decided, not built: a preference change fetches the server's copy, applies its one field and writes the whole object back, so two devices saving at the same moment can still overwrite each other. A field-level `PATCH /me/preferences` *(planned)* takes the place of the `PUT` ([decision](decisions.md#preferences-are-saved-field-by-field)).
 - **TS-048** (`apps/ui/src/components/Boundary.tsx`). Reported while fixing, not re-checked: the add-to-playlist menu is a lazy chunk inside cards and the bulk bar, and the profile picture lives in the account menu's chunk; when either can't be loaded the page is replaced by the reload message. A deferred piece that failed to load stays missing until the page is reloaded. Give the menu a boundary of its own, move the picture into a file of its own, and try the import again when the piece is next needed.
 - **TS-043** (`apps/ui/src/api/playback.ts`). `reportProgress` and `stopPlayback` call the typed client without `call()`, and `waitForRestart` (`api/live.ts`) and `playerEvents.ts` fetch `/health` themselves, beside the two fetches in `api/connection.ts`, so their failures skip the shared error and reachability handling. Route them through `call()` or one health helper, keeping `keepalive` where the page is closing.
-- **TS-044** (`apps/ui/src/lib/webauthn.ts`). The WebAuthn options are cast through `unknown`. Type the options in the Rust schema.
 
 ### Web UI screens (components, CSS, copy, accessibility)
 
@@ -421,6 +419,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-080** (`apps/ui/src/components/AppShell.tsx`). Reported while fixing, not re-checked: the account menu loads after the top bar and moves the controls beside it, also from under a press.
 - **UI-081** (`apps/ui/src/routes/Item.tsx`, `apps/ui/src/components/MediaCard.tsx`, `apps/ui/src/components/BulkBar.tsx`). The add-to-playlist dialog's code that can't be loaded any more replaces the whole page with the reload error. Host it in `Requested`, as the Fix match dialog is.
 - **UI-082** (`apps/ui/src/player`). Reported while fixing, not re-checked: when a lower quality is refused on a full server (503), the player stood still for about 26 s before it went back to the repackaged quality. Read what the engine does with a refused quality first.
+- **UI-083** (`apps/ui/src/components/DataTable.tsx`, `apps/ui/tests/player.spec.ts`). Failed once in a narrowed run and passed 10 of 10 alone, cause not found: on Server → Activity at lg, after five more columns were switched on, the column chooser's last entry was outside the viewport (`locator.click`: "element is outside of the viewport", in "the Activity table shows a direct play's state and device"). Make it happen at will first: a table as wide and as full as a whole run leaves it.
 
 **Polish**
 - **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter, so mis-indented blocks and uneven wrapping come back. Choose one (and its line width: the code wraps at about 170 columns today), reformat once, and run its check in the UI lint.
