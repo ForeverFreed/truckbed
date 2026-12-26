@@ -110,7 +110,7 @@ A conversion is one video being converted, however many qualities of it are enco
 counts against the processor's cap or the graphics card's by the encoder it starts with; if
 the card fails on it and it carries on on the processor, it keeps the slot it started with.
 Playing a file as it is doesn't count, and a repackaged (remuxed) one only while a lower
-quality of it is encoded.
+quality of it is played.
 
 When every slot of a kind is taken, the next video of that kind is refused (the player says
 so and can try again), even when the other kind has room: TruckBed doesn't move a conversion
@@ -119,8 +119,8 @@ is in use, all new conversions are the card's, so `max_cpu_transcodes` only matt
 one. The per-person cap counts both kinds together.
 
 A paused playback keeps its conversion, though its encoder stops, so playing on never waits
-for a free one. (A repackaged file played in a lower quality is the exception: it gives its
-conversion back when that encoder stops, and needs a free one to go on in that quality.)
+for a free one. A repackaged file played in a lower quality keeps its conversion the same
+way, and gives it back about half a minute after the player is on the repackaged quality again.
 `playback.paused_timeout_minutes` (default 0, no limit) ends playbacks paused for longer; the
 viewer is told why and can carry on. Nothing else ends a paused playback while its player is
 open. When the player has gone (a crashed browser, a lost connection), the playback ends by
