@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 
 /** The page an email confirmation link opens (DESIGN.md §11.1), when the server is slow or failing. */
 

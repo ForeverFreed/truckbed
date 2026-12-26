@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import {
   BARE,
@@ -22,6 +22,7 @@ import {
 } from "./match";
 import { toast } from "./plugin-slots";
 import { Admin, forbidden, unique } from "./roles";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

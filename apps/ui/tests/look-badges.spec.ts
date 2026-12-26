@@ -1,6 +1,7 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { signIn, signInAs } from "./fixtures";
 import { expectContrast, MARK, paint, TEXT, themed, token } from "./look";
+import { test } from "./test";
 import { idle, opened, settled } from "./wait";
 
 /**

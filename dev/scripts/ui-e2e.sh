@@ -10,7 +10,8 @@
 #      time. The third, `firstrun` (`*.firstrun.spec.ts`), sets a server up through the UI: each
 #      of its projects gets a throwaway server of its own that nobody has set up, on the ports
 #      after the first server's. Every phase always runs; the script fails if one did, and says
-#      which.
+#      which. A phase on the shared server also fails when a playback is left there after it, and
+#      the script names each (its user, title and how it plays).
 # Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
 # built first; the server's license notices (dev/scripts/notices.sh) are added when missing.
 # Screenshots land in /state/screens/e2e; each phase's failures (traces, error
@@ -126,8 +127,11 @@ TOKEN="$(cat "$TMP/main/config/setup-token")"
 curl -sf -X POST "$BASE/api/v1/setup" -H 'content-type: application/json' \
     -d "{\"setupToken\":\"$TOKEN\",\"username\":\"$E2E_USER\",\"password\":\"$E2E_PASSWORD\",\"displayName\":\"E2E Admin\"}" >/dev/null
 JAR="$TMP/cookies"
-curl -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
-    -d "{\"username\":\"$E2E_USER\",\"password\":\"$E2E_PASSWORD\"}" >/dev/null
+sign_in() {
+    curl -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
+        -d "{\"username\":\"$E2E_USER\",\"password\":\"$E2E_PASSWORD\"}" >/dev/null
+}
+sign_in
 api() { curl -sf -b "$JAR" -H 'content-type: application/json' "$@"; }
 api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Movies\",\"kind\":\"movies\",\"paths\":[\"$MEDIA/movies\"]}" >/dev/null
 api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Shows\",\"kind\":\"shows\",\"paths\":[\"$MEDIA/tv\"]}" >/dev/null
@@ -178,11 +182,36 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
     # One phase: its projects, the run's arguments, its own results and JSON report
     # (apps/ui/playwright.config.ts reads E2E_PHASE).
     phase() {
-        local name="$1"
+        local name="$1" status=0
         shift
         rm -f "/state/playwright-report-$name.json"
-        E2E_PHASE="$name" "${CONFINE[@]}" pnpm --filter @truckbed/ui exec playwright test "$@" "${EMPTY_OK[@]}" "${ARGS[@]}" || return
-        [ "$(matched "$name")" -gt 0 ] || echo "no test in this phase matches: ${ARGS[*]}"
+        E2E_PHASE="$name" "${CONFINE[@]}" pnpm --filter @truckbed/ui exec playwright test "$@" "${EMPTY_OK[@]}" "${ARGS[@]}" || status=$?
+        [ "$status" -ne 0 ] || [ "$(matched "$name")" -gt 0 ] || echo "no test in this phase matches: ${ARGS[*]}"
+        # The first-run servers are thrown away with their one test.
+        [ "$name" = firstrun ] || nothing_plays "$name" || status=1
+        return "$status"
+    }
+    # Fails when a playback is left on the shared server, and names each: every playback ends with
+    # the test that started it (apps/ui/tests/test.ts), and one that doesn't can hold one of the
+    # server's four conversions, which the tests after it are then refused. Test users are named
+    # after their tests. A phase answers for what started since the last time this was asked.
+    PLAYS_SINCE=0
+    nothing_plays() {
+        local playing since="$PLAYS_SINCE"
+        PLAYS_SINCE="$(date +%s%3N)"
+        # A new sign-in: a test may have ended the admin's other sessions.
+        sign_in && playing="$(api "$BASE/api/v1/playback")" || { echo "couldn't ask the server what still plays after phase $1" >&2; return 1; }
+        node -e '
+            const [phase, since] = process.argv.slice(1);
+            const left = JSON.parse(process.argv[3]).filter((p) => p.startedAt >= Number(since));
+            if (left.length === 0) process.exit(0);
+            console.error(`${left.length} playback(s) left on the server after phase ${phase} (what ends one: apps/ui/tests/test.ts):`);
+            for (const p of left) {
+                const title = [p.seriesTitle, p.itemTitle].filter(Boolean).join(", ");
+                console.error(`  - user ${p.username}: ${title}, ${p.mode} (${p.rendition}), ${p.state}, started ${Math.round((Date.now() - p.startedAt) / 1000)} s ago`);
+            }
+            process.exit(1);
+        ' "$1" "$since" "$playing"
     }
     # How many tests a phase matched, from its JSON report (none without one).
     matched() {
@@ -220,7 +249,7 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
             echo "==> Playwright phase 3: firstrun (*.firstrun.spec.ts, servers nobody has set up)"
             { firstrun_servers && phase firstrun --project=firstrun --project=firstrun-xs --workers=1; } || failed+=(firstrun)
             if [ "${#failed[@]}" -gt 0 ]; then
-                echo "Playwright failed in phase(s): ${failed[*]}" >&2
+                echo "failed phase(s): ${failed[*]} (by a test, or by a playback left on the server: the end of each says)" >&2
                 exit 1
             fi
             if [ "$E2E_FULL_RUN" != 1 ] && [ "$(($(matched tiers) + $(matched alone) + $(matched firstrun)))" -eq 0 ]; then

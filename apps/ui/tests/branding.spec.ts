@@ -1,5 +1,6 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * Branding (DESIGN.md §5.1, §11.1): the app shell, the signed-out pages and the browser tab show

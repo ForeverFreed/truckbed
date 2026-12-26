@@ -1,5 +1,6 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import { signInAs } from "./fixtures";
+import { test } from "./test";
 import { idle } from "./wait";
 
 /** The numbers in a library's "More filters" (DESIGN.md §10): a field shows what filters the list. */

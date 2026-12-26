@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { signInAs } from "./fixtures";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /** "Create and add" is two requests: when only the first gets through, trying again finishes the job (DESIGN.md §6.6). */

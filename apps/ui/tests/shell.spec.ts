@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * App shell and navigation behavior (DESIGN.md §5): scroll comes back on Back, the sidebar

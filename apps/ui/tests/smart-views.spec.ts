@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { signInAs } from "./fixtures";
+import { test } from "./test";
 
 test("saving one smart view too many names the limit and keeps the name", async ({ page }, info) => {
   await signInAs(page, `view-limit-${info.project.name}`);

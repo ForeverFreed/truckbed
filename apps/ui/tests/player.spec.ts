@@ -1,7 +1,8 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, installFakeShell, leavePlayer, playDirect, sessionOf } from "./fakePlayer";
 import { openPlayer, setUp, showControls } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 import { idle } from "./wait";
 
 /**
@@ -914,7 +915,8 @@ const requestsSeen = async (page: Page) => expect(await page.evaluate(() => fetc
 /**
  * Plays the sample movie to its end in the browser's own engine, from 0:08: not from the start, so
  * starting over is told apart from starting where it did the first time. The stream is the
- * repackaged original alone, which takes none of the shared server's conversion slots.
+ * repackaged original alone, so it holds none of the shared server's conversions, as one that
+ * also has lower qualities would from its first segment on (test.ts).
  */
 async function playToEnd(page: Page, admin: APIRequestContext, username: string) {
   const movie = await setUp(page, username);

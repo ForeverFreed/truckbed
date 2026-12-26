@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { audit, trackErrors } from "./fixtures";
+import { test } from "./test";
 
 /**
  * What a new owner goes through: the Setup screen, the empty Home and the first library, on a

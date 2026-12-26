@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * Search fields have one clear button, the app's own (DESIGN.md §6.5): the browser's is hidden,

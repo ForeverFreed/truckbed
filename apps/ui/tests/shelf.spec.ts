@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { signInAs } from "./fixtures";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /** A shelf's arrow buttons (DESIGN.md §6.3) are for a mouse: elsewhere nobody sees them, so nobody may press them. */

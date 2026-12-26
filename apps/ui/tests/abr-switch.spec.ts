@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { setUp, showControls } from "./fixtures";
+import { test } from "./test";
 
 /**
  * ABR on top of a remux (docs/architecture.md, "Streaming and adaptive bitrate"): the sample MKV is

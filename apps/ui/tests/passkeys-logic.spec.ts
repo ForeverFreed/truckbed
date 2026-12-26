@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { components } from "@truckbed/api-client";
 import { createPasskey, getPasskey, PasskeyCancelled } from "../src/lib/webauthn";
+import { test } from "./test";
 
 /**
  * What the browser is asked for with the server's passkey options (src/lib/webauthn.ts), without a

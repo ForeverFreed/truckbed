@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
 import { openPlayer, showControls, signIn, signInAs } from "./fixtures";
 import { contrast, drawn, type Rgb } from "./look";
+import { test } from "./test";
 
 /**
  * What is drawn over the picture can be read whatever the picture is (DESIGN.md §4.1, §8). The

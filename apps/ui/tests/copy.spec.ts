@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./test";
 
 /**
  * Copy buttons on a server opened over plain HTTP by its address on the local network, where

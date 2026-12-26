@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 
 /**
  * My settings (DESIGN.md §11): something saved with a button that fails after its page was left

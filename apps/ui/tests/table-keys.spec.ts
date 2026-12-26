@@ -1,5 +1,6 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import { audit, signIn, signInAs } from "./fixtures";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

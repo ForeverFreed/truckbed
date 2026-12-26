@@ -1,6 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { onlineManager } from "@tanstack/react-query";
 import type { LibraryViewPrefs, UserPreferences } from "@truckbed/api-client";
 import type { Source } from "../src/api/eventStream";
@@ -11,6 +11,7 @@ import { keyedDebounce } from "../src/lib/debounce";
 import { preferencesChange } from "../src/lib/preferences";
 import type { Timers } from "../src/lib/timers";
 import { resolveBridge } from "../src/platform/bridge";
+import { test } from "./test";
 
 /**
  * The app's request and connection logic, without a page: it runs once, in the `logic` project

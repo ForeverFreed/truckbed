@@ -1,10 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { goBack } from "./back";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
 import { audit, setUp } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

@@ -88,6 +88,17 @@ export default tseslint.config(
     },
   },
   {
+    // Playwright's own `test` leaves what a test plays on the shared server.
+    files: ["tests/**/*.ts"],
+    ignores: ["tests/test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { paths: [{ name: "@playwright/test", importNames: ["test"], message: 'Take it from "./test" (tests/test.ts): there, what a test plays ends with the test.' }] },
+      ],
+    },
+  },
+  {
     // Holding a key or a finger down for a set time is the input itself, not a wait for the page.
     files: ["tests/dpad.spec.ts", "tests/touch.spec.ts"],
     rules: { "playwright/no-wait-for-timeout": "off" },

@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * What the app's pages say and keep in the history and the URL, the same at every layout tier

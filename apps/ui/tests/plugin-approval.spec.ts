@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 
 /**
  * Approving a plugin (DESIGN.md §11.2): everything it asks for is said in words, and what became
