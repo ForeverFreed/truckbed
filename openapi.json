@@ -1168,7 +1168,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Marks many items watched or unwatched. Carries on past items that fail and lists them.",
+        "summary": "Marks many items watched or unwatched, in one step: a request that fails has marked none.\nItems you can't see are left out and listed as failed.",
         "operationId": "bulk_played",
         "requestBody": {
           "content": {

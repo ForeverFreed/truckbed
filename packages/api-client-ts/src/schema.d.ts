@@ -391,7 +391,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Marks many items watched or unwatched. Carries on past items that fail and lists them. */
+        /**
+         * Marks many items watched or unwatched, in one step: a request that fails has marked none.
+         *     Items you can't see are left out and listed as failed.
+         */
         post: operations["bulk_played"];
         delete?: never;
         options?: never;

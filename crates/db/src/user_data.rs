@@ -1,5 +1,10 @@
 //! `user_item_data`: per-user watch state.
 
+use std::collections::HashSet;
+
+use sqlx::{QueryBuilder, Sqlite, SqliteConnection};
+
+use crate::items::{json_ids, push_library_filter};
 use crate::{Db, Result, now_ms};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,42 +85,68 @@ pub async fn set_progress(
 /// Marks an item (and, for a series/season, every episode below it) played or unplayed.
 /// Episodes missing from disk keep the state they have.
 pub async fn set_played(db: &Db, user_id: i64, item_id: i64, played: bool) -> Result<()> {
-    let targets: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM items WHERE id = ? AND kind IN ('movie', 'episode')
-         UNION SELECT id FROM items
-               WHERE kind = 'episode' AND parent_id = ? AND missing_since IS NULL
-         UNION SELECT e.id FROM items e JOIN items s ON e.parent_id = s.id
-               WHERE e.kind = 'episode' AND s.parent_id = ? AND e.missing_since IS NULL",
-    )
-    .bind(item_id)
-    .bind(item_id)
-    .bind(item_id)
-    .fetch_all(db.pool())
-    .await?;
-    let now = now_ms();
-    let mut tx = db.pool().begin().await?;
-    for id in targets {
-        sqlx::query(
-            "INSERT INTO user_item_data (user_id, item_id, position_ms, played, play_count, last_played_at, updated_at)
-             VALUES (?, ?, 0, ?, ?, CASE WHEN ? THEN ? ELSE NULL END, ?)
-             ON CONFLICT (user_id, item_id) DO UPDATE SET
-                position_ms = 0,
-                played = excluded.played,
-                play_count = play_count + CASE WHEN excluded.played AND NOT played THEN 1 ELSE 0 END,
-                last_played_at = COALESCE(excluded.last_played_at, last_played_at),
-                updated_at = excluded.updated_at",
-        )
-        .bind(user_id)
-        .bind(id)
-        .bind(played)
-        .bind(i64::from(played))
-        .bind(played)
-        .bind(now)
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-    }
+    let mut connection = db.pool().acquire().await?;
+    set_played_on(&mut connection, user_id, &[item_id], played).await
+}
+
+/// [`set_played`] for each of `item_ids` that is in one of `libraries` (`None`: any) and not
+/// missing from disk, in one transaction: they are all marked or none is. Returns the ids of
+/// those; the other ids are left alone.
+pub async fn set_played_all(
+    db: &Db,
+    user_id: i64,
+    libraries: Option<&[i64]>,
+    item_ids: &[i64],
+    played: bool,
+) -> Result<HashSet<i64>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT i.id FROM items i
+         WHERE i.missing_since IS NULL AND i.id IN (SELECT value FROM json_each(",
+    );
+    qb.push_bind(json_ids(item_ids)?).push("))");
+    push_library_filter(&mut qb, libraries);
+    let seen: Vec<i64> = qb.build_query_scalar().fetch_all(&mut *tx).await?;
+    set_played_on(&mut tx, user_id, &seen, played).await?;
     tx.commit().await?;
+    Ok(seen.into_iter().collect())
+}
+
+/// Marks the movies and episodes among `item_ids`, and every episode on disk below the
+/// others, in one statement.
+async fn set_played_on(
+    connection: &mut SqliteConnection,
+    user_id: i64,
+    item_ids: &[i64],
+    played: bool,
+) -> Result<()> {
+    // `WHERE true` keeps SQLite from reading `ON CONFLICT` as a join's condition.
+    sqlx::query(
+        "WITH wanted AS (SELECT value AS id FROM json_each(?1))
+         INSERT INTO user_item_data (user_id, item_id, position_ms, played, play_count, last_played_at, updated_at)
+         SELECT ?2, id, 0, ?3, ?3, CASE WHEN ?3 THEN ?4 END, ?4 FROM (
+             SELECT id FROM items
+                 WHERE id IN (SELECT id FROM wanted) AND kind IN ('movie', 'episode')
+             UNION SELECT id FROM items
+                 WHERE parent_id IN (SELECT id FROM wanted)
+                   AND kind = 'episode' AND missing_since IS NULL
+             UNION SELECT e.id FROM items s JOIN items e ON e.parent_id = s.id
+                 WHERE s.parent_id IN (SELECT id FROM wanted)
+                   AND e.kind = 'episode' AND e.missing_since IS NULL
+         ) WHERE true
+         ON CONFLICT (user_id, item_id) DO UPDATE SET
+            position_ms = 0,
+            played = excluded.played,
+            play_count = play_count + CASE WHEN excluded.played AND NOT played THEN 1 ELSE 0 END,
+            last_played_at = COALESCE(excluded.last_played_at, last_played_at),
+            updated_at = excluded.updated_at",
+    )
+    .bind(json_ids(item_ids)?)
+    .bind(user_id)
+    .bind(played)
+    .bind(now_ms())
+    .execute(connection)
+    .await?;
     Ok(())
 }
 
@@ -205,5 +236,65 @@ mod tests {
         );
         set_played(&db, user, movie, false).await.unwrap();
         assert!(!get(&db, user, movie).await.unwrap().played);
+    }
+
+    /// A series and a season stand for their episodes on disk; an id the account can't see
+    /// marks nothing, not even what is below it.
+    #[tokio::test]
+    async fn many_are_marked_where_the_account_sees_them() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", BuiltinRole::Default).await;
+        let films = test_support::library(&db, LibraryKind::Movies).await;
+        let shows = test_support::library(&db, LibraryKind::Shows).await;
+        let add = async |lib: i64, parent_id: Option<i64>, kind: ItemKind, name: &str| {
+            let item = ScannedItem {
+                parent_id,
+                ..test_support::scanned(lib, kind, name, name)
+            };
+            upsert_scanned(&db, &item).await.unwrap().0
+        };
+        let film = add(films, None, ItemKind::Movie, "film").await;
+        let show = add(shows, None, ItemKind::Series, "show").await;
+        let season = add(shows, Some(show), ItemKind::Season, "season").await;
+        let one = add(shows, Some(season), ItemKind::Episode, "one").await;
+        let two = add(shows, Some(season), ItemKind::Episode, "two").await;
+        let lost = add(shows, Some(season), ItemKind::Episode, "lost").await;
+        sqlx::query("UPDATE items SET missing_since = 1 WHERE id = ?")
+            .bind(lost)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let played = async || {
+            let mut all = Vec::new();
+            for id in [film, show, season, one, two, lost] {
+                if get(&db, user, id).await.unwrap().played {
+                    all.push(id);
+                }
+            }
+            all
+        };
+        let mark = async |libraries: Option<&[i64]>, ids: &[i64], played: bool| {
+            let marked = set_played_all(&db, user, libraries, ids, played).await;
+            let mut marked: Vec<i64> = marked.unwrap().into_iter().collect();
+            marked.sort_unstable();
+            marked
+        };
+        let all = [film, show, season, one, lost, 999];
+
+        assert!(mark(Some(&[]), &all, true).await.is_empty());
+        assert!(mark(None, &[], true).await.is_empty());
+        assert_eq!(played().await, [0; 0]);
+        assert_eq!(mark(Some(&[films]), &all, true).await, [film]);
+        assert_eq!(played().await, [film]);
+        assert_eq!(mark(None, &all, true).await, [film, show, season, one]);
+        assert_eq!(played().await, [film, one, two]);
+        for id in [film, one, two] {
+            let count = get(&db, user, id).await.unwrap().play_count;
+            assert_eq!(count, 1, "named in several ways, or marked already: {id}");
+        }
+        assert_eq!(mark(Some(&[shows]), &[season], false).await, [season]);
+        assert_eq!(played().await, [film]);
+        let kept = get(&db, user, one).await.unwrap();
+        assert!(kept.play_count == 1 && kept.last_played_at.is_some());
     }
 }

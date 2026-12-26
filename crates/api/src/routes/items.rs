@@ -954,7 +954,8 @@ fn failure(id: i64, e: &ApiError) -> BulkFailure {
     }
 }
 
-/// Marks many items watched or unwatched. Carries on past items that fail and lists them.
+/// Marks many items watched or unwatched, in one step: a request that fails has marked none.
+/// Items you can't see are left out and listed as failed.
 #[utoipa::path(post, path = "/items/bulk/played", tag = "playback", request_body = BulkPlayedRequest,
     responses(
         (status = 200, body = BulkResult),
@@ -968,12 +969,25 @@ pub async fn bulk_played(
     Json(req): Json<BulkPlayedRequest>,
 ) -> ApiResult<Json<BulkResult>> {
     bulk_limit(&req.ids)?;
+    let scope = AppState::library_filter(&current.user);
+    let user_id = current.user.id;
+    let marked =
+        user_data::set_played_all(&state.db, user_id, scope.as_deref(), &req.ids, req.played)
+            .await?;
     let mut result = BulkResult::default();
     for id in req.ids {
-        match set_played(&state, &current, id, req.played).await {
-            Ok(_) => result.succeeded.push(id),
-            Err(e) => result.failed.push(failure(id, &e)),
+        if !marked.contains(&id) {
+            result
+                .failed
+                .push(failure(id, &ApiError::not_found("item")));
+            continue;
         }
+        state.bus.publish(Event::ItemPlayed {
+            user_id,
+            item_id: id,
+            played: req.played,
+        });
+        result.succeeded.push(id);
     }
     Ok(Json(result))
 }
