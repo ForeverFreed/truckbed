@@ -446,6 +446,21 @@ const GUARDED: &[(&str, &str, Permission)] = &[
         "/api/v1/items/bulk/refresh",
         Permission::ManageLibraries,
     ),
+    (
+        "GET",
+        "/api/v1/items/{id}/match/candidates",
+        Permission::ManageLibraries,
+    ),
+    (
+        "PUT",
+        "/api/v1/items/{id}/match",
+        Permission::ManageLibraries,
+    ),
+    (
+        "DELETE",
+        "/api/v1/items/{id}/match",
+        Permission::ManageLibraries,
+    ),
     ("GET", "/api/v1/settings", Permission::ManageSettings),
     (
         "PUT",
