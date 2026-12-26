@@ -11,8 +11,6 @@ import s from "./ProfileMenu.module.css";
 import { Relay } from "./Relay";
 import type { ControlProps } from "./Tooltip";
 
-export { Avatar } from "./AccountButton";
-
 /**
  * The account menu in the top bar (desktop/tablet): where My settings lives, the Server area
  * for a role that manages something, and Activity for one that manages users or libraries

@@ -14,6 +14,7 @@ import {
   useUpdateMe,
   useUpdatePreferences,
 } from "@/api/queries";
+import { Avatar } from "@/components/AccountButton";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/Dialog";
@@ -21,7 +22,6 @@ import { Field, FormError, TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { LanguageDefaultsFields, NO_LANGUAGES } from "@/components/LanguageDefaultsFields";
 import { Page, Section } from "@/components/Page";
-import { Avatar } from "@/components/ProfileMenu";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";

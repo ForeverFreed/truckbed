@@ -35,7 +35,7 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
   - **Long lists** are virtualized.
   - **Size budgets** (`apps/ui/scripts/check-budget.mjs`) are [report-only](docs/decisions.md#size-budgets-are-report-only): read the numbers, but don't trade features or React Compiler memoization for them. The script's Chromium 85 CSS guards still fail the build.
   - **Initial chunk.** `Home`, `ProfileMenu`, `Toaster` and the Radix tooltip implementation are deferred with `lazy()` + `Suspense`. Don't statically import them from the app entry or shell.
-  - **Deferred pieces stay usable.** `Tooltip` renders its control beside its deferred implementation, so the control stays one element when the code arrives, and the toast store retains early messages.
+  - **Deferred pieces stay usable.** `Tooltip` and `AccountButton` render their control beside the deferred implementation, so the control stays one element when the code arrives, and the toast store retains early messages.
 - **Platforms:** Linux first (x86_64 + aarch64), Windows must build and pass its tests. Wrap Unix-only code in `#[cfg(unix)]` with a Windows fallback.
 - **Media in tests:** synthetic only (`dev/truckbed gen-media`). Never commit real media.
 

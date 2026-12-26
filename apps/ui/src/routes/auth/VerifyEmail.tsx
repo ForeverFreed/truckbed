@@ -36,9 +36,7 @@ export default function VerifyEmail({ signedInAlready = false }: { signedInAlrea
         if (!active) return;
         setResult(r);
         if (r === "signedIn") void navigate("/", { replace: true });
-        // The account has a new address. Signed out there is nothing to refresh, and `App` takes
-        // the signed-out pages away while it asks who is signed in: this one would come back,
-        // confirm from memory and ask again, without end.
+        // The account has a new address. Signed out there is nothing to refresh.
         else if (signedInAlready) void qc.invalidateQueries({ queryKey: keys.me });
       },
       (e: unknown) => active && setError(e),

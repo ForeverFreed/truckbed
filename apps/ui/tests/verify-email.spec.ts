@@ -38,8 +38,7 @@ test("signed out, the confirmation stays on the page until its link is followed"
   const confirming = await hold(page, "**/api/v1/auth/verify-email", "POST");
   await page.goto("/verify-email?token=stays");
   await expect.poll(() => confirming.asked.length).toBe(1);
-  // The app knows that nobody is signed in. While it asks that again, no signed-out page shows, so
-  // the question stays unanswered: a page that asked it would be gone for good.
+  // The app knows that nobody is signed in. Confirming an address gives it no reason to ask again.
   const whoAmI = await hold(page, "**/api/v1/auth/me");
   confirming.release((route) => route.fulfill({ status: 204, body: "" }));
   await expect(page.getByRole("heading", { name: "Email address confirmed" })).toBeVisible();

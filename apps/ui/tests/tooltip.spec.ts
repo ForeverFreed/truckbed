@@ -95,11 +95,9 @@ test("a focused control keeps the focus when the tooltip's code is gone", async 
   await expect(page.getByRole("dialog", { name: "Server problems" })).toBeVisible();
 });
 
-test("a press that is under way when the tooltip's code arrives reaches the control, and leaves no tooltip", async ({ page }, info) => {
+test("a press that is under way when the tooltip's code arrives reaches the control, and leaves no tooltip", async ({ page }) => {
   const { streamStarts, codeArrives } = await open(page);
   await streamStarts();
-  // The bar is complete: what else arrives in it moves the button away from under the press.
-  if (info.project.name !== "xs") await expect(page.getByRole("banner").getByRole("button", { name: /^Account: / })).toBeVisible();
   await settled(page);
   const box = (await problems(page).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

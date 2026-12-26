@@ -1,17 +1,12 @@
 import { Tooltip as T } from "radix-ui";
-import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useRef, useState, type ReactNode } from "react";
 import { usePortalContainer } from "./portal";
+import { Relay } from "./Relay";
 import type { ControlProps } from "./Tooltip";
 import s from "./Tooltip.module.css";
 
 /** Whether `el` has the focus and shows it, which a click doesn't make it do. Chromium 85 can't tell, and shows every focus. */
 const showsFocus = (el: HTMLElement) => el === document.activeElement && (!CSS.supports("selector(:focus-visible)") || el.matches(":focus-visible"));
-
-/** Stands in for the control in Radix's trigger, and hands what Radix gives it to the real one, which `Tooltip` renders. */
-function Relay({ onControl, ...props }: ControlProps & { onControl: (props: ControlProps) => void }) {
-  useLayoutEffect(() => onControl(props), [onControl, props]);
-  return null;
-}
 
 /**
  * Loaded after first paint by Tooltip.tsx (the JS budget). Each tooltip carries its own
