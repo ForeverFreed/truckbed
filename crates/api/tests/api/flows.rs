@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::common::{Harness, SETUP_TOKEN, direct, role, start, user, wait_for};
+use crate::contract::file_answers;
 use crate::direct_play::film_on_disk;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -870,6 +871,23 @@ async fn hls_urls(h: &Harness, token: &str, info: &Value) -> Vec<String> {
     );
     let files = ["index.m3u8", "init.mp4", "0.m4s"].map(|name| format!("{folder}{name}"));
     [master_url.to_owned()].into_iter().chain(files).collect()
+}
+
+/// The init segment and the segments of a conversion are files like the others.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_files_answer_ranges_and_conditions() {
+    let s = Samples::new().await;
+    let one = s.find("Test Pattern One");
+    let body = json!({"capabilities": browser_caps(), "forceTranscode": true});
+    let info = s.play(one, &s.guest, body).await;
+    let urls = hls_urls(&s.h, &s.guest, &info).await;
+    let files: Vec<_> = urls.iter().filter(|u| !u.ends_with(".m3u8")).collect();
+    assert_eq!(files.len(), 2, "{urls:?}");
+    for uri in files {
+        file_answers(&s.h, &s.guest, uri).await;
+    }
+    s.h.state.transcoder.stop_all().await;
 }
 
 /// Managing users is about playbacks, not about what they play: the Admin role itself gets

@@ -6894,19 +6894,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
             /** @description Image subtitles can't be converted */
             422: {
@@ -6995,19 +6999,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
         };
     };
@@ -7748,19 +7756,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
         };
     };
@@ -10694,19 +10706,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
             /** @description Not ready in time; retry */
             503: {

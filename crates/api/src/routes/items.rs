@@ -7,7 +7,6 @@ use axum::extract::{FromRequest, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind, MatchSource, Permission, PlayMode, PlaybackState};
@@ -622,8 +621,8 @@ fn bucket(width: u32) -> u32 {
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
-        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
-        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
+        (status = 412, description = "`precondition_failed`: the file isn't the version a condition in the headers asks for", body = truckbed_core::ApiErrorBody),
+        (status = 416, description = "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn image(
     State(state): State<AppState>,
@@ -718,15 +717,40 @@ fn resize(src: &FsPath, dst: &FsPath, width: u32, keep_png: bool) -> Result<(), 
     result
 }
 
+/// Answers with the file at `path`, or as much of it as the request's headers ask for. The
+/// file service answers what it can't serve without a body: here that is an [`ApiError`].
 pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response> {
     let response = ServeFile::new(path)
-        .oneshot(request)
+        .try_call(request)
         .await
         .map_err(ApiError::internal)?;
-    if response.status() == StatusCode::NOT_FOUND {
-        return Err(ApiError::not_found("file"));
+    let refused = |code, message| {
+        // What a client needs to ask again: the file's length and version.
+        let mut error = ApiError::new(response.status(), code, message);
+        for name in [
+            header::CONTENT_RANGE,
+            header::ACCEPT_RANGES,
+            header::ETAG,
+            header::LAST_MODIFIED,
+        ] {
+            if let Some(value) = response.headers().get(&name) {
+                error = error.with_header(name, value.clone());
+            }
+        }
+        error
+    };
+    match response.status() {
+        StatusCode::NOT_FOUND => Err(ApiError::not_found("file")),
+        StatusCode::PRECONDITION_FAILED => Err(refused(
+            "precondition_failed",
+            "the file isn't the version this request asks for",
+        )),
+        StatusCode::RANGE_NOT_SATISFIABLE => Err(refused(
+            "range_not_satisfiable",
+            "ask for one range that is in the file",
+        )),
+        _ => Ok(response.map(Body::new).into_response()),
     }
-    Ok(response.map(Body::new).into_response())
 }
 
 /// The original media file, for direct play. Supports HTTP range requests (seeking). Use the
@@ -742,8 +766,8 @@ pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResu
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, description = "No such item or file, or no live direct-play session of the caller for it", body = truckbed_core::ApiErrorBody),
-        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
-        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
+        (status = 412, description = "`precondition_failed`: the file isn't the version a condition in the headers asks for", body = truckbed_core::ApiErrorBody),
+        (status = 416, description = "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn stream(
     State(state): State<AppState>,

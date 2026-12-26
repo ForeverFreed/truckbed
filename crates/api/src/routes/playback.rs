@@ -617,8 +617,8 @@ pub async fn master(
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
-        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
-        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
+        (status = 412, description = "`precondition_failed`: the file isn't the version a condition in the headers asks for", body = truckbed_core::ApiErrorBody),
+        (status = 416, description = "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "Not ready in time; retry", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn rendition_file(
@@ -826,8 +826,8 @@ pub async fn message_everyone(
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
-        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
-        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
+        (status = 412, description = "`precondition_failed`: the file isn't the version a condition in the headers asks for", body = truckbed_core::ApiErrorBody),
+        (status = 416, description = "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length", body = truckbed_core::ApiErrorBody),
         (status = 422, description = "Image subtitles can't be converted", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn subtitle(

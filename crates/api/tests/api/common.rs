@@ -17,14 +17,15 @@ use truckbed_api::state::SettingsAdmin;
 use truckbed_api::{AppState, AppStateInner, AuthConfig};
 use truckbed_auth::LoginLimiter;
 use truckbed_auth::mail::{Mailer, OutgoingEmail};
-use truckbed_core::model::StreamKind;
+use truckbed_core::model::{ImageKind, StreamKind};
 use truckbed_db::media::{self, MediaStream, ProbeResult};
-use truckbed_db::{Db, sqlx};
+use truckbed_db::{Db, images, sqlx};
 use truckbed_events::EventBus;
 use truckbed_library::{LibraryManager, MetadataRefresher, NoMetadata, ScanOptions};
 use truckbed_metadata::tmdb::TmdbClient;
 use truckbed_metadata::{MetadataOptions, MetadataService};
 use truckbed_settings::SettingsRegistry;
+use truckbed_transcode::subtitles::{self, SubtitleKey};
 use wiremock::MockServer;
 
 pub const SETUP_TOKEN: &str = "test-setup-token";
@@ -611,6 +612,53 @@ pub async fn movie(h: &Harness, title: &str) -> (i64, i64) {
     .await
     .unwrap();
     (lib, item)
+}
+
+/// Puts everything the server serves of a movie behind it: a media file that holds `content`,
+/// a poster, and a subtitle that is converted already, so that serving it runs no ffmpeg.
+/// Returns the ids of the media file and of the subtitle.
+pub async fn with_files(h: &Harness, movie: i64, content: &[u8]) -> (i64, i64) {
+    let db = &h.state.db;
+    let named = |extension: &str| h.media.path().join(format!("{movie}.{extension}"));
+    let media = named("mp4");
+    tokio::fs::write(&media, content).await.unwrap();
+    let file: i64 =
+        sqlx::query_scalar("UPDATE media_files SET path = ? WHERE item_id = ? RETURNING id")
+            .bind(media.to_str().unwrap())
+            .bind(movie)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    let poster = named("png");
+    image::RgbImage::new(4, 4).save(&poster).unwrap();
+    let path = poster.to_str().unwrap();
+    images::set_image(db, movie, ImageKind::Poster, path, "local")
+        .await
+        .unwrap();
+    let srt = named("srt");
+    tokio::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+        .await
+        .unwrap();
+    let subtitle: i64 = sqlx::query_scalar(
+        "INSERT INTO external_subtitles (file_id, path, codec) VALUES (?, ?, 'subrip') RETURNING id",
+    )
+    .bind(file)
+    .bind(srt.to_str().unwrap())
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    let written = tokio::fs::metadata(&srt).await.unwrap().modified().unwrap();
+    let mtime = written
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let key = SubtitleKey::External(subtitle);
+    let cached = subtitles::cache_path(&h.state.subtitle_cache, file, key, mtime, "vtt");
+    tokio::fs::create_dir_all(cached.parent().unwrap())
+        .await
+        .unwrap();
+    tokio::fs::write(&cached, "WEBVTT\n").await.unwrap();
+    (file, subtitle)
 }
 
 /// A shows library with one series of two seasons, two episodes each, made out of order so

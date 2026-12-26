@@ -1,7 +1,7 @@
 //! API errors: a status code plus a stable, machine-readable code.
 
 use axum::Json;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use truckbed_core::ApiErrorBody;
 
@@ -10,6 +10,8 @@ pub struct ApiError {
     status: StatusCode,
     body: ApiErrorBody,
     retry_after: Option<u64>,
+    /// Sent beside the body's own: see [`Self::with_header`].
+    headers: Vec<(HeaderName, HeaderValue)>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -23,7 +25,14 @@ impl ApiError {
                 message: message.into(),
             },
             retry_after: None,
+            headers: Vec::new(),
         }
+    }
+
+    /// The error, answered with this header too.
+    pub fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.headers.push((name, value));
+        self
     }
 
     /// The machine-readable code, e.g. `not_found`.
@@ -88,6 +97,7 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let mut response = (self.status, Json(self.body)).into_response();
+        response.headers_mut().extend(self.headers);
         if let Some(secs) = self.retry_after
             && let Ok(v) = HeaderValue::from_str(&secs.to_string())
         {

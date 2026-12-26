@@ -9,11 +9,10 @@ use std::fmt::Write as _;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use truckbed_api::playbacks::{NewPlayback, Playbacks};
-use truckbed_core::model::{ImageKind, PlayMode};
-use truckbed_db::{images, items, playlists, sqlx, views};
-use truckbed_transcode::subtitles::{self, SubtitleKey};
+use truckbed_core::model::PlayMode;
+use truckbed_db::{items, playlists, sqlx, views};
 
-use crate::common::{Harness, direct, movie, series, start, user};
+use crate::common::{Harness, direct, movie, series, start, user, with_files};
 
 /// An id nothing has.
 const NOTHING: i64 = 999_999;
@@ -527,53 +526,10 @@ async fn world() -> World {
     let (kid_id, kid) = user(&h, &admin, "kid", limited).await;
 
     // What the other library's movie has, so each route has something to give.
-    let media = h.media.path().join("Theirs.mp4");
-    tokio::fs::write(&media, b"their film").await.unwrap();
-    let file: i64 =
-        sqlx::query_scalar("UPDATE media_files SET path = ? WHERE item_id = ? RETURNING id")
-            .bind(media.to_str().unwrap())
-            .bind(theirs)
-            .fetch_one(db.pool())
-            .await
-            .unwrap();
-    let poster = h.media.path().join("poster.png");
-    image::RgbImage::new(4, 4).save(&poster).unwrap();
-    images::set_image(
-        db,
-        theirs,
-        ImageKind::Poster,
-        poster.to_str().unwrap(),
-        "local",
-    )
-    .await
-    .unwrap();
+    let (file, subtitle) = with_files(&h, theirs, b"their film").await;
     items::set_external_id(db, theirs, "tmdb", "603")
         .await
         .unwrap();
-    let srt = h.media.path().join("Theirs.en.srt");
-    tokio::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nHello\n")
-        .await
-        .unwrap();
-    let subtitle: i64 = sqlx::query_scalar(
-        "INSERT INTO external_subtitles (file_id, path, codec) VALUES (?, ?, 'subrip') RETURNING id",
-    )
-    .bind(file)
-    .bind(srt.to_str().unwrap())
-    .fetch_one(db.pool())
-    .await
-    .unwrap();
-    // Already converted, so that serving it runs no ffmpeg.
-    let written = tokio::fs::metadata(&srt).await.unwrap().modified().unwrap();
-    let mtime = written
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64;
-    let key = SubtitleKey::External(subtitle);
-    let cached = subtitles::cache_path(&h.state.subtitle_cache, file, key, mtime, "vtt");
-    tokio::fs::create_dir_all(cached.parent().unwrap())
-        .await
-        .unwrap();
-    tokio::fs::write(&cached, "WEBVTT\n").await.unwrap();
 
     let playlist_of = async |token: &str| {
         h.post("/api/v1/playlists", Some(token), json!({"name": "List"}))
