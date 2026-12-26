@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.67.
+> **Status:** Living document. Version 0.68.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -781,3 +781,4 @@ A change to a UI rule bumps the version at the top and adds a row: date, what ch
 | 2026-12-25 | v0.65: §6.5 nothing moves under a press; §13 a sticky bar never covers the control that has the focus | An error shown on blur moved the button that was being pressed, and the click was lost; the save bar hid the field being edited |
 | 2026-12-25 | v0.66: §8 the controls' 3s count from the last input; a finished title ends its playback | The controls hid 3s after they appeared, however recently the mouse had moved; a film left open on its last frame held a conversion |
 | 2026-12-25 | v0.67: §11 removing a passkey asks for the current password | For an account whose only second step is a passkey, one request from an open session turned two-step sign-in off |
+| 2026-12-25 | v0.68: §7.4 Fix match, a dialog on a movie's or series' page, and where a match came from | A wrong match could only be fixed on the server's disk, which the people who notice it often can't reach |

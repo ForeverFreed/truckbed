@@ -45,6 +45,7 @@ What works today:
 **Library**
 - Movie and TV libraries (series → seasons → episodes), watched for changes, with periodic rescans for NFS/SMB shares that don't report them. A scan fills in titles and artwork quickly; reading every file (ffprobe, the seek index) runs in the background and can be paused.
 - Metadata from local Kodi-style `.nfo` files and artwork first, then [TMDB](https://www.themoviedb.org/). Multiple versions of a title, chapters, commentary tracks and external subtitles are picked up.
+- Fix a wrong match from a title's page: search TMDB by title or id, pick the right entry, or go back to automatic matching.
 - Watch state and resume per user, "next episode", and audio and subtitle choices remembered per series. Default audio and subtitle languages per user, with a role's defaults for users who set none.
 - Libraries sort by title, date added, release date, rating, runtime, size or resolution, and group by genre. How many titles Continue watching shows, and how far back it looks, are server settings.
 - Playlists of movies and episodes per user, filled from any title's menu or a selection and played in order, with a per-role switch.
