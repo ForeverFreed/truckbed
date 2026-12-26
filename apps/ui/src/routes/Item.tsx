@@ -1,6 +1,6 @@
 import { itemImageUrl, type ChildItem, type ItemDetail, type ItemSummary, type MediaFile } from "@truckbed/api-client";
 import { Check, ChevronDown, Ellipsis, Play } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { isApiError } from "@/api/client";
@@ -335,9 +335,9 @@ function MoreMenu({ item }: { item: ItemDetail }) {
         {fixes && <MenuItem onSelect={() => setFixing(true)}>{t("item.fixMatch")}</MenuItem>}
       </Menu>
       {adding && (
-        <Suspense fallback={null}>
+        <Requested onGone={() => setAdding(false)}>
           <AddToPlaylist itemIds={[item.id]} title={item.title} onClose={() => setAdding(false)} />
-        </Suspense>
+        </Requested>
       )}
       {fixing && <MatchDialog item={item} onClose={() => setFixing(false)} />}
     </>

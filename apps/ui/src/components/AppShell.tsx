@@ -20,6 +20,7 @@ import { Link, NavigationType, NavLink, useLocation, useNavigate, useNavigationT
 import { usePluginPages } from "@/api/extensions";
 import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/api/queries";
 import { savedQueryParams } from "@/lib/libraryView";
+import { sayPartMissing } from "@/lib/chunkErrors";
 import { cx } from "@/lib/cx";
 import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
 import { useBrand } from "@/lib/branding";
@@ -29,17 +30,15 @@ import { useCan, useHolds, usePlaylistsOn } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { platform } from "@/platform";
 import type { ShellTab, ShellTabBar } from "@/platform/bridge";
+import { AccountButton } from "./AccountButton";
 import { Optional } from "./Boundary";
-import { Button, IconButton } from "./Button";
+import { IconButton } from "./Button";
 import { Icon } from "./Icon";
 import s from "./AppShell.module.css";
 import { ServerMark } from "./ServerMark";
 import { OfflineBanner } from "./States";
 import { Tooltip } from "./Tooltip";
 
-// Menus (Radix + floating-ui) load after first paint; the account menu is the shell's
-// only one. Its trigger appears as soon as this small chunk arrives.
-const ProfileMenu = lazy(() => import("./ProfileMenu").then((m) => ({ default: m.ProfileMenu })));
 // Secondary to first paint: the problems indicator (Radix popover, for any settings area) and the
 // live event stream load after the shell.
 const ProblemsIndicator = lazy(() => import("./ProblemsIndicator").then((m) => ({ default: m.ProblemsIndicator })));
@@ -83,16 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // The viewer asked for it, so its missing code is said (DESIGN.md §9); the page stays.
   const overlayGone = () => {
     closeOverlay();
-    import("./Toast").then(
-      ({ toast }) =>
-        toast({
-          title: t("states.outdatedTitle"),
-          description: t("states.outdatedBody"),
-          tone: "error",
-          action: { label: t("common.reload"), onClick: () => window.location.reload() },
-        }),
-      () => undefined, // Toasts are missing too.
-    );
+    sayPartMissing();
   };
 
   return (
@@ -305,6 +295,7 @@ function TopBar({ phone }: { phone: boolean }) {
         )}
       </nav>
       <div className={s.topActions}>
+        {/* The deferred piece comes first: it grows toward the breadcrumb, and moves nothing that is there (DESIGN.md §5.1). */}
         {seesProblems && (
           <Optional>
             <Suspense fallback={null}>
@@ -316,23 +307,7 @@ function TopBar({ phone }: { phone: boolean }) {
         {!phone && (
           <IconButton icon={Search} label={t("nav.search")} onClick={() => void navigate("/search")} />
         )}
-        {!phone && (
-          <Optional
-            fallback={
-              // The menu's way to the account pages, Sign out among them.
-              <Button asChild variant="ghost">
-                <Link to="/settings">
-                  <Icon icon={UserIcon} />
-                  {t("nav.profile")}
-                </Link>
-              </Button>
-            }
-          >
-            <Suspense fallback={null}>
-              <ProfileMenu />
-            </Suspense>
-          </Optional>
-        )}
+        {!phone && <AccountButton />}
       </div>
     </header>
   );

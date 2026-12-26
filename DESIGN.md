@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.68.
+> **Status:** Living document. Version 0.69.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -283,6 +283,8 @@ Sizes in px; `tokens.css` says what each is for.
 - Tapping a tab opens its first page; again, it scrolls to the top.
 - **A shell may draw the tab bar** (`ShellBridge.tabBar`): the UI then shows none and follows the shell's. The rules here hold in both.
 - **Top bar:** breadcrumb, server problems (§2.4, only while there are any), active streams (for who manages users), search, profile menu. Nothing else. The settings areas show no breadcrumb.
+- **MUST:** Nothing in the top bar or the tab bar moves when a deferred piece arrives, or turns out to be missing. Its place is held from the first paint, or it grows toward the breadcrumb.
+- **MUST:** The account button is there from the first paint. A press before its menu's code has loaded opens the menu once it has, unless the viewer has moved on.
 - **Phone back link:** on every page below a tab's own, the top bar starts with a chevron and the name of the page it leads to, or "Back" on a title with no one page above it. It replaces the logo and the breadcrumb, stays in view, and returns to a page just left at its scroll position.
 - **Profile menu:** My settings, Server settings and Activity for a role that opens them, Switch server only inside a shell that can, then Sign out. Nothing that's already a setting. On phones the Profile tab's page list ends with Server settings and Switch server.
 - **A plugin's page** (`/plugin/<plugin>/<page>`, [`docs/plugins.md`](docs/plugins.md#pages)) is a destination like Playlists, named by its title and with one icon for all of them (Lucide `Puzzle`), last in every navigation. Its frame fills the screen under the title and scrolls inside itself.
@@ -401,7 +403,7 @@ Header (title + primary action + view controls) → optional toolbar (filters, s
 
 ### 6.8 Toasts / notifications
 - Bottom-left (desktop), bottom-center above the tab bar (phone). Max 3 stacked; one with an Undo is never pushed out.
-- Only for results of a user's own action, or events they explicitly subscribed to.
+- Only for results of a user's own action, events they explicitly subscribed to, or plugin scripts that can't be loaded (§9).
 - Auto-dismiss after 5s; 8s with an action (Undo) or for an error. Pause the timer on hover/focus.
 - **MUST NOT:** Toast for things already visible on screen.
 
@@ -499,7 +501,7 @@ The arrows do the same on the scrub bar (on a TV `↑/↓` leave it, §12.4); on
 | **Error – recoverable** | Inline, where the content would be: what happened in plain words + Retry. Technical detail behind "Details" |
 | **Error – page-level** | Same, full content area. Never a blank screen; the shell (nav) stays usable |
 | **Error – page stopped** | A page that stops, or whose code is gone after a server update, shows the page-level error with **Reload**, focused so a remote's OK works. It never reloads by itself, which could loop. Going to another page tries again |
-| **Error – part of the shell missing** | A deferred piece of the shell whose code can't be loaded never takes the page away: it is left out, or replaced by a plain link. One the viewer asked for says so in a toast with Reload |
+| **Error – part of the shell missing** | A deferred piece of the shell whose code can't be loaded never takes the page away: it is left out, or replaced by a plain link. One the viewer asked for says so in a toast with Reload, and so does the loader of plugin scripts, once per page load |
 | **Partial** | Show what loaded; mark what failed inline. One failing row never breaks the page. Items further down a long list that fail say so where the viewer is, pinned to the bottom edge, within a remote's reach |
 | **Offline / server unreachable** | A slim banner (`--banner-h`) under the top bar, its icon in `--warning`. Cached content stays browsable; whatever starts playback (`PlayLink`) is disabled, keeps its place and focus, and says why. Auto-recover silently. Only a request that got no answer counts, not a proxy's 502, 503 or 504 |
 | **Permission denied** | "You don't have access to this" + link home. Never a raw 403. The page asks the server for nothing (§2.4) |
@@ -552,6 +554,7 @@ The arrows do the same on the scrub bar (on a TV `↑/↓` leave it, §12.4); on
 - Sign-in stays small because every signed-out device, TVs included, downloads it; the other pages are lazy.
 - **Only what works is offered:** a passkey where the browser can, a code, a reset link or a sign-up where the server allows them. On TVs and very wide screens signing in with a code comes first, because typing a password with a remote is slow.
 - Errors say what to do next. An expired step or a used link offers the way on.
+- **MUST:** Asking again who is signed in (on coming back to the tab, after a refused request) keeps the page on screen, signed in or out, with what was typed and the focus. The page changes only when the answer does.
 - **MUST:** Asking for a reset link gets the same answer whether or not the account exists.
 
 ### 11.2 Plugins
@@ -589,7 +592,7 @@ No hover-dependent UI. Swipe for rows, long-press for a card's menu.
 - Up/Down stay in a grid while it goes on that way, waiting for a row that isn't rendered yet: presses can outrun a virtualized grid. Where nothing lies further, the page scrolls.
 - Rows and grids of actions carry `data-nav-group` (`"row"`, `"grid"`), which also gives keyboards their arrow keys outside 10-foot mode. A region that drives its own keys carries `data-nav-manual`.
 - OK (Enter) also ticks a checkbox, as Space does on a keyboard. Holding it opens a card's menu.
-- **Focus is never lost or trapped.** When the focused element leaves the page, its nearest neighbor gets focus, or `<main>`; never `<body>`. Going back to a list puts focus back on the card or link you left from.
+- **Focus is never lost or trapped.** When the focused element leaves the page, its nearest neighbor gets focus, or `<main>`; never `<body>`. The neighbor is looked for where the element would be now, however the layout moved, and in its own row or grid first. Going back to a list puts focus back on the card or link you left from.
 - **Back.** Remote Back keys, `BrowserBack` and Backspace when not typing act as browser Back: an open menu, popover or dialog closes first; on the app's first page nothing happens (never leave the app by accident).
 - **A plugin page's frame** is one stop. Inside, every key is the page's: arrows don't leave the frame, and Back or Escape that the page doesn't use leaves the page.
 - **Player.** Any key shows the controls. With no control focused, Left/Right seek, OK plays/pauses and Up/Down focus Play/Pause. On a control, arrows move between controls. When the controls hide, focus returns to the player.
@@ -782,3 +785,4 @@ A change to a UI rule bumps the version at the top and adds a row: date, what ch
 | 2026-12-25 | v0.66: §8 the controls' 3s count from the last input; a finished title ends its playback | The controls hid 3s after they appeared, however recently the mouse had moved; a film left open on its last frame held a conversion |
 | 2026-12-25 | v0.67: §11 removing a passkey asks for the current password | For an account whose only second step is a passkey, one request from an open session turned two-step sign-in off |
 | 2026-12-25 | v0.68: §7.4 Fix match, a dialog on a movie's or series' page, and where a match came from | A wrong match could only be fixed on the server's disk, which the people who notice it often can't reach |
+| 2026-12-26 | v0.69: §5.1 nothing in the bars moves when a deferred piece arrives; §9 plugin scripts that can't be loaded say so in a toast, once per page load; §11.1 asking again who is signed in keeps the page; §12.4 where the neighbor of a removed control is looked for | The account button came late and pushed its neighbors away from under a press; the scripts failed without a word; coming back to the tab emptied the sign-in page; after a row had arrived above, focus jumped to another row |

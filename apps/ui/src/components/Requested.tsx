@@ -1,7 +1,6 @@
 import { Suspense, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { sayPartMissing } from "@/lib/chunkErrors";
 import { Optional } from "./Boundary";
-import { toast } from "./Toast";
 
 /**
  * Around a deferred piece of a page that the viewer asked for, such as a dialog from a menu
@@ -9,15 +8,9 @@ import { toast } from "./Toast";
  * so and offers Reload, `onGone` takes the piece away again, and the page stays as it is.
  */
 export function Requested({ onGone, children }: { onGone: () => void; children: ReactNode }) {
-  const { t } = useTranslation();
   const gone = () => {
     onGone();
-    toast({
-      title: t("states.outdatedTitle"),
-      description: t("states.outdatedBody"),
-      tone: "error",
-      action: { label: t("common.reload"), onClick: () => window.location.reload() },
-    });
+    sayPartMissing();
   };
   return (
     <Optional onFailed={gone}>

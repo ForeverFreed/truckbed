@@ -64,12 +64,14 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
   {
     tiers: ["lg"],
     specs: [
+      "asking-again.spec.ts",
       "copy.spec.ts",
       "filter-builder.spec.ts",
       "home-empty.spec.ts",
       "live.spec.ts",
       "my-settings.spec.ts",
       "plugin-pages.spec.ts",
+      "plugin-scripts-gone.spec.ts",
       "plugin-slots.spec.ts",
       "preferences.spec.ts",
       "resume.spec.ts",
@@ -87,6 +89,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
     tiers: ["xs", "lg"],
     specs: [
       "accounts.spec.ts",
+      "add-to-playlist-gone.spec.ts",
       "announcements.spec.ts",
       "browse.spec.ts",
       "codecs.spec.ts",
@@ -108,6 +111,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
     specs: [
       "add-library-back.spec.ts",
       "dialog-focus.spec.ts",
+      "focus-recovery.spec.ts",
       "grouping.spec.ts",
       "library-view.spec.ts",
       "look-marks.spec.ts",
