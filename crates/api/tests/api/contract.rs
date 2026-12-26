@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use truckbed_db::sqlx;
 
-use crate::common::{Harness, Resp, movie, role, start, user};
+use crate::common::{Harness, Resp, movie, role, start, user, with_files};
 
 /// The contract, as `openapi.json` holds it.
 static DOCUMENT: LazyLock<Value> =
@@ -249,8 +249,6 @@ fn text_of(value: &Value) -> String {
 /// operation takes, each with the API's error body.
 #[test]
 fn every_operation_lists_the_errors_its_request_can_cause() {
-    // The file these serve answers the conditions and ranges in a request's headers itself.
-    const NO_ERROR_BODY: [&str; 2] = ["412", "416"];
     let mut missing = String::new();
     for operation in OPERATIONS.iter() {
         let name = operation.name();
@@ -275,8 +273,7 @@ fn every_operation_lists_the_errors_its_request_can_cause() {
         let errors = responses.iter().filter(|(s, _)| s.starts_with(['4', '5']));
         for (status, response) in errors {
             let schema = &response["content"]["application/json"]["schema"]["$ref"];
-            let bare = response.get("content").is_none() && NO_ERROR_BODY.contains(&&**status);
-            if schema != "#/components/schemas/ApiErrorBody" && !bare {
+            if schema != "#/components/schemas/ApiErrorBody" {
                 writeln!(missing, "{name}: {status} without the error body").unwrap();
             }
         }
@@ -285,38 +282,122 @@ fn every_operation_lists_the_errors_its_request_can_cause() {
 }
 
 /// Files are served with what a player or a browser asks of them: a part, or nothing when its
-/// copy is current. [`check_status`] holds each answer to the contract.
+/// copy is current. What can't be served as asked is an error like any other, with the file's
+/// length where the range was wrong. [`check_status`] holds each answer to the contract. The
+/// files of a conversion need the real ffmpeg: `flows.rs` has them.
 #[tokio::test]
 async fn files_answer_ranges_and_conditions() {
     let h = Harness::new().await;
     let admin = h.admin().await;
     let (_, item) = movie(&h, "Heat").await;
-    let file = h.media.path().join("heat.mp4");
-    std::fs::write(&file, b"0123456789").unwrap();
-    sqlx::query("UPDATE media_files SET path = ? WHERE item_id = ?")
-        .bind(file.to_str().unwrap())
-        .bind(item)
+    let (file, subtitle) = with_files(&h, item, b"0123456789").await;
+    let session = start(&h, &admin, item, None).await;
+    for uri in [
+        format!("/api/v1/items/{item}/stream?session={session}"),
+        format!("/api/v1/items/{item}/images/poster"),
+        format!("/api/v1/items/{item}/images/poster?maxWidth=160"),
+        format!("/api/v1/items/{item}/files/{file}/subtitles/x{subtitle}.vtt"),
+    ] {
+        file_answers(&h, &admin, &uri).await;
+    }
+}
+
+/// Asks for the file at `uri` whole, in part and on conditions, with GET and with HEAD.
+pub async fn file_answers(h: &Harness, token: &str, uri: &str) {
+    const PAST: &str = "Mon, 01 Jan 2001 00:00:00 GMT";
+    const FUTURE: &str = "Fri, 01 Jan 2100 00:00:00 GMT";
+    let whole = h.get(uri, Some(token)).await;
+    assert_eq!(whole.status, StatusCode::OK, "{uri}: {}", whole.text());
+    let length = whole.body.len();
+    let etag = whole.headers[header::ETAG].to_str().unwrap();
+    let beyond = format!("bytes={length}-");
+    for method in [Method::GET, Method::HEAD] {
+        let ask = async |name: &str, value: &str| {
+            let asked = [(name, value)];
+            h.send(method.clone(), uri, Some(token), None, &asked).await
+        };
+        let head = method == Method::HEAD;
+        let part = ask("range", "bytes=2-4").await;
+        assert_eq!(part.status, StatusCode::PARTIAL_CONTENT, "{method} {uri}");
+        let expected: &[u8] = if head { b"" } else { &whole.body[2..5] };
+        assert_eq!(part.body, expected, "{method} {uri}");
+        for (name, value) in [("if-modified-since", FUTURE), ("if-none-match", etag)] {
+            let current = ask(name, value).await;
+            assert_eq!(current.status, StatusCode::NOT_MODIFIED, "{method} {uri}");
+            assert_eq!(current.text(), "", "{method} {uri}, {name}");
+            assert_eq!(current.headers[header::ETAG], etag, "{method} {uri}");
+        }
+
+        for (name, value, status, code) in [
+            (
+                "if-unmodified-since",
+                PAST,
+                StatusCode::PRECONDITION_FAILED,
+                "precondition_failed",
+            ),
+            (
+                "if-match",
+                "\"another\"",
+                StatusCode::PRECONDITION_FAILED,
+                "precondition_failed",
+            ),
+            (
+                "range",
+                &beyond,
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "range_not_satisfiable",
+            ),
+            (
+                "range",
+                "bytes=0-1,3-4",
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "range_not_satisfiable",
+            ),
+        ] {
+            let refused = ask(name, value).await;
+            let what = format!("{method} {uri}, {name}: {value}");
+            assert_eq!(refused.status, status, "{what}: {}", refused.text());
+            if head {
+                assert_eq!(refused.text(), "", "{what}");
+            } else {
+                assert_eq!(wrong(&refused, status, code), None, "{what}");
+            }
+            // An answer to this request only, whatever the file's own may be kept for.
+            assert_eq!(refused.headers.get(header::CACHE_CONTROL), None, "{what}");
+            if status == StatusCode::RANGE_NOT_SATISFIABLE {
+                let range = format!("bytes */{length}");
+                assert_eq!(refused.headers[header::CONTENT_RANGE], range, "{what}");
+                assert_eq!(refused.headers[header::ACCEPT_RANGES], "bytes", "{what}");
+                assert_eq!(refused.headers[header::ETAG], etag, "{what}");
+                let modified = &whole.headers[header::LAST_MODIFIED];
+                assert_eq!(refused.headers[header::LAST_MODIFIED], modified, "{what}");
+            }
+        }
+    }
+}
+
+/// A file that is there and can't be opened is the server's trouble, said like any other.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_that_cannot_be_opened_is_an_internal_error() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (_, item) = movie(&h, "Heat").await;
+    let (file, _) = with_files(&h, item, b"0123456789").await;
+    let circle = h.media.path().join("circle.mp4");
+    std::os::unix::fs::symlink(&circle, &circle).unwrap();
+    sqlx::query("UPDATE media_files SET path = ? WHERE id = ?")
+        .bind(circle.to_str().unwrap())
+        .bind(file)
         .execute(h.state.db.pool())
         .await
         .unwrap();
     let session = start(&h, &admin, item, None).await;
     let uri = format!("/api/v1/items/{item}/stream?session={session}");
-    let ask = async |name: &str, value: &str| {
-        h.send(Method::GET, &uri, Some(&admin), None, &[(name, value)])
-            .await
-    };
-    let part = ask("range", "bytes=2-4").await;
-    assert_eq!(
-        (part.status, part.text().as_str()),
-        (StatusCode::PARTIAL_CONTENT, "234")
-    );
-    let beyond = ask("range", "bytes=20-").await;
-    assert_eq!(beyond.status, StatusCode::RANGE_NOT_SATISFIABLE);
-    assert_eq!(beyond.headers[header::CONTENT_RANGE], "bytes */10");
-    let current = ask("if-modified-since", "Fri, 01 Jan 2100 00:00:00 GMT").await;
-    assert_eq!(current.status, StatusCode::NOT_MODIFIED);
-    let changed = ask("if-unmodified-since", "Mon, 01 Jan 2001 00:00:00 GMT").await;
-    assert_eq!(changed.status, StatusCode::PRECONDITION_FAILED);
+    let answer = h.get(&uri, Some(&admin)).await;
+    let status = StatusCode::INTERNAL_SERVER_ERROR;
+    assert_eq!(wrong(&answer, status, "internal"), None);
+    assert!(!answer.text().contains("circle"), "{}", answer.text());
 }
 
 /// What is wrong with an answer that must be this error in the API's error body; `None` when

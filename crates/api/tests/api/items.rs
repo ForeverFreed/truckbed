@@ -1,7 +1,10 @@
-//! Single items: marking watched and unwatched, progress reports, and finding titles by
+//! Items: marking one or many watched and unwatched, progress reports, and finding titles by
 //! their external ids.
 
-use crate::common::{Harness, movie, role, series, user};
+use std::cell::Cell;
+use std::collections::BTreeSet;
+
+use crate::common::{Harness, Resp, movie, role, series, user};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use truckbed_core::events::Event;
@@ -189,4 +192,146 @@ async fn match_refuses_what_breaks_the_rules() {
         .post("/api/v1/items/match", None, json!({ "items": [one] }))
         .await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}
+
+/// Marks `ids` watched or unwatched in one request.
+async fn mark(h: &Harness, token: &str, ids: &[i64], played: bool) -> Resp {
+    let body = json!({"ids": ids, "played": played});
+    h.post("/api/v1/items/bulk/played", Some(token), body).await
+}
+
+/// How many titles are marked watched, for everyone.
+async fn marked(h: &Harness) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM user_item_data WHERE played")
+        .fetch_one(h.state.db.pool())
+        .await
+        .unwrap()
+}
+
+/// The harness's database has one connection, handed out in turn: this reader gets it between
+/// any two transactions of the request.
+#[tokio::test]
+async fn many_titles_are_marked_in_one_step() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let mut ids = Vec::new();
+    for n in 0..30 {
+        ids.push(movie(&h, &format!("Film {n}")).await.1);
+    }
+    let all = ids.len() as i64;
+    for (played, before, after) in [(true, 0, all), (false, all, 0)] {
+        let done = Cell::new(false);
+        let request = async {
+            let answer = mark(&h, &admin, &ids, played).await;
+            done.set(true);
+            answer.json_ok()
+        };
+        let reader = async {
+            let mut seen = BTreeSet::new();
+            while !done.get() {
+                seen.insert(marked(&h).await);
+            }
+            seen
+        };
+        let (answer, seen) = futures::future::join(request, reader).await;
+        assert_eq!(answer, json!({"succeeded": ids, "failed": []}));
+        assert!(
+            seen.contains(&before),
+            "it read during the request: {seen:?}"
+        );
+        assert!(
+            seen.iter().all(|n| [before, after].contains(n)),
+            "half of the request was there to see: {seen:?}"
+        );
+        assert_eq!(marked(&h).await, after);
+    }
+}
+
+#[tokio::test]
+async fn a_mark_that_cannot_be_written_leaves_none_of_its_request() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (_, first) = movie(&h, "First").await;
+    let (_, second) = movie(&h, "Second").await;
+    // Stands in for a disk that fills up in the middle.
+    let full = format!(
+        "CREATE TRIGGER full BEFORE INSERT ON user_item_data WHEN NEW.item_id = {second}
+         BEGIN SELECT RAISE(ABORT, 'full'); END"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(full))
+        .execute(h.state.db.pool())
+        .await
+        .unwrap();
+    let mut events = h.state.bus.subscribe();
+    let answer = mark(&h, &admin, &[first, second], true).await;
+    let error = answer.json_at(StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(error["code"], "internal");
+    assert_eq!(marked(&h).await, 0);
+    assert!(events.try_recv().is_err(), "nobody hears of it either");
+}
+
+/// The answer names every id that was sent, in order, and each title that was marked is an
+/// event.
+#[tokio::test]
+async fn marking_many_answers_for_each_title() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (films, film) = movie(&h, "Film").await;
+    let (shows, show, [season, _], [first, _, third, _]) = series(&h, "Show").await;
+    let (_, hidden) = movie(&h, "Hidden").await;
+    let (_, gone) = movie(&h, "Gone").await;
+    let missing = "UPDATE items SET missing_since = 1 WHERE id IN (?, ?)";
+    sqlx::query(missing)
+        .bind(gone)
+        .bind(third)
+        .execute(h.state.db.pool())
+        .await
+        .unwrap();
+    let sees = json!({"name": "Some", "allLibraries": false, "libraryIds": [films, shows]});
+    let some = role(&h, &admin, sees).await;
+    let (viewer_id, viewer) = user(&h, &admin, "viewer", json!({"roleId": some})).await;
+    sqlx::query("UPDATE items SET library_id = ? WHERE id = ?")
+        .bind(films)
+        .bind(gone)
+        .execute(h.state.db.pool())
+        .await
+        .unwrap();
+
+    let mut events = h.state.bus.subscribe();
+    let sent = [show, hidden, film, 999_999, season, first, gone, film];
+    let answer = mark(&h, &viewer, &sent, true).await.json_ok();
+    let refused = |id: i64| json!({"id": id, "code": "not_found", "message": "item not found"});
+    let expected = json!({
+        "succeeded": [show, film, season, first, film],
+        "failed": [refused(hidden), refused(999_999), refused(gone)],
+    });
+    assert_eq!(answer, expected);
+    // Published before the answer, so they are waiting already.
+    let heard: Vec<i64> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|e| match *e {
+            Event::ItemPlayed {
+                user_id,
+                item_id,
+                played: true,
+            } if user_id == viewer_id => Some(item_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(heard, [show, film, season, first, film]);
+
+    // The film and the three episodes on disk, once each, though some were named twice.
+    let rows = "SELECT item_id, play_count FROM user_item_data WHERE played ORDER BY item_id";
+    let rows: Vec<(i64, i64)> = sqlx::query_as(rows)
+        .fetch_all(h.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(rows.iter().all(|(_, count)| *count == 1), "{rows:?}");
+    assert!(
+        rows.iter()
+            .all(|(id, _)| ![hidden, gone, third].contains(id))
+    );
+
+    let nothing = mark(&h, &viewer, &[], true).await.json_ok();
+    assert_eq!(nothing, json!({"succeeded": [], "failed": []}));
 }

@@ -515,7 +515,7 @@ pub(crate) async fn set_metadata_on(
 }
 
 /// Ids as a JSON array, for `IN (SELECT value FROM json_each(?))`.
-fn json_ids(ids: &[i64]) -> Result<String> {
+pub(crate) fn json_ids(ids: &[i64]) -> Result<String> {
     serde_json::to_string(ids).map_err(|e| crate::DbError::Corrupt(e.to_string()))
 }
 

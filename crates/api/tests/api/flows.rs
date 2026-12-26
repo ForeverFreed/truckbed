@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use crate::common::{Harness, SETUP_TOKEN, direct, start, wait_for};
+use crate::common::{Harness, SETUP_TOKEN, direct, role, start, user, wait_for};
+use crate::contract::file_answers;
 use crate::direct_play::film_on_disk;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -853,6 +854,106 @@ async fn hls_sessions_are_private_listed_for_admins_and_stoppable() {
     assert_eq!(stop.status, StatusCode::NO_CONTENT);
     assert_eq!(h.get(&url, Some(admin)).await.status, StatusCode::NOT_FOUND);
     h.state.transcoder.stop_all().await;
+}
+
+/// The URLs a player of an HLS playback asks for: the master playlist, and the first
+/// rendition's playlist, init segment and first segment.
+async fn hls_urls(h: &Harness, token: &str, info: &Value) -> Vec<String> {
+    let master_url = info["url"].as_str().unwrap();
+    let master = h.get(master_url, Some(token)).await;
+    assert_eq!(master.status, StatusCode::OK, "{}", master.text());
+    let master = master.text();
+    let variant = master.lines().find(|l| l.ends_with("index.m3u8")).unwrap();
+    let folder = format!(
+        "{}{}",
+        master_url.trim_end_matches("master.m3u8"),
+        variant.trim_end_matches("index.m3u8")
+    );
+    let files = ["index.m3u8", "init.mp4", "0.m4s"].map(|name| format!("{folder}{name}"));
+    [master_url.to_owned()].into_iter().chain(files).collect()
+}
+
+/// The init segment and the segments of a conversion are files like the others.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_files_answer_ranges_and_conditions() {
+    let s = Samples::new().await;
+    let one = s.find("Test Pattern One");
+    let body = json!({"capabilities": browser_caps(), "forceTranscode": true});
+    let info = s.play(one, &s.guest, body).await;
+    let urls = hls_urls(&s.h, &s.guest, &info).await;
+    let files: Vec<_> = urls.iter().filter(|u| !u.ends_with(".m3u8")).collect();
+    assert_eq!(files.len(), 2, "{urls:?}");
+    for uri in files {
+        file_answers(&s.h, &s.guest, uri).await;
+    }
+    s.h.state.transcoder.stop_all().await;
+}
+
+/// Managing users is about playbacks, not about what they play: the Admin role itself gets
+/// none of the video of someone else's conversion.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_a_conversions_files_are_for_its_own_account() {
+    let s = Samples::new().await;
+    let (h, admin, guest) = (&s.h, &s.admin, &s.guest);
+    let one = s.find("Test Pattern One");
+    let body = json!({"capabilities": browser_caps(), "forceTranscode": true});
+    let info = s.play(one, guest, body).await;
+    assert_eq!(info["mode"], "transcode", "{info}");
+    let session = info["sessionId"].as_str().unwrap();
+    for uri in hls_urls(h, guest, &info).await {
+        let own = h.get(&uri, Some(guest)).await;
+        assert_eq!(own.status, StatusCode::OK, "{uri}: {}", own.text());
+        assert!(!own.body.is_empty(), "{uri}");
+        let refused = h.get(&uri, Some(admin)).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(refused.json()["code"], "not_found", "{uri}");
+        let unknown = h.get(&uri.replace(session, "nope"), Some(admin)).await;
+        assert_eq!(refused.text(), unknown.text(), "{uri}");
+    }
+    let state = format!("/api/v1/playback/{session}");
+    assert_eq!(h.get(&state, Some(admin)).await.json_ok()["id"], session);
+    h.state.transcoder.stop_all().await;
+}
+
+/// Files the encoder has made already are refused too, once the library is out of reach.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_a_conversions_files_go_with_the_library() {
+    let s = Samples::new().await;
+    let (h, admin) = (&s.h, &s.admin);
+    let one = s.find("Test Pattern One");
+    let title = format!("/api/v1/items/{one}");
+    let library = h.get(&title, Some(admin)).await.json_ok()["libraryId"].clone();
+    let films = json!({"name": "Films", "allLibraries": false, "libraryIds": [library]});
+    let films = role(h, admin, films).await;
+    let (_, viewer) = user(h, admin, "viewer", json!({"roleId": films})).await;
+    let sees = async |libraries: Value| {
+        let uri = format!("/api/v1/roles/{films}");
+        let body = json!({"libraryIds": libraries});
+        h.patch(&uri, Some(admin), body).await.json_ok();
+    };
+    for n in 0..4 {
+        sees(json!([library])).await;
+        let body = json!({"capabilities": browser_caps(), "forceTranscode": true});
+        let info = s.play(one, &viewer, body).await;
+        assert_eq!(info["mode"], "transcode", "{info}");
+        let urls = hls_urls(h, &viewer, &info).await;
+        for uri in &urls {
+            let own = h.get(uri, Some(&viewer)).await;
+            assert_eq!(own.status, StatusCode::OK, "{uri}: {}", own.text());
+        }
+        sees(json!([])).await;
+        let refused = h.get(&urls[n], Some(&viewer)).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", urls[n]);
+        let titles = h.get(&title, Some(&viewer)).await;
+        assert_eq!(refused.text(), titles.text(), "{}", urls[n]);
+        let playbacks = h.get("/api/v1/playback", Some(admin)).await.json_ok();
+        assert_eq!(playbacks, json!([]), "{}", urls[n]);
+        let session = info["sessionId"].as_str().unwrap();
+        assert!(h.state.transcoder.get(session).is_none(), "{}", urls[n]);
+    }
 }
 
 /// Tone-mapping 4K on the processor doesn't keep up with playback: without a graphics card

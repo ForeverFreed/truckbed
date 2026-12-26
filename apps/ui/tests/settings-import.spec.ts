@@ -60,10 +60,24 @@ const REFUSALS = [
   },
   {
     what: "a section the server doesn't know",
+    status: 400,
+    code: "bad_request",
+    message: "unknown field `kitchen`: this request doesn't take it",
+    says: "Nothing was changed. The file has something the server can't use: unknown field `kitchen`: this request doesn't take it",
+  },
+  {
+    what: "settings of a plugin the server doesn't have",
     status: 404,
     code: "not_found",
-    message: "settings section not found",
-    says: "Nothing was changed. The file has settings this server doesn't know, or a plugin's that isn't installed: settings section not found",
+    message: "plugin `x` not found",
+    says: "Nothing was changed. The file has settings of a plugin that isn't installed: plugin `x` not found",
+  },
+  {
+    what: "a server whose own config file is broken",
+    status: 500,
+    code: "config_unreadable",
+    message: "the server's config file is broken: it isn't valid TOML at line 4, column 17",
+    says: "Nothing was changed. The trouble isn't in this file: the server's config file is broken: it isn't valid TOML at line 4, column 17",
   },
   {
     what: "a plugin's settings while plugins are off",

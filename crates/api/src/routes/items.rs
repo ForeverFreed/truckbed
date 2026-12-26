@@ -3,11 +3,10 @@
 use std::path::{Path as FsPath, PathBuf};
 
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{FromRequest, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
-use tower::ServiceExt;
+use serde::{Deserialize, Serialize};
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind, MatchSource, Permission, PlayMode, PlaybackState};
@@ -173,8 +172,7 @@ async fn library_query(
         .filter(|f| !f.is_empty())
     {
         Some(json) => {
-            let group: FilterGroup = serde_json::from_str(json)
-                .map_err(|e| ApiError::bad_request(format!("filter: {e}")))?;
+            let group = filter_param(json).await?;
             if !current.user.file_details && group.uses_file_details() {
                 return Err(file_details_hidden());
             }
@@ -212,6 +210,27 @@ async fn library_query(
         limit: params.limit.unwrap_or(100).clamp(1, 500),
         offset: params.offset.max(0),
     })
+}
+
+/// The `filter` query parameter: a [`FilterGroup`] as JSON. It is read like the request body
+/// `{"filter": …}`, by the extractor that reads those, so a field no filter has is refused
+/// as it is in a saved view.
+async fn filter_param(json: &str) -> ApiResult<FilterGroup> {
+    #[derive(Deserialize)]
+    struct Params {
+        filter: FilterGroup,
+    }
+
+    // First on its own: what isn't a filter is said of the parameter, not of a body, and what
+    // gets past here is one JSON value.
+    serde_json::from_str::<FilterGroup>(json)
+        .map_err(|e| ApiError::bad_request(format!("filter: {e}")))?;
+    let request = Request::builder()
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(format!(r#"{{"filter":{json}}}"#)))
+        .map_err(ApiError::internal)?;
+    let Json(Params { filter }) = Json::from_request(request, &()).await?;
+    Ok(filter)
 }
 
 fn sort_by(field: SortField) -> SortBy {
@@ -602,8 +621,8 @@ fn bucket(width: u32) -> u32 {
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
-        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
-        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
+        (status = 412, description = "`precondition_failed`: the file isn't the version a condition in the headers asks for", body = truckbed_core::ApiErrorBody),
+        (status = 416, description = "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn image(
     State(state): State<AppState>,
@@ -698,15 +717,40 @@ fn resize(src: &FsPath, dst: &FsPath, width: u32, keep_png: bool) -> Result<(), 
     result
 }
 
+/// Answers with the file at `path`, or as much of it as the request's headers ask for. The
+/// file service answers what it can't serve without a body: here that is an [`ApiError`].
 pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response> {
     let response = ServeFile::new(path)
-        .oneshot(request)
+        .try_call(request)
         .await
         .map_err(ApiError::internal)?;
-    if response.status() == StatusCode::NOT_FOUND {
-        return Err(ApiError::not_found("file"));
+    let refused = |code, message| {
+        // What a client needs to ask again: the file's length and version.
+        let mut error = ApiError::new(response.status(), code, message);
+        for name in [
+            header::CONTENT_RANGE,
+            header::ACCEPT_RANGES,
+            header::ETAG,
+            header::LAST_MODIFIED,
+        ] {
+            if let Some(value) = response.headers().get(&name) {
+                error = error.with_header(name, value.clone());
+            }
+        }
+        error
+    };
+    match response.status() {
+        StatusCode::NOT_FOUND => Err(ApiError::not_found("file")),
+        StatusCode::PRECONDITION_FAILED => Err(refused(
+            "precondition_failed",
+            "the file isn't the version this request asks for",
+        )),
+        StatusCode::RANGE_NOT_SATISFIABLE => Err(refused(
+            "range_not_satisfiable",
+            "ask for one range that is in the file",
+        )),
+        _ => Ok(response.map(Body::new).into_response()),
     }
-    Ok(response.map(Body::new).into_response())
 }
 
 /// The original media file, for direct play. Supports HTTP range requests (seeking). Use the
@@ -722,8 +766,8 @@ pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResu
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, description = "No such item or file, or no live direct-play session of the caller for it", body = truckbed_core::ApiErrorBody),
-        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
-        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
+        (status = 412, description = "`precondition_failed`: the file isn't the version a condition in the headers asks for", body = truckbed_core::ApiErrorBody),
+        (status = 416, description = "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn stream(
     State(state): State<AppState>,
@@ -954,7 +998,8 @@ fn failure(id: i64, e: &ApiError) -> BulkFailure {
     }
 }
 
-/// Marks many items watched or unwatched. Carries on past items that fail and lists them.
+/// Marks many items watched or unwatched, in one step: a request that fails has marked none.
+/// Items you can't see are left out and listed as failed.
 #[utoipa::path(post, path = "/items/bulk/played", tag = "playback", request_body = BulkPlayedRequest,
     responses(
         (status = 200, body = BulkResult),
@@ -968,12 +1013,25 @@ pub async fn bulk_played(
     Json(req): Json<BulkPlayedRequest>,
 ) -> ApiResult<Json<BulkResult>> {
     bulk_limit(&req.ids)?;
+    let scope = AppState::library_filter(&current.user);
+    let user_id = current.user.id;
+    let marked =
+        user_data::set_played_all(&state.db, user_id, scope.as_deref(), &req.ids, req.played)
+            .await?;
     let mut result = BulkResult::default();
     for id in req.ids {
-        match set_played(&state, &current, id, req.played).await {
-            Ok(_) => result.succeeded.push(id),
-            Err(e) => result.failed.push(failure(id, &e)),
+        if !marked.contains(&id) {
+            result
+                .failed
+                .push(failure(id, &ApiError::not_found("item")));
+            continue;
         }
+        state.bus.publish(Event::ItemPlayed {
+            user_id,
+            item_id: id,
+            played: req.played,
+        });
+        result.succeeded.push(id);
     }
     Ok(Json(result))
 }

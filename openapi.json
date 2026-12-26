@@ -1168,7 +1168,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Marks many items watched or unwatched. Carries on past items that fail and lists them.",
+        "summary": "Marks many items watched or unwatched, in one step: a request that fails has marked none.\nItems you can't see are left out and listed as failed.",
         "operationId": "bulk_played",
         "requestBody": {
           "content": {
@@ -1701,10 +1701,24 @@
             }
           },
           "412": {
-            "description": "The file isn't the version a condition in the headers asks for; no body"
+            "description": "`precondition_failed`: the file isn't the version a condition in the headers asks for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "416": {
-            "description": "The range isn't in the file, or is more than one; no error body"
+            "description": "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "422": {
             "description": "Image subtitles can't be converted",
@@ -1821,10 +1835,24 @@
             }
           },
           "412": {
-            "description": "The file isn't the version a condition in the headers asks for; no body"
+            "description": "`precondition_failed`: the file isn't the version a condition in the headers asks for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "416": {
-            "description": "The range isn't in the file, or is more than one; no error body"
+            "description": "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -2763,10 +2791,24 @@
             }
           },
           "412": {
-            "description": "The file isn't the version a condition in the headers asks for; no body"
+            "description": "`precondition_failed`: the file isn't the version a condition in the headers asks for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "416": {
-            "description": "The range isn't in the file, or is more than one; no error body"
+            "description": "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -6303,7 +6345,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "The HLS master playlist of a session.",
+        "summary": "The HLS master playlist of one of your own playback sessions. Someone else's is a 404, as\nif there were none. So is one of a title you can't see any more, and that ends the session.",
         "operationId": "master",
         "parameters": [
           {
@@ -6512,7 +6554,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment\n(`{n}.m4s`). Segments are produced on demand; a request may wait for the encoder.",
+        "summary": "A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment\n(`{n}.m4s`), of one of your own playback sessions: someone else's is a 404, as if there\nwere none. So is one of a title you can't see any more, and that ends the session.\nSegments are produced on demand; a request may wait for the encoder.",
         "operationId": "rendition_file",
         "parameters": [
           {
@@ -6581,10 +6623,24 @@
             }
           },
           "412": {
-            "description": "The file isn't the version a condition in the headers asks for; no body"
+            "description": "`precondition_failed`: the file isn't the version a condition in the headers asks for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "416": {
-            "description": "The range isn't in the file, or is more than one; no error body"
+            "description": "`range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "503": {
             "description": "Not ready in time; retry",
@@ -8730,16 +8786,6 @@
               }
             }
           },
-          "400": {
-            "description": "`invalid_settings`: the config file can't be read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
-          },
           "401": {
             "content": {
               "application/json": {
@@ -8751,6 +8797,16 @@
           },
           "403": {
             "description": "Your role has no settings area",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
             "content": {
               "application/json": {
                 "schema": {
@@ -8888,6 +8944,16 @@
               }
             }
           },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`settings_unavailable`",
             "content": {
@@ -8930,7 +8996,7 @@
             }
           },
           "400": {
-            "description": "Not a valid settings file, or `secret_required` as for `PUT /settings/{section}`",
+            "description": "Not a valid settings file, one with a section this server doesn't have (the `message` names it), or `secret_required` as for `PUT /settings/{section}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8959,7 +9025,17 @@
             }
           },
           "404": {
-            "description": "The file has a section this server doesn't know, or settings of a plugin it doesn't have",
+            "description": "The file has settings of a plugin this server doesn't have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
             "content": {
               "application/json": {
                 "schema": {
@@ -9077,6 +9153,16 @@
           },
           "412": {
             "description": "Changed by someone else since it was loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`config_unreadable`: the server's config file is broken, and the `message` says where",
             "content": {
               "application/json": {
                 "schema": {

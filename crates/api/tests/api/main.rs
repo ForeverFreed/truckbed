@@ -21,6 +21,8 @@ mod languages;
 mod library_folders;
 mod library_index;
 mod limits;
+#[cfg(unix)]
+mod lost_library;
 mod matches;
 mod messages;
 mod metrics;

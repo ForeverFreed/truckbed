@@ -395,7 +395,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Marks many items watched or unwatched. Carries on past items that fail and lists them. */
+        /**
+         * Marks many items watched or unwatched, in one step: a request that fails has marked none.
+         *     Items you can't see are left out and listed as failed.
+         */
         post: operations["bulk_played"];
         delete?: never;
         options?: never;
@@ -1522,7 +1525,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The HLS master playlist of a session. */
+        /**
+         * The HLS master playlist of one of your own playback sessions. Someone else's is a 404, as
+         *     if there were none. So is one of a title you can't see any more, and that ends the session.
+         */
         get: operations["master"];
         put?: never;
         post?: never;
@@ -1585,7 +1591,9 @@ export interface paths {
         };
         /**
          * A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment
-         *     (`{n}.m4s`). Segments are produced on demand; a request may wait for the encoder.
+         *     (`{n}.m4s`), of one of your own playback sessions: someone else's is a 404, as if there
+         *     were none. So is one of a title you can't see any more, and that ends the session.
+         *     Segments are produced on demand; a request may wait for the encoder.
          */
         get: operations["rendition_file"];
         put?: never;
@@ -6919,19 +6927,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
             /** @description Image subtitles can't be converted */
             422: {
@@ -7020,19 +7032,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
         };
     };
@@ -7773,19 +7789,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
         };
     };
@@ -10741,19 +10761,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file isn't the version a condition in the headers asks for; no body */
+            /** @description `precondition_failed`: the file isn't the version a condition in the headers asks for */
             412: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
-            /** @description The range isn't in the file, or is more than one; no error body */
+            /** @description `range_not_satisfiable`: the range isn't in the file, or is more than one. `Content-Range` says the file's length */
             416: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
             /** @description Not ready in time; retry */
             503: {
@@ -12468,15 +12492,6 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsView"];
                 };
             };
-            /** @description `invalid_settings`: the config file can't be read */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorBody"];
-                };
-            };
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12487,6 +12502,15 @@ export interface operations {
             };
             /** @description Your role has no settings area */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `config_unreadable`: the server's config file is broken, and the `message` says where */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12598,6 +12622,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description `config_unreadable`: the server's config file is broken, and the `message` says where */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description `settings_unavailable` */
             503: {
                 headers: {
@@ -12630,7 +12663,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsView"];
                 };
             };
-            /** @description Not a valid settings file, or `secret_required` as for `PUT /settings/{section}` */
+            /** @description Not a valid settings file, one with a section this server doesn't have (the `message` names it), or `secret_required` as for `PUT /settings/{section}` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12656,8 +12689,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file has a section this server doesn't know, or settings of a plugin it doesn't have */
+            /** @description The file has settings of a plugin this server doesn't have */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `config_unreadable`: the server's config file is broken, and the `message` says where */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12742,6 +12784,15 @@ export interface operations {
             };
             /** @description Changed by someone else since it was loaded */
             412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `config_unreadable`: the server's config file is broken, and the `message` says where */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

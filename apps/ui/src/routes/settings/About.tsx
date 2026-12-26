@@ -134,8 +134,10 @@ const IMPORT_REFUSED = {
   forbidden: "admin.about.importRefused.forbidden",
   not_found: "admin.about.importRefused.not_found",
   plugins_disabled: "admin.about.importRefused.plugins_disabled",
+  bad_request: "admin.about.importRefused.invalid_settings",
   invalid_settings: "admin.about.importRefused.invalid_settings",
   secret_required: "admin.about.importRefused.secret_required",
+  config_unreadable: "admin.about.importRefused.config_unreadable",
 } as const;
 const isImportRefusal = (code: string): code is keyof typeof IMPORT_REFUSED => code in IMPORT_REFUSED;
 

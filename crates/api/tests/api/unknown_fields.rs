@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::common::{Harness, PASSWORD, user};
+use crate::common::{Harness, PASSWORD, movie, user};
 use crate::contract::{OPERATIONS, example, resolved, wrong};
 
 /// A field a client believes in must not silently do nothing. `allLibraries` is in every answer
@@ -167,4 +167,64 @@ async fn every_operation_refuses_a_field_it_does_not_define() {
         free_form, listed,
         "the list names operations the contract has"
     );
+}
+
+/// The same filter in a saved view's body and in the `filter` query parameter of the routes
+/// that list a library: refused alike, by the same words.
+#[tokio::test]
+async fn a_filter_in_the_query_is_refused_like_one_in_a_body() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (library, _) = movie(&h, "Film").await;
+    let encoded = |filter: &Value| -> String {
+        let text = filter.to_string();
+        text.bytes().map(|b| format!("%{b:02X}")).collect()
+    };
+    let title = json!({"field": "title", "op": "contains", "value": "film"});
+    let mut extra = title.clone();
+    extra["negate"] = json!(true);
+    let mut problems = String::new();
+    for (filter, path) in [
+        (json!({"match": "all", "rules": [title]}), None),
+        (
+            json!({"match": "all", "rules": [title], "not": true}),
+            Some("not"),
+        ),
+        (
+            json!({"match": "all", "rules": [title, extra]}),
+            Some("rules[1].negate"),
+        ),
+        (
+            json!({"match": "all", "groups": [{"match": "any", "rule": []}]}),
+            Some("groups[0].rule"),
+        ),
+    ] {
+        let view = json!({"libraryId": library, "name": "V", "query": {"filter": filter}});
+        let saved = h.post("/api/v1/me/views", Some(&admin), view).await;
+        for route in ["items", "items/ids", "items/genres"] {
+            let uri = format!(
+                "/api/v1/libraries/{library}/{route}?filter={}",
+                encoded(&filter)
+            );
+            let listed = h.get(&uri, Some(&admin)).await;
+            let Some(path) = path else {
+                assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.text());
+                assert_eq!(listed.status, StatusCode::OK, "{}", listed.text());
+                continue;
+            };
+            let refused = saved.json_at(StatusCode::BAD_REQUEST);
+            let message =
+                |path: &str| format!("unknown field `{path}`: this request doesn't take it");
+            assert_eq!(refused["message"], message(&format!("query.filter.{path}")));
+            let problem = wrong(&listed, StatusCode::BAD_REQUEST, "bad_request").or_else(|| {
+                let (said, wanted) = (listed.json(), message(&format!("filter.{path}")));
+                (said["code"] != refused["code"] || said["message"] != wanted)
+                    .then(|| said.to_string())
+            });
+            if let Some(problem) = problem {
+                writeln!(problems, "{route}, {path}: {problem}").unwrap();
+            }
+        }
+    }
+    assert!(problems.is_empty(), "the query took these:\n{problems}");
 }
