@@ -9,6 +9,11 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # wasmtime and wasmtime-wasi share types: a new major of one without the other doesn't
+      # compile, so they arrive in one pull request, whatever the size of the update. Listed
+      # first: a crate goes to the first group it matches.
+      wasmtime:
+        patterns: ["wasmtime", "wasmtime-*"]
       cargo:
         update-types: [minor, patch]
   - package-ecosystem: npm
