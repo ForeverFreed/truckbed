@@ -5,6 +5,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -39,8 +40,11 @@ struct Held {
 }
 
 async fn fixture(limits: Limits) -> Fixture {
+    fixture_with(limits, Db::in_memory().await.unwrap()).await
+}
+
+async fn fixture_with(limits: Limits, db: Db) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let db = Db::in_memory().await.unwrap();
     let bus = EventBus::default();
     let settings = Arc::new(Mutex::new(Map::new()));
     let source = settings.clone();
@@ -263,6 +267,150 @@ async fn a_switch_during_a_rescan_stays() {
     })
     .await;
     assert_eq!(state().await, (PluginState::Disabled, false), "crashed");
+}
+
+/// Polls `change` this many times, then drops it where it waits next, at the moment it could go
+/// on. A request handler is dropped like that when its client goes away. What the change came
+/// to, when it was over by then.
+async fn dropped_after<T>(polls: usize, change: impl Future<Output = T>) -> Option<T> {
+    let mut change = std::pin::pin!(change);
+    let mut left = polls;
+    std::future::poll_fn(|cx| {
+        if left == 0 {
+            return Poll::Ready(None);
+        }
+        left -= 1;
+        change.as_mut().poll(cx).map(Some)
+    })
+    .await
+}
+
+/// Where the database and the running host differ about the probe.
+async fn split_from_the_database(f: &Fixture) -> Option<String> {
+    let row = db::get(&f.db, "probe").await.unwrap().map(|r| {
+        let granted: Capabilities = serde_json::from_str(&r.granted).unwrap();
+        (r.version, r.enabled, granted)
+    });
+    let running = f.host.info("probe").await.ok().map(|i| {
+        let on = i.state != PluginState::Disabled;
+        (i.manifest.version, on, i.granted)
+    });
+    (row != running).then(|| format!("the database has {row:?}, the host {running:?}"))
+}
+
+/// [`split_from_the_database`], or where the plugins folder and the host differ.
+async fn split_from_the_folder(f: &Fixture) -> Option<String> {
+    let files: Vec<String> = std::fs::read_dir(f.host.dir())
+        .unwrap()
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .collect();
+    let loaded: Vec<String> = f.host.list().await.into_iter().map(|i| i.file).collect();
+    let split = (files != loaded).then(|| format!("the folder has {files:?}, the host {loaded:?}"));
+    split_from_the_database(f).await.or(split)
+}
+
+/// Makes `change` again and again, dropped at its first wait, then at its second, and so on
+/// until it gets to its end. The first time that leaves it half made (`split`) is the answer.
+/// `prepare` puts the host where the change changes something.
+async fn half_made<T: std::fmt::Debug>(
+    f: &Fixture,
+    what: &str,
+    prepare: impl AsyncFn(),
+    change: impl AsyncFn() -> Result<T, PluginError>,
+    split: impl AsyncFn(&Fixture) -> Option<String>,
+) -> Option<String> {
+    for polls in 1.. {
+        prepare().await;
+        let end = dropped_after(polls, change()).await;
+        if let Some(split) = split(f).await {
+            return Some(format!("{what}, dropped at wait {polls}: {split}"));
+        }
+        if let Some(end) = end {
+            end.unwrap();
+            assert!(
+                polls > 1,
+                "{what}: it never waited, so it was never dropped"
+            );
+            break;
+        }
+    }
+    None
+}
+
+/// Whoever asks for a change can go away in the middle of it. It is made whole then: the
+/// database, the plugins folder and the running host never differ.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_dropped_change_is_not_half_made() {
+    // On disk: a connection that is dropped in use is closed, and a database in memory is gone
+    // with its only one.
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("test.db")).await.unwrap();
+    let f = fixture_with(Limits::default(), db).await;
+    let host = &f.host;
+    let probe = plugin("probe");
+
+    // The probe is the only file in the folder, under this name, and loaded.
+    let loaded = async |name: &str| {
+        for file in std::fs::read_dir(host.dir()).unwrap() {
+            std::fs::remove_file(file.unwrap().path()).unwrap();
+        }
+        std::fs::write(host.dir().join(name), &probe).unwrap();
+        host.rescan().await.unwrap();
+    };
+    let on = async || {
+        loaded("probe.wasm").await;
+        host.enable("probe", asked()).await.unwrap();
+    };
+    let off = async || {
+        loaded("probe.wasm").await;
+        host.disable("probe").await.unwrap();
+    };
+    let elsewhere = async || loaded("a-probe.wasm").await;
+    let gone = async || {
+        loaded("probe.wasm").await;
+        host.remove("probe").await.unwrap();
+    };
+    let put_there = async || {
+        gone().await;
+        std::fs::write(host.dir().join("probe.wasm"), &probe).unwrap();
+    };
+
+    let enable = async || host.enable("probe", asked()).await;
+    let disable = async || host.disable("probe").await;
+    let install = async || host.install(probe.clone()).await;
+    let update = async || host.install(updated("probe", "1.2.3", "1.2.4")).await;
+    let remove = async || host.remove("probe").await;
+    let rescan = async || host.rescan().await;
+    let (database, folder) = (split_from_the_database, split_from_the_folder);
+    let half_made: Vec<String> = [
+        half_made(&f, "turned on", off, enable, folder).await,
+        half_made(&f, "turned off", on, disable, folder).await,
+        half_made(&f, "installed", gone, install, folder).await,
+        half_made(&f, "uploaded over another file", elsewhere, install, folder).await,
+        half_made(&f, "updated", on, update, folder).await,
+        half_made(&f, "removed", on, remove, folder).await,
+        // Until it begins, the folder has a file the host doesn't know.
+        half_made(&f, "found by a rescan", put_there, rescan, database).await,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(half_made.is_empty(), "{half_made:#?}");
+
+    // Dropped as soon as it was asked for, a change is still made.
+    off().await;
+    {
+        let mut change = std::pin::pin!(enable());
+        let first = std::future::poll_fn(|cx| Poll::Ready(change.as_mut().poll(cx))).await;
+        assert!(first.is_pending(), "{first:?}");
+    }
+    eventually(async || {
+        let on = db::get(&f.db, "probe").await.unwrap().unwrap().enabled;
+        let state = host.info("probe").await.unwrap().state;
+        (on && state == PluginState::Enabled).then_some(())
+    })
+    .await;
 }
 
 #[tokio::test]
