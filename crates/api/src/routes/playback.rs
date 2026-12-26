@@ -966,6 +966,7 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
     }
     out
 }
+
 /// The transcoding hardware in use: encoder, GPU and what it can do. Needs a settings area,
 /// whichever it is.
 #[utoipa::path(get, path = "/system/transcoding", tag = "system",

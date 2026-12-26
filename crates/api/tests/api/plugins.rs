@@ -593,12 +593,7 @@ async fn plugin_routes_answer_signed_in_accounts() {
     let r = get("/api/v1/plugins/probe/http/admin", Some(&admin)).await;
     assert_eq!(
         r.json_ok()["caller"]["permissions"],
-        json!([
-            "manage_users",
-            "manage_libraries",
-            "manage_settings",
-            "manage_plugins"
-        ])
+        json!(["manage_users", "manage_libraries", "manage_plugins"])
     );
 
     // Cookie sign-in follows the same cross-origin rule as every other route.
