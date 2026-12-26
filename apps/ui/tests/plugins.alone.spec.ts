@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from "@playwright/test";
+import { expect, type Browser, type BrowserContextOptions, type Page, type Route } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { auditPlugin, trackPluginErrors } from "./plugins";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

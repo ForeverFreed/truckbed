@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { clip, MAX_ITEMS, parseActionAnswer, parseItem, parseMessage, parseResults, slotImageSrc } from "../src/lib/pluginSlot";
+import { test } from "./test";
 
 /**
  * Reading a plugin slot's untrusted answer (docs/plugins.md Slots): the validator and the

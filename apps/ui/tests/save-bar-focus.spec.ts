@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { NEEDS_FIXING, openServerPage, saveBar, withoutDescription } from "./settings";
+import { test } from "./test";
 import { idle } from "./wait";
 
 /**

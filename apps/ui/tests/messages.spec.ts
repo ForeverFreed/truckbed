@@ -1,8 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { fakeLog, installDirectShell, leavePlayer, playDirect } from "./fakePlayer";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * Messages to players (DESIGN.md §8, §10): someone who manages users writes to a viewer from

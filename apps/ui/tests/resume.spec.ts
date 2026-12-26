@@ -1,6 +1,7 @@
-import { expect, test, type Page, type Request, type TestInfo } from "@playwright/test";
+import { expect, type Page, type Request, type TestInfo } from "@playwright/test";
 import { fakeLog, installDirectShell } from "./fakePlayer";
 import { setUp } from "./fixtures";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

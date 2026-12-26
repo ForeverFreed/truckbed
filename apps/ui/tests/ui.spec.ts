@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { audit, signIn, signInAs, trackErrors } from "./fixtures";
+import { test } from "./test";
 
 /**
  * Every main screen at every layout tier (DESIGN.md §4.9, §19): no accessibility violations

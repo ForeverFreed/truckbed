@@ -1,7 +1,8 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import config, { LOGIC, ROUTED } from "../playwright.config";
+import { test } from "./test";
 
 /**
  * Where each spec runs (playwright.config.ts): a name that no file has would send a renamed spec

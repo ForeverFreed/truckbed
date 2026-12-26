@@ -1,5 +1,6 @@
-import { expect, test, type ElementHandle, type Locator, type Page } from "@playwright/test";
+import { expect, type ElementHandle, type Locator, type Page } from "@playwright/test";
 import { signIn, signInAs } from "./fixtures";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

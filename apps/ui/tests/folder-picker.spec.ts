@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold } from "./hold";
+import { test } from "./test";
 
 /**
  * The folder picker of the library form (DESIGN.md §11): "Use this folder" takes the folder in

@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { signIn, signInAs } from "./fixtures";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

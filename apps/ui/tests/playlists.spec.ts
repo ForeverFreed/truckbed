@@ -1,8 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, request, test, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, request, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { fakeLog, installDirectShell } from "./fakePlayer";
 import { signInAs } from "./fixtures";
+import { test } from "./test";
 import { unique } from "./unique";
 import { idle, settled } from "./wait";
 

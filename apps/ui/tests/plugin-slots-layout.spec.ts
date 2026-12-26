@@ -1,8 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { signIn } from "./fixtures";
 import { DUNE, fakeExtensions, fakeSlot, HOSTILE, libraryResults, noDialogs, PNG, Q, region, results, toast } from "./plugin-slots";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

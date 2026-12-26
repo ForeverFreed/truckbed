@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./test";
 import { unique } from "./unique";
 
 /** The names tests give what they make on the server they share. No page: the `logic` project. */

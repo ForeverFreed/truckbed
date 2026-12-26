@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
 import { Admin, forbidden, unique } from "./roles";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

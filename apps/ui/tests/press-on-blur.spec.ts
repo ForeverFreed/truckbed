@@ -1,7 +1,8 @@
 import type { components } from "@truckbed/api-client";
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { signIn, signInAs } from "./fixtures";
 import { NEEDS_FIXING, openServerPage, saveBar, withoutDescription } from "./settings";
+import { test } from "./test";
 import { idle, opened, settled } from "./wait";
 
 /**

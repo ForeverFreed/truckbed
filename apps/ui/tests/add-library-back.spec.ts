@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { dialogOf, LIBRARIES, main } from "./add-library";
 import { goBack } from "./back";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * The Add library dialog and Back (DESIGN.md §5, §11), the browser's or the remote's: it closes the

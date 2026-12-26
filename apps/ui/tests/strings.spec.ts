@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./test";
 
 // The locale files as text (their modules need a document): no page, so it runs once, in the
 // `logic` project (playwright.config.ts).

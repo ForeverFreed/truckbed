@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { signInAs } from "./fixtures";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /** While the server can't be reached, nothing that starts playback works, and it says why (DESIGN.md §9). */

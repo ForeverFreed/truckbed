@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { BRIDGE_VERSION, MIN_BRIDGE_VERSION, resolveBridge } from "../src/platform/bridge";
 import type { Player } from "../src/player/types";
 import { chapterAt, chapterTickPositions, neighborChapterStartSec } from "../src/lib/playerMedia";
@@ -7,6 +7,7 @@ import { shouldRetry } from "../src/lib/retry";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
 import { bestLevelAtMost, canKeepPlaying, levelCap, offersCap, playbackState, reportIsNews, reportsAtStart } from "../src/player/decisions";
 import { STALL_LONG_MS, STALL_WINDOW_MS, StallWatch } from "../src/player/stalls";
+import { test } from "./test";
 
 // Pure player logic: no page needed, so it runs once, in the `logic` project (playwright.config.ts).
 

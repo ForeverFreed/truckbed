@@ -1,6 +1,7 @@
-import { expect, test, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
 import { Admin, BASE, forbidden, isPhone, noAccess, openAccountPlaces, PASSWORD, place, row, serverNav, unique } from "./roles";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

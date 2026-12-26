@@ -1,8 +1,9 @@
 import type { SettingsView } from "@truckbed/api-client";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
 import { fakePanels } from "./preferences";
 import { saveBar } from "./settings";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

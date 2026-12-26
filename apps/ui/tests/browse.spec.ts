@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * Browse and details (DESIGN.md §6.2, §6.4, §7): filter chips and sort in

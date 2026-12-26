@@ -1,8 +1,9 @@
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { goBack } from "./back";
 import { audit, signIn } from "./fixtures";
 import { candidate, detailsOpen, dialogOf, entryRow, fakeTitle, fields, fill, found, MATRIX, menuItem, moreActions, openMovie, openTitle, refused, RELOADED, sample } from "./match";
 import { smallTargets } from "./targets";
+import { test } from "./test";
 import { idle, opened, settled } from "./wait";
 
 /**

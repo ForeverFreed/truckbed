@@ -1,8 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { signIn } from "./fixtures";
 import { type Bridge, fake, ID, inFrame, isPhone, navTo, openFromNav, pageFrame, SHOTS } from "./plugin-pages";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

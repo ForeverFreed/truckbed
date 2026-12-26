@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { openPlayer, showControls, signInAs } from "./fixtures";
+import { test } from "./test";
 
 /**
  * The optional members of shell bridge v1 (docs/decisions.md, "Player and Platform interfaces";

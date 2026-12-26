@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { ACCOUNT_SHOTS, adminApi, BASE, createUser, expectSignedIn, freshPage, PASSWORD } from "./accounts";
 import { audit, signIn } from "./fixtures";
+import { test } from "./test";
 
 /**
  * Account flows end to end (docs/architecture.md, "Accounts and sign-in"): invite → sign-up,

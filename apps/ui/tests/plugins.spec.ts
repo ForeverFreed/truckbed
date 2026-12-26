@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { auditPlugin, trackPluginErrors } from "./plugins";
+import { test } from "./test";
 
 /**
  * Server → Plugins (DESIGN.md §11.2) with the server's answers replaced, at every tier: plugins

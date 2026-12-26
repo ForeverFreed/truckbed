@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { type Bridge, extensions, fake, ID, inFrame, navTo, openFromNav, OTHER, pageFrame, SHOTS } from "./plugin-pages";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

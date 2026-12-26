@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 
 /**
  * The Add destination dialog (DESIGN.md §11): a secret belongs to the kind of destination it was

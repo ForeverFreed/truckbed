@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { saveBar } from "./settings";
+import { test } from "./test";
 
 /**
  * Settings tests that change the shared server for everyone (DESIGN.md §11): a save round trip

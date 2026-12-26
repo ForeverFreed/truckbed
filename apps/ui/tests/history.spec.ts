@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { signIn } from "./fixtures";
+import { test } from "./test";
 import { unique } from "./unique";
 import { settled } from "./wait";
 

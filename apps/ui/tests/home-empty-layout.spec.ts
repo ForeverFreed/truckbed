@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
 import { empty, LATEST, nothing, RESUME } from "./home-empty";
+import { test } from "./test";
 
 /** Home with nothing in its libraries (DESIGN.md §9), as a page at each layout tier. */
 

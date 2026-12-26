@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { canonicalLanguage, sameLanguage } from "../src/lib/languages";
 import {
   countdownPlan,
@@ -8,6 +8,7 @@ import {
   type SeriesTrackPreferences,
   type SubtitleCandidate,
 } from "../src/lib/seriesPlayback";
+import { test } from "./test";
 
 // Pure logic: no page needed, so it runs once, in the `logic` project (playwright.config.ts).
 

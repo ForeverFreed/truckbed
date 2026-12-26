@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
 import { Admin, row, unique } from "./roles";
 import { smallTargets } from "./targets";
+import { test } from "./test";
 import { idle, settled } from "./wait";
 
 /**

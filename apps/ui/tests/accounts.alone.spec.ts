@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:net";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { ACCOUNT_SHOTS, adminApi, BASE, createUser, expectSignedIn, freshPage } from "./accounts";
+import { test } from "./test";
 
 /**
  * Password reset end to end (docs/architecture.md, "Accounts and sign-in"): the emailed link

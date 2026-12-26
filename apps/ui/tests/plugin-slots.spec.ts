@@ -1,7 +1,8 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
 import { MAX_ANSWER_BYTES, MAX_ITEMS } from "../src/lib/pluginSlot";
 import { signIn } from "./fixtures";
 import { DUNE, fakeExtensions, fakeSlot, type Fulfill, HOSTILE, libraryResults, noDialogs, PNG, Q, region, results, toast } from "./plugin-slots";
+import { test } from "./test";
 import { settled } from "./wait";
 
 /**

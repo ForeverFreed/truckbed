@@ -1,7 +1,8 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
 import { openPlayer, showControls, signIn, signInAs } from "./fixtures";
 import { drawn, expectContrast, MARK, paint, themed, token, type Rgb } from "./look";
+import { test } from "./test";
 import { opened, settled } from "./wait";
 
 /**

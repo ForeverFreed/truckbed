@@ -1,7 +1,8 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, installFakeShell, leavePlayer, playDirect, sessionOf } from "./fakePlayer";
 import { openPlayer, setUp, showControls } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 import { idle } from "./wait";
 
 /**

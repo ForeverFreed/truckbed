@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { hold, refuse } from "./hold";
+import { test } from "./test";
 
 /** The invite dialog (Server → Users, DESIGN.md §11) when the server is slow. No invite is made. */
 
