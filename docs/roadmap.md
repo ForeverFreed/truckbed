@@ -8,7 +8,7 @@ When work changes the status of an area, update this file in the same commit.
 
 *Proposed list, for the maintainer to edit.* The first tagged release is the server and the web UI. The Android shell, the desktop and TV apps, Intel QSV and further plugin UI extensions wait until after it.
 
-- [ ] **Fix a wrong match** *(planned)*: search the provider from a title's page, pick the right one, and keep it through later refreshes.
+- [ ] **Fix a wrong match**: the server half is built (search the provider for a title, pick the right entry, give the title back to automatic matching; a pick is kept through scans and refreshes). The dialog on a title's page is *(planned)*.
 - [ ] **Use it for real:** the release image on a real library for a week, with one TV, one phone and one slow connection. Each "not tried" line under [Open items by feature](#open-items-by-feature) is either tried or moved to after the release, and one real message goes through each kind of notification destination.
 - [ ] **Release mechanics:** the tag scheme and a changelog (see [Known issues](#known-issues)).
 - [ ] **Compatibility starts at the first tag:** apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
@@ -400,6 +400,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **RUST-085** (`crates/db/src/items.rs`). `DESIGN.md` §15 asks for locale-aware sorting; the server sorts by a key with accents removed and only English articles dropped.
 - **RUST-086** (`crates/api/src/routes/security.rs`). Decided, not built: removing a passkey asks for no password. It becomes `POST /me/passkeys/{id}/remove` with one ([decision](decisions.md#changing-how-you-sign-in-asks-for-the-password)); `DESIGN.md` §11 and the dialog follow.
 - **RUST-087** (`crates/api/src/routes/items.rs`). Reported while fixing (tried on a running server), not re-checked: a filter in the `filter` query parameter of `GET /libraries/{id}/items` ignores a field it doesn't know, while the same filter in a saved view's body is refused with 400.
+- **RUST-088** (`crates/metadata/src/lib.rs`). Read in the code, not run: the two "image download failed" log lines carry the image's whole address, and a plugin's can hold a token. Log the host only.
 
 ### Web UI logic (API hooks, player, platform, tooling)
 

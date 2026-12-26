@@ -322,17 +322,17 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-25*
 
-- **Decision** *(planned)*: on a movie's or a series' page, someone who manages libraries can search the metadata provider, pick the entry the title really is, and have the title take that entry's metadata and artwork at once.
-- **The pick is kept** *(planned)*: a title matched by hand is never searched for by name again. Scans and refreshes fetch the picked entry, until someone picks another or gives the title back to automatic matching.
-- **Which id wins** *(planned)*: a pick by hand, then an NFO file's ids, then an id in the folder or file name, then the entry the title already has, then a search by the name on disk. Within one source a TMDB id counts first, then an IMDb id, then for a series a TVDB id.
-- **An NFO file's texts** *(planned)* still win over the provider's, [as before](#bundled-tmdb-key), with one exception: an NFO file whose ids name another entry than the pick is left out for that title, since it describes a different one. An NFO file without ids keeps its say, and the search says that it sets the name.
-- **Another entry replaces the old one whole** *(planned)*: when a title's entry changes, by a pick or any other source, what the old entry gave goes: texts, ids, plugin details, downloaded artwork, and for a series those of its seasons and episodes. Local artwork, files, watch state, playlists and history stay.
-- **A pick doesn't wait for a scan** *(planned)*: the new texts show at once. Artwork, seasons and episodes follow on a worker of their own beside scans, which "Refresh metadata" on a title uses too.
-- **The search** *(planned)* starts from the title and year read from the folder or file name: the stored title is the wrong entry's once a match went wrong. It takes any text, or an id as a folder name carries one (`tmdbid-603`). Results show title, year, poster and the start of the overview.
-- **Seasons and episodes follow their series** *(planned)*: they are matched by number under the series' entry and have no pick of their own.
-- **File details say where a match came from** *(planned)*: by hand, an NFO file, the folder or file name, or a search. Only who manages libraries sees it.
-- **Providers** *(planned)*: the built-in provider is searched. A metadata plugin is asked about the picked ids as for any title; searching a plugin's own catalog needs an addition to the plugin interface and comes with it.
-- **Consequence** *(planned)*: a title whose NFO file or name carries an id that disagrees with its stored match changes to that id's entry at the next full refresh.
+- **Decision** *(the API is built; the dialog on the page is planned)*: on a movie's or a series' page, someone who manages libraries can search the metadata provider, pick the entry the title really is, and have the title take that entry's metadata and artwork at once.
+- **The pick is kept**: a title matched by hand is never searched for by name again. Scans and refreshes fetch the picked entry, until someone picks another or gives the title back to automatic matching.
+- **Which id wins**: a pick by hand, then an NFO file's ids, then an id in the folder or file name, then the entry the title already has, then a search by the name on disk. Within one source a TMDB id counts first, then an IMDb id, then for a series a TVDB id.
+- **An NFO file's texts** still win over the provider's, [as before](#bundled-tmdb-key), with one exception: an NFO file whose ids name another entry than the pick is left out for that title, since it describes a different one. Its ids agree when every id both have is the same; a file whose ids can't be compared with the picked entry's at all counts as naming another. An NFO file without ids keeps its say, and the search says that it sets the name.
+- **Another entry replaces the old one whole**: when a title's entry changes, by a pick or any other source, what the old entry gave goes: texts, ids, plugin details, downloaded artwork, and for a series those of its seasons and episodes. Local artwork, files, watch state, playlists and history stay.
+- **A pick doesn't wait for a scan**: the new texts show at once. Artwork, seasons and episodes follow on a worker of their own beside scans, which "Refresh metadata" on a title uses too.
+- **The search** starts from the title and year read from the folder or file name: the stored title is the wrong entry's once a match went wrong. It takes any text, or an id as a folder name carries one (`tmdbid-603`). Results show title, year, poster and the start of the overview.
+- **Seasons and episodes follow their series**: they are matched by number under the series' entry and have no pick of their own.
+- **File details say where a match came from** *(the API says it; the line on the page is planned)*: by hand, an NFO file, the folder or file name, or a search. Only who manages libraries sees it.
+- **Providers**: the built-in provider is searched. A metadata plugin is asked about the picked ids as for any title; searching a plugin's own catalog needs an addition to the plugin interface and comes with it.
+- **Consequence**: a title whose NFO file or name carries an id that disagrees with its stored match changes to that id's entry at the next full refresh.
 - **Why:** a wrong match could only be fixed by renaming folders or writing an NFO file on the server's disk, which the people who notice it often can't reach.
 - **Rejected:** editing every field by hand (a second source of metadata, which each refresh must then be kept from undoing); an NFO file's id winning over a pick (a pick made in the UI would undo itself at the next refresh).
 
