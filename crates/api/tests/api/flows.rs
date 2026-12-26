@@ -557,6 +557,7 @@ async fn images_are_resized_and_cached() {
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,
+        tag,
         "#6d28d9",
     )
     .await
@@ -570,6 +571,7 @@ async fn images_are_resized_and_cached() {
         &h.state.db,
         item,
         truckbed_core::model::ImageKind::Poster,
+        tag,
         "",
     )
     .await

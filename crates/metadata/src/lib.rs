@@ -810,14 +810,16 @@ pub async fn fill_image_colors(db: &Db) -> Result<u64, MetadataError> {
         if batch.is_empty() {
             return Ok(done);
         }
-        for (item_id, kind, path) in batch {
+        for (item_id, image) in batch {
+            let path = image.path;
             let color =
                 tokio::task::spawn_blocking(move || average_color(std::path::Path::new(&path)))
                     .await
                     .ok()
                     .flatten();
             // "" marks an unreadable image so it isn't retried every pass.
-            images::set_image_color(db, item_id, kind, color.as_deref().unwrap_or("")).await?;
+            let color = color.as_deref().unwrap_or("");
+            images::set_image_color(db, item_id, image.kind, image.updated_at, color).await?;
             done += 1;
         }
     }
