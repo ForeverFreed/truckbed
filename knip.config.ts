@@ -4,7 +4,7 @@ import type { KnipConfig } from "knip";
 // Runs in the UI's lint (`pnpm --filter @truckbed/ui lint`).
 const config: KnipConfig = {
   workspaces: {
-    // The root holds tooling only (the desktop spike under spikes/ is kept as written).
+    // The root holds tooling only.
     ".": { entry: [], project: [] },
     "apps/ui": {
       entry: [

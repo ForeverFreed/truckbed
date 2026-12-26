@@ -1,7 +1,7 @@
 # Dependabot keeps the pinned build inputs current: crates, npm packages, the actions in
 # ci.yml (pinned by commit) and the base images. Each of its pull requests runs CI.
 # Minor and patch updates of one kind arrive together in one pull request a week; a major
-# version gets its own. spikes/ isn't listed: it doesn't ship.
+# version gets its own.
 version: 2
 updates:
   - package-ecosystem: cargo

@@ -50,7 +50,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-03*
 
 - **Git history** holds no private details either: before the repository went public, the old planning notes, commit messages and screenshots that named the maintainer's machines, hardware or schedule were reworded or replaced. The code in every commit is unchanged.
-- **Spikes:** `spikes/c2-desktop` stays (it's still used for WebKitGTK re-checks). The mobile and UI-stack spikes are in the git tag `archive/spikes`, not on `main`; their verdicts are recorded here.
+- **Spikes:** none is on `main`. The mobile and UI-stack spikes are in the git tag `archive/spikes`, the desktop playback spike in `archive/desktop-spike`; their verdicts are recorded here. The desktop one is checked out from its tag when a WebKitGTK re-check is due.
 - **The planning log** was split into [`architecture.md`](architecture.md), this file and [`roadmap.md`](roadmap.md). The full work log is kept in the git tag `archive/plan-worklog`, not on `main`.
 - **Bundled TMDB key**, **trusted proxies** and **server event keys:** see their own entries below.
 - **Contributions** need nothing signed: opening a pull request licenses the change under the license of the part it touches (GPL-3.0-or-later; MIT OR Apache-2.0 in `plugin-api/`). A pull request needs no issue or discussion first, for fixes and features alike: the project is too young for that much process. AI-assisted contributions are welcome when reviewed by their author and disclosed ([`CONTRIBUTING.md`](../CONTRIBUTING.md)).
@@ -688,7 +688,7 @@ Several controls were told apart only by a faint fill or by color, under the con
 
 - **Decision:** the desktop app is Tauri 2 with the web player by default, loading the UI from the server. libmpv may come later as an optional engine for a "play the original" mode.
 - **Why:** on Linux, WebKitGTK with GStreamer decoded H.264, HEVC 8/10-bit, AV1, VP9 and 4K on VA-API with no extra dependencies, and the server covers its gaps (HDR tone mapping, stereo downmix). libmpv plays everything direct but costs ~50 MB and has no ABR.
-- **Details:** [`spikes/c2-desktop/README.md`](../spikes/c2-desktop/README.md).
+- **Details:** the spike's README, at the git tag `archive/desktop-spike`.
 
 ### Native TV players are shelved
 

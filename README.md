@@ -188,7 +188,6 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `docker/` | Release image, entrypoint, compose examples |
 | `dev/` | Dev entry point (`dev/truckbed`), its image, scripts, sample-media generator, GPU tests, a test Seerr (`dev/seerr-test`) |
 | `docs/` | User documentation, the logo and README screenshots |
-| `spikes/c2-desktop` | The Linux desktop playback experiment, kept for WebKitGTK re-checks |
 
 **Stack:** Rust (tokio, axum, sqlx/SQLite, utoipa) with ffmpeg as a subprocess; React 19 with the React Compiler, Vite, TypeScript, React Router, TanStack Query, Radix Primitives, CSS Modules and hls.js.
 

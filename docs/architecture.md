@@ -178,9 +178,7 @@ truckbed/
 ├── settings.schema.json       # GENERATED, committed, checked in CI
 ├── docker/                    # release Dockerfile, entrypoint, compose examples (VAAPI, NVIDIA)
 ├── dev/                       # dev entry point (dev/truckbed), dev image, scripts, sample media, dev/hwtest, dev/seerr-test
-├── docs/                      # architecture, decisions, roadmap, settings and plugin references, screenshots
-└── spikes/
-    └── c2-desktop/            # Linux desktop playback spike (Tauri: WebKitGTK vs libmpv), kept for re-checks
+└── docs/                      # architecture, decisions, roadmap, settings and plugin references, screenshots
 ```
 
 *(planned)*: `crates/client-core`, `apps/tauri`, `apps/capacitor` (Android and iOS), `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are in the git tag `archive/spikes`, not on `main`; their verdicts are in [`decisions.md`](decisions.md). An unfinished Android shell is in the git tag `archive/android-shell`.
