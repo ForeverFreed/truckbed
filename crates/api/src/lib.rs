@@ -60,8 +60,9 @@ use routes::{
             `transcode_failed` when it is the conversion of a video.\n\n\
             Everywhere, a body or query that can't be read is a 400 `bad_request`, and so is a \
             body with a field the operation doesn't define: the `message` names the field. (For \
-            a setting that doesn't exist, the code is `invalid_settings`.) A path parameter that can't be read is a 404 `not_found`, like one that names \
-            nothing. Every operation that needs a sign-in can answer 403: \
+            a setting that doesn't exist, the code is `invalid_settings`.) A path parameter that \
+            can't be read is a 404 `not_found`, like one that names nothing. Every operation that \
+            needs a sign-in can answer 403: \
             `mfa_setup_required` while the account still has to set up two-step sign-in, and \
             `forbidden` for a cookie sent from another origin or a stream token of another \
             URL.",
