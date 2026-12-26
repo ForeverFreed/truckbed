@@ -32,6 +32,8 @@ pub struct AppStateInner {
     pub db: Db,
     pub bus: EventBus,
     pub library: LibraryManager,
+    /// Looks titles up; the library manager refreshes them with the same one.
+    pub metadata: Arc<truckbed_metadata::MetadataService>,
     pub watcher: Option<LibraryWatcher>,
     pub auth: AuthConfig,
     pub limiter: LoginLimiter,

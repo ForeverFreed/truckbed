@@ -4586,6 +4586,7 @@ dependencies = [
  "truckbed-db",
  "truckbed-events",
  "truckbed-library",
+ "truckbed-metadata",
  "truckbed-metrics",
  "truckbed-notifications",
  "truckbed-plugin-host",

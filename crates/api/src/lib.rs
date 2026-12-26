@@ -38,8 +38,8 @@ pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use extract::Json;
 use routes::{
-    account, auth, history, invites, items, libraries, logo, metrics, notifications, playback,
-    playlists, plugins, roles, security, series, settings, system, themes, users, views,
+    account, auth, history, invites, items, libraries, logo, matches, metrics, notifications,
+    playback, playlists, plugins, roles, security, series, settings, system, themes, users, views,
 };
 
 #[derive(OpenApi)]
@@ -253,6 +253,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(items::refresh))
         .routes(routes!(items::bulk_played))
         .routes(routes!(items::bulk_refresh))
+        .routes(routes!(matches::match_candidates))
+        .routes(routes!(matches::pick_match, matches::take_back_match))
         .routes(routes!(playback::start_playback))
         .routes(routes!(playback::list_sessions))
         .routes(routes!(playback::master))

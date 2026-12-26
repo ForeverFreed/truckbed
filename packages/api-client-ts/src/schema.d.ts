@@ -555,6 +555,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Matches a movie or a series with an entry and keeps the match through scans and refreshes.
+         *     The answer has the entry's texts; its artwork, what plugins add, and a series' seasons and
+         *     episodes follow in the background. Needs the `manage_libraries` permission.
+         */
+        put: operations["pick_match"];
+        post?: never;
+        /**
+         * Gives a movie or a series back to automatic matching: by its NFO file, the ids in its
+         *     folder or file name, or a search. A title nobody picked an entry for stays as it is. Needs
+         *     the `manage_libraries` permission.
+         */
+        delete: operations["take_back_match"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/match/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Searches the metadata provider for the entry a movie or a series really is. Needs the
+         *     `manage_libraries` permission.
+         */
+        get: operations["match_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/next-episode": {
         parameters: {
             query?: never;
@@ -3554,6 +3600,7 @@ export interface components {
             genres: string[];
             /** Format: int64 */
             lastPlayedAt?: number | null;
+            matchSource?: components["schemas"]["MatchSource"] | null;
             officialRating?: string | null;
             originalTitle?: string | null;
             overview?: string | null;
@@ -3764,6 +3811,44 @@ export interface components {
             token: string;
             user: components["schemas"]["UserDto"];
         };
+        /** @description An entry at the metadata provider that a title can be matched with. */
+        MatchCandidate: {
+            /** @description The title is matched with this entry. */
+            current: boolean;
+            /** @description The entry's id there. */
+            id: string;
+            /** @description When it differs from `title`. */
+            originalTitle?: string | null;
+            overview?: string | null;
+            /** @description A small poster, at the provider's image host. */
+            posterUrl?: string | null;
+            /** @description The metadata provider: `tmdb`. */
+            provider: string;
+            /** @description In the server's metadata language. */
+            title: string;
+            /**
+             * Format: int32
+             * @description The year it was released or first aired.
+             */
+            year?: number | null;
+        };
+        /** @description What a search for a title's entry found. */
+        MatchCandidates: {
+            /** @description At most 20, in the provider's order. */
+            candidates: components["schemas"]["MatchCandidate"][];
+            /**
+             * @description The title that an NFO file beside the movie or series sets. It has no ids, so it stays
+             *     whatever is picked. `null`: a pick sets the title.
+             */
+            nfoTitle?: string | null;
+            /** @description What was searched for: `q`, or the title in the folder or file name. */
+            query: string;
+            /**
+             * Format: int32
+             * @description The year that went with it.
+             */
+            year?: number | null;
+        };
         /**
          * @description What a looked-for title is. Seasons and episodes aren't looked for.
          * @enum {string}
@@ -3784,6 +3869,12 @@ export interface components {
              */
             matches: (number | null)[];
         };
+        /**
+         * @description Where a movie's or a series' match came from: the entry at the metadata provider that
+         *     it is. In the order in which they win.
+         * @enum {string}
+         */
+        MatchSource: "hand" | "nfo" | "name" | "search";
         /** @description One title to look for. */
         MatchWanted: {
             /**
@@ -4108,6 +4199,13 @@ export interface components {
          * @enum {string}
          */
         Permission: "manage_users" | "manage_libraries" | "manage_settings" | "manage_plugins";
+        /** @description The entry a title really is, as a search result names it. */
+        PickMatchRequest: {
+            /** @description The entry's id there: digits. */
+            id: string;
+            /** @description `tmdb`. */
+            provider: string;
+        };
         /** @description Plays and playing time of one play method. */
         PlayMethodStat: {
             playMethod: components["schemas"]["PlayMode"];
@@ -6919,6 +7017,268 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    pick_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id of a movie or a series */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickMatchRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDetailDto"];
+                };
+            };
+            /** @description An unreadable body, no such provider, not an id there, or a season or an episode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `metadata_off`: the built-in provider is turned off (`metadata.tmdb_enabled`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `entry_not_found`: the provider has no such entry */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_key_refused`: the provider refuses the server's API key */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the provider can't be reached, is busy or fails; `unavailable`: the title is being refreshed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    take_back_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id of a movie or a series */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDetailDto"];
+                };
+            };
+            /** @description A season or an episode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_key_refused`: the provider refuses the server's API key */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the provider can't be reached, is busy or fails; `unavailable`: the title is being refreshed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    match_candidates: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Text to search for, at most 200 characters, or an id as a folder name carries it:
+                 *     `tmdbid-603`, `[imdbid-tt0133093]`, `tvdb-81189`. Without it the search starts from the
+                 *     title and year in the title's folder or file name.
+                 */
+                q?: string;
+                /**
+                 * @description Only entries of this year (1000–9999), or of any when there are none. Ignored without
+                 *     `q` and for an id.
+                 */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Item id of a movie or a series */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchCandidates"];
+                };
+            };
+            /** @description An unreadable query, or a season or an episode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `metadata_off`: the built-in provider is turned off (`metadata.tmdb_enabled`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_key_refused`: the provider refuses the server's API key */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the provider can't be reached, is busy or fails */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
         };
     };

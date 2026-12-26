@@ -21,8 +21,11 @@ use truckbed_core::model::StreamKind;
 use truckbed_db::media::{self, MediaStream, ProbeResult};
 use truckbed_db::{Db, sqlx};
 use truckbed_events::EventBus;
-use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
+use truckbed_library::{LibraryManager, MetadataRefresher, NoMetadata, ScanOptions};
+use truckbed_metadata::tmdb::TmdbClient;
+use truckbed_metadata::{MetadataOptions, MetadataService};
 use truckbed_settings::SettingsRegistry;
+use wiremock::MockServer;
 
 pub const SETUP_TOKEN: &str = "test-setup-token";
 pub const ADMIN_PASSWORD: &str = "correct horse battery";
@@ -30,6 +33,8 @@ pub const ADMIN_PASSWORD: &str = "correct horse battery";
 pub const PASSWORD: &str = "a good password 1";
 /// The bitrate of [`movie`]'s file.
 pub const MOVIE_BITRATE: i64 = 5_000_000;
+/// The key a harness with a TMDB ([`HarnessBuilder::tmdb`]) asks it with.
+pub const TMDB_KEY: &str = "test-tmdb-key";
 
 pub struct Harness {
     pub app: Router,
@@ -44,8 +49,8 @@ pub struct Harness {
 }
 
 /// What differs between harnesses. The defaults: no ffprobe, the ffmpeg on the PATH, three
-/// failed sign-ins a minute, the default account policy, no settings, no plugins and no
-/// restarting.
+/// failed sign-ins a minute, the default account policy, no settings, no plugins, no metadata
+/// and no restarting.
 pub struct HarnessBuilder {
     ffprobe: String,
     ffmpeg: String,
@@ -55,6 +60,8 @@ pub struct HarnessBuilder {
     settings: Option<SettingsRegistry>,
     plugins: bool,
     plugin_limits: truckbed_plugin_host::Limits,
+    tmdb: Option<String>,
+    match_limit: Option<Duration>,
     restartable: bool,
 }
 
@@ -115,6 +122,19 @@ impl HarnessBuilder {
         self
     }
 
+    /// Looks titles up at this TMDB, as scans, refreshes and picks do. Without one, the
+    /// built-in provider is off and scans fetch no metadata.
+    pub fn tmdb(mut self, server: &MockServer) -> Self {
+        self.tmdb = Some(server.uri());
+        self
+    }
+
+    /// How long a request about a title's match may take, instead of the default.
+    pub fn match_limit(mut self, limit: Duration) -> Self {
+        self.match_limit = Some(limit);
+        self
+    }
+
     /// A server that can restart itself (`Lifecycle::request_restart` works).
     pub fn restartable(mut self) -> Self {
         self.restartable = true;
@@ -149,6 +169,31 @@ impl HarnessBuilder {
         } else {
             None
         };
+        let tmdb = self.tmdb.map(|url| {
+            let (api, images) = (format!("{url}/3"), format!("{url}/img"));
+            TmdbClient::with_urls(TMDB_KEY, "en-US", api, images)
+        });
+        let looks_up = tmdb.is_some();
+        let metadata = MetadataService::new(
+            db.clone(),
+            bus.clone(),
+            tmdb,
+            MetadataOptions {
+                images_dir: dir.path().join("metadata"),
+                download_images: true,
+                language: "en-US".into(),
+            },
+        );
+        let metadata = match self.match_limit {
+            Some(limit) => metadata.with_request_limit(limit),
+            None => metadata,
+        };
+        let metadata = Arc::new(metadata);
+        let refresher: Arc<dyn MetadataRefresher> = if looks_up {
+            metadata.clone()
+        } else {
+            Arc::new(NoMetadata)
+        };
         let library = LibraryManager::start(
             db.clone(),
             bus.clone(),
@@ -157,7 +202,7 @@ impl HarnessBuilder {
                 extract_keyframes: false,
                 ..Default::default()
             },
-            Arc::new(NoMetadata),
+            refresher,
         );
         let settings = registry.map(|registry| SettingsAdmin {
             running: registry.load(None).unwrap().settings.to_json(),
@@ -189,6 +234,7 @@ impl HarnessBuilder {
             db,
             bus,
             library,
+            metadata,
             watcher: None,
             auth: AuthConfig {
                 session_ttl: Duration::from_secs(3600),
@@ -292,6 +338,8 @@ impl Harness {
             settings: None,
             plugins: false,
             plugin_limits: Default::default(),
+            tmdb: None,
+            match_limit: None,
             restartable: false,
         }
     }

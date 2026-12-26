@@ -171,6 +171,7 @@ pub async fn start(
         Some(host) => metadata_service.with_plugins(host.clone()),
         None => metadata_service,
     };
+    let metadata_service = Arc::new(metadata_service);
 
     let options = ScanOptions {
         ffprobe_path: library.ffprobe_path.clone(),
@@ -179,8 +180,7 @@ pub async fn start(
         scan_interval: library.scan_interval(),
         ..ScanOptions::default()
     };
-    let manager =
-        LibraryManager::start(db.clone(), bus.clone(), options, Arc::new(metadata_service));
+    let manager = LibraryManager::start(db.clone(), bus.clone(), options, metadata_service.clone());
     match manager.prober().version().await {
         Ok(version) => tracing::info!(%version, "ffprobe found"),
         Err(e) => {
@@ -291,6 +291,7 @@ pub async fn start(
         db: db.clone(),
         bus,
         library: manager.clone(),
+        metadata: metadata_service,
         watcher,
         auth: AuthConfig {
             session_ttl: Duration::from_secs(u64::from(auth.session_days) * 86_400),
