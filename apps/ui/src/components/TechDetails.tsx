@@ -32,7 +32,7 @@ export function TechDetails({
   files: MediaFile[];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Actions shown inside the panel (§7.4: "Refresh metadata", for `manage_libraries`). */
+  /** Shown under the files (§7.4: where the match came from, "Refresh metadata" and "Fix match…", for `manage_libraries`). */
   actions?: ReactNode;
 }) {
   const { t } = useTranslation();

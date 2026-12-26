@@ -402,6 +402,60 @@ export function useRefreshItem() {
   });
 }
 
+/** An entry at the metadata provider that a title can be matched with. */
+export type MatchCandidate = components["schemas"]["MatchCandidate"];
+
+/**
+ * The entries a movie or a series could be (docs/decisions.md, Fixing a wrong match). Without `q`
+ * the search goes by the name on disk. Every search is a request to the metadata provider, so each
+ * is asked once: `nth` tells a repeated search from the one before, nothing refetches it, and a
+ * failed one waits for `refetch`. The last search's answer stays as the placeholder meanwhile.
+ */
+export function useMatchCandidates(id: number, search: { nth: number; q?: string; year?: number }) {
+  return useQuery({
+    queryKey: keys.matchCandidates(id, search),
+    queryFn: ({ signal }) =>
+      call(api.GET("/api/v1/items/{id}/match/candidates", { params: { path: { id }, query: { q: search.q, year: search.year } }, signal })),
+    placeholderData: keepPreviousData,
+    staleTime: "static",
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** A title has another match: its page shows the server's answer at once, and whatever else shows the title asks again. */
+function matchChanged(qc: QueryClient, item: ItemDetail) {
+  qc.setQueryData(keys.items.detail(item.id), item);
+  void qc.invalidateQueries({ queryKey: keys.items.all });
+}
+
+/** Matches the title `id` with an entry and keeps it so. `onPicked` also runs when the caller is gone by then. */
+export function usePickMatch(id: number, onPicked: (item: ItemDetail, entry: MatchCandidate) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: scopes.libraries,
+    mutationFn: (entry: MatchCandidate) =>
+      call(api.PUT("/api/v1/items/{id}/match", { params: { path: { id } }, body: { provider: entry.provider, id: entry.id } })),
+    onSuccess: (item, entry) => {
+      matchChanged(qc, item);
+      onPicked(item, entry);
+    },
+  });
+}
+
+/** Gives the title `id` back to automatic matching. `onTakenBack` also runs when the caller is gone by then. */
+export function useTakeBackMatch(id: number, onTakenBack: (item: ItemDetail) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: scopes.libraries,
+    mutationFn: () => call(api.DELETE("/api/v1/items/{id}/match", { params: { path: { id } } })),
+    onSuccess: (item) => {
+      matchChanged(qc, item);
+      onTakenBack(item);
+    },
+  });
+}
+
 /** The server takes at most this many ids per bulk request. */
 const BULK_CHUNK = 1000;
 

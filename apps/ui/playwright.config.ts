@@ -51,6 +51,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
       "forms.spec.ts",
       "invites.spec.ts",
       "marks.spec.ts",
+      "match.spec.ts",
       "plugin-approval.spec.ts",
     ],
   },

@@ -95,6 +95,12 @@
   font: var(--text-small);
 }
 
+/* Where the title's match came from, on a line of its own over the technical details' buttons. */
+.matchSource {
+  flex-basis: 100%;
+  color: var(--text-2);
+}
+
 .progress {
   display: flex;
   align-items: center;
