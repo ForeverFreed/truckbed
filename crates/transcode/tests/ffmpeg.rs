@@ -1667,17 +1667,17 @@ async fn close_keyframes_are_played_by_one_job() {
     }
     m.stop(&s.id).await;
 
-    // From the end to the start, so a seek makes each segment: the same cuts, to a frame.
-    let s = start(&m, &path, &caps, Request::default()).await;
+    // From the end to the start, so a seek makes each segment: the same cuts.
+    let s = start_at(&m, &path, &caps, Request::default(), 12_000).await;
     let r = s.top().clone();
     let segments = r.plan.len();
     for i in (0..segments).rev() {
         let segment = r.segment(i).await.unwrap();
         let init = r.init_segment().await.unwrap();
         let at = start_of(&init, &segment);
-        assert!((at - r.plan.start_ms(i)).abs() <= 45, "segment {i} at {at}");
-        let held = frames(&init, &segment);
-        assert!(held.abs_diff(48) <= 1, "segment {i}: {held} frames");
+        // The first frame of the file is 21 ms after its start.
+        assert!((at - r.plan.start_ms(i)).abs() <= 25, "segment {i} at {at}");
+        assert_eq!(frames(&init, &segment), 48, "segment {i}");
     }
     m.stop_all().await;
 }
@@ -1743,6 +1743,55 @@ async fn the_first_segment_of_a_camera_file_is_whole() {
         }
     }
     assert!(short.is_empty(), "{short:#?}");
+}
+
+/// Whichever job makes a segment of a camera file, copied or converted, it holds the frames
+/// from its start to the next one's, so segments of different jobs join without a frame lost
+/// or shown twice.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn close_keyframes_are_cut_alike_by_every_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = manager(&dir.path().join("transcodes")).await;
+    let mut wrong = Vec::new();
+    // Sound that is copied and sound that is converted, in containers with their own clocks.
+    for (name, rate, audio) in [
+        ("film.mkv", "24000/1001", "aac"),
+        ("camera.mov", "60000/1001", "pcm_s16le"),
+        ("camera.mkv", "60000/1001", "aac"),
+        ("camera.ts", "25", "ac3"),
+    ] {
+        let path = dir.path().join(name);
+        camera_file(&path, rate, audio, 50);
+        let (_, _, keyframes) = probe(&path).await;
+        // By a job from the start, and by one whose first segment is the 20th.
+        for from in [0, 19] {
+            let caps = ClientCapabilities::default();
+            let start_ms = from as i64 * 2_010;
+            let s = start_at(&m, &path, &caps, Request::default(), start_ms).await;
+            assert_eq!(s.decision().mode, PlayMode::Remux);
+            assert_eq!(s.plan.index_at(start_ms), from);
+            for r in [s.top().clone(), s.renditions()[1].clone()] {
+                for i in from..from + 4 {
+                    let segment = r.segment(i).await.unwrap();
+                    let init = r.init_segment().await.unwrap();
+                    let held = video_pts(&init, &segment).len();
+                    let planned = keyframes_in(&r, &keyframes, i);
+                    let (at, starts) = (start_of(&init, &segment), r.plan.start_ms(i));
+                    // The first frame of a file can be some milliseconds after its start.
+                    if held != planned || (at - starts).abs() >= 25 {
+                        wrong.push(format!(
+                            "{name}, {}, job from {from}: segment {i} holds {held} of {planned} \
+                             frames, from {at} for {starts}",
+                            r.id
+                        ));
+                    }
+                }
+            }
+            m.stop(&s.id).await;
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Two keyframes a frame apart where a job starts: each starts a segment, as listed.

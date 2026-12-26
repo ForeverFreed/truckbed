@@ -720,10 +720,11 @@ impl Rendition {
         st.next_job += 1;
         let encoder = self.encoder();
         let start_ms = self.plan.start_ms(index);
+        let fixed_secs = self.config.segment_secs;
         let segment_ms = self
             .plan
             .grouped_ms()
-            .unwrap_or(i64::from(self.config.segment_secs) * 1000);
+            .unwrap_or(i64::from(fixed_secs) * 1000);
         let spec = JobSpec {
             input: &self.input,
             decision: &self.decision,
@@ -738,7 +739,7 @@ impl Rendition {
                 Some(keyframes) => preroll_ms(keyframes, start_ms),
                 None => 0,
             },
-            segment_secs: segment_ms as f64 / 1000.0,
+            segment_secs: self.plan.grouped_secs().unwrap_or(f64::from(fixed_secs)),
             source_width: self.source_width,
             source_height: self.source_height,
             source_codec: &self.source_codec,

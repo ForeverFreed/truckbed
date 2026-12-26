@@ -18,9 +18,18 @@ pub struct SegmentPlan {
 }
 
 /// Copied video with keyframes closer than this on average (cameras record every frame as one)
-/// is cut every [`GROUPED_MS`] instead of at each of them.
+/// is cut about every [`GROUPED_MS`] instead of at each of them.
 const CLOSE_MS: i64 = 100;
 const GROUPED_MS: i64 = 2_000;
+
+/// The length nearest to [`GROUPED_MS`] that is a whole number of the `gaps` between keyframes
+/// that make up `span_ms`. At the usual frame rates it's a whole number of milliseconds too
+/// (48 frames of 23.976 a second last 2002), so every segment starts exactly on a multiple of
+/// it, and an ffmpeg job started at any of them counts to the same frames as the others.
+fn grouped_length_ms(span_ms: i64, gaps: i64) -> i64 {
+    let keyframes = (GROUPED_MS * gaps + span_ms / 2) / span_ms;
+    (keyframes * span_ms + gaps / 2) / gaps
+}
 
 impl SegmentPlan {
     /// Equal segments (the last may be shorter or longer): used when video is re-encoded with
@@ -52,7 +61,9 @@ impl SegmentPlan {
     pub fn from_keyframes(keyframes_ms: &[i64], duration_ms: i64) -> Option<Self> {
         let (&first, &last) = (keyframes_ms.first()?, keyframes_ms.last()?);
         let gaps = keyframes_ms.len() as i64 - 1;
-        let grouped_ms = (last - first < gaps * CLOSE_MS).then_some(GROUPED_MS);
+        let span_ms = last - first;
+        let grouped_ms =
+            (0 < span_ms && span_ms < gaps * CLOSE_MS).then(|| grouped_length_ms(span_ms, gaps));
         let mut starts = vec![0];
         // The first keyframe starts segment 0. ffmpeg cuts at every other one, or at the first
         // one after each multiple of the segments' length.
@@ -73,6 +84,13 @@ impl SegmentPlan {
     /// each keyframe starts one.
     pub fn grouped_ms(&self) -> Option<i64> {
         self.grouped_ms
+    }
+
+    /// [`Self::grouped_ms`] in seconds, as ffmpeg is told: a microsecond short. A frame falls on
+    /// every boundary there, and ffmpeg reads some files' frame rates as a hair more than they
+    /// are, which puts that frame just before it.
+    pub fn grouped_secs(&self) -> Option<f64> {
+        self.grouped_ms.map(|ms| (ms * 1000 - 1) as f64 / 1e6)
     }
 
     pub fn len(&self) -> usize {
@@ -199,10 +217,30 @@ mod tests {
             (p.starts, p.grouped_ms),
             (vec![0, 2_021, 4_021], Some(2_000))
         );
-        // At 23.976 fps no frame falls on the grid: the next one starts the segment.
-        let film: Vec<i64> = (0..150).map(|i| i * 1001 / 24).collect();
-        let p = SegmentPlan::from_keyframes(&film, 6_256).unwrap();
-        assert_eq!(p.starts, [0, 2_002, 4_004, 6_006]);
+        // At other rates it's the whole number of frames nearest to that, however long the
+        // file is: no segment starts between two multiples.
+        for (rate, scale, length) in [
+            (24_000, 1_001, 2_002),
+            (30_000, 1_001, 2_002),
+            (60_000, 1_001, 2_002),
+            (24, 1, 2_000),
+            (60, 1, 2_000),
+            (15, 1, 2_000),
+        ] {
+            let at = |i: i64| 21 + (i * scale * 1000 + rate / 2) / rate;
+            let hour: Vec<i64> = (0..3600 * rate / scale).map(at).collect();
+            let p = SegmentPlan::from_keyframes(&hour, 3_600_000).unwrap();
+            assert_eq!(p.grouped_ms, Some(length), "{rate}/{scale}");
+            assert!(p.grouped_secs().unwrap() < length as f64 / 1000.0);
+            for (i, start) in p.starts.iter().enumerate().skip(1) {
+                assert_eq!(
+                    *start,
+                    21 + i as i64 * length,
+                    "{rate}/{scale}: segment {i}"
+                );
+            }
+            assert!(p.len() > 1_790);
+        }
         // Two close ones among others start a segment each.
         let p = SegmentPlan::from_keyframes(&[0, 40, 2_000, 4_000], 6_000).unwrap();
         assert_eq!((p.starts, p.grouped_ms), (vec![0, 40, 2_000, 4_000], None));
