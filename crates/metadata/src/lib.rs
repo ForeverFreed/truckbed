@@ -709,11 +709,7 @@ impl MetadataService {
                     Err(e) => {
                         // Without the picture's address: a plugin's can hold a token, and the
                         // host's error names the host.
-                        tracing::warn!(
-                            item_id = item.id,
-                            plugin,
-                            "image download failed: {e}"
-                        )
+                        tracing::warn!(item_id = item.id, plugin, "image download failed: {e}")
                     }
                 }
             }
