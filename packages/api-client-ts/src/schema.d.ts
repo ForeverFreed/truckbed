@@ -1131,10 +1131,9 @@ export interface paths {
         /** Your UI preferences (defaults until first saved). */
         get: operations["get_preferences"];
         /**
-         * Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and
-         *     the role must let you choose at all (403). A language that is no language code is a 400;
-         *     `audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their
-         *     saved values (send `null` to clear one).
+         * Replaces your UI preferences. The request is the whole document: a field it leaves out is
+         *     back at its default. A new `theme` must be one your role lets you pick (400), and the role
+         *     must let you choose at all (403). A language that is no language code is a 400.
          */
         put: operations["put_preferences"];
         post?: never;
@@ -1434,7 +1433,7 @@ export interface paths {
         };
         /**
          * Every playback in progress, direct play included, with who is watching what, on which
-         *     device and from where. Stop one with `DELETE /playback/{session}`. Needs the
+         *     device and from where. Stop one with `POST /playback/{session}/stop`. Needs the
          *     `manage_users` permission.
          */
         get: operations["list_sessions"];
@@ -1483,11 +1482,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Ends a playback session: its own for the player, anyone's with the `manage_users`
-         *     permission. An HLS session's
+         * Ends one of your own playback sessions, as a player does when it closes. An HLS session's
          *     encoders stop and its files are deleted; a direct-play session's file URL stops answering.
-         *     The player of a session someone else ended learns so from its next progress report
-         *     (`sessionStopped`).
+         *     Someone else's is a 404, as if there were none: `POST /playback/{session}/stop` stops it.
          */
         delete: operations["stop_playback"];
         options?: never;
@@ -2975,10 +2972,7 @@ export interface components {
             libraryIds?: number[];
             /** @description 1-64 characters, unique whatever the case. */
             name: string;
-            /**
-             * @description Default: none. `manage_settings` stands for every settings area, and means nothing when
-             *     `settingsAreas` is sent.
-             */
+            /** @description What its accounts may manage, beside the settings. Default: nothing. */
             permissions?: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Default: true. */
             playlists?: boolean;
@@ -2988,11 +2982,8 @@ export interface components {
              *     no limit.
              */
             remoteStreams?: number;
-            /**
-             * @description The parts of the server's settings it may see and change. Left out: every one with
-             *     `manage_settings` in `permissions`, none without.
-             */
-            settingsAreas?: components["schemas"]["SettingsArea"][] | null;
+            /** @description The parts of the server's settings its accounts may see and change. Default: none. */
+            settingsAreas?: components["schemas"]["SettingsArea"][];
             /** @description The themes they may pick, for `allThemes: false`. */
             themeIds?: string[];
         };
@@ -4195,10 +4186,11 @@ export interface components {
             password: string;
         };
         /**
-         * @description A part of running the server that a role can be allowed to do.
+         * @description A part of running the server that a role can be allowed to do. The server's settings
+         *     aren't one: they are granted by area (`SettingsArea`).
          * @enum {string}
          */
-        Permission: "manage_users" | "manage_libraries" | "manage_settings" | "manage_plugins";
+        Permission: "manage_users" | "manage_libraries" | "manage_plugins";
         /** @description The entry a title really is, as a search result names it. */
         PickMatchRequest: {
             /** @description The entry's id there: digits. */
@@ -4666,10 +4658,7 @@ export interface components {
             libraryIds: number[];
             /** @description Unique, whatever the case. */
             name: string;
-            /**
-             * @description What the role's accounts may manage. `manage_settings` is listed exactly when the role
-             *     holds every settings area: read `settingsAreas` instead.
-             */
+            /** @description What the role's accounts may manage, beside the settings. */
             permissions: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Turning it off hides them without deleting them. */
             playlists: boolean;
@@ -5237,7 +5226,8 @@ export interface components {
         };
         /**
          * @description Changes to a role; fields left out stay as they are. A field sent with the value it
-         *     already has changes nothing, so a whole role can be sent back.
+         *     already has changes nothing, so all of a role's settings can be sent back: what `GET /roles`
+         *     answers without `id`, `builtin` and `userCount`.
          */
         UpdateRoleRequest: {
             allLibraries?: boolean | null;
@@ -5248,10 +5238,7 @@ export interface components {
             /** @description Replaces the role's library list. */
             libraryIds?: number[] | null;
             name?: string | null;
-            /**
-             * @description Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings
-             *     areas too: `manage_settings` in it gives every area, and without it the role has none.
-             */
+            /** @description Replaces the role's permissions. Its settings areas stay as they are. */
             permissions?: components["schemas"]["Permission"][] | null;
             playlists?: boolean | null;
             /**
@@ -5259,10 +5246,7 @@ export interface components {
              * @description Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.
              */
             remoteStreams?: number | null;
-            /**
-             * @description Replaces the role's settings areas, whatever `permissions` says about
-             *     `manage_settings`.
-             */
+            /** @description Replaces the role's settings areas. Its permissions stay as they are. */
             settingsAreas?: components["schemas"]["SettingsArea"][] | null;
             /** @description Replaces the role's theme list. */
             themeIds?: string[] | null;
@@ -5359,11 +5343,7 @@ export interface components {
              * @description Registered passkeys.
              */
             passkeys: number;
-            /**
-             * @description What the role lets the account manage. `manage_settings` is listed exactly when the
-             *     role holds every settings area: read `settingsAreas` instead. Both lists are empty for
-             *     a role that only watches.
-             */
+            /** @description What the role lets the account manage, beside the settings. */
             permissions: components["schemas"]["Permission"][];
             /**
              * @description The role gives the account playlists. When `false`, the playlist routes answer 403
@@ -5377,7 +5357,10 @@ export interface components {
             roleId: number;
             roleLanguageDefaults?: components["schemas"]["LanguageDefaults"] | null;
             roleName: string;
-            /** @description The parts of the server's settings the role lets the account see and change. */
+            /**
+             * @description The parts of the server's settings the role lets the account see and change. This list
+             *     and `permissions` are both empty for a role that only watches.
+             */
             settingsAreas: components["schemas"]["SettingsArea"][];
             /** @description An authenticator app is set up. */
             totpEnabled: boolean;
@@ -5385,8 +5368,8 @@ export interface components {
         };
         /**
          * @description Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-         *     to every device. Missing fields take their defaults, except the three language fields,
-         *     which keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.
+         *     to every device. Missing fields take their defaults. A request with a field that isn't one
+         *     of these is refused; in a stored document it is dropped.
          */
         UserPreferences: {
             /**
