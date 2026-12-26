@@ -1178,7 +1178,7 @@ test("a session an admin stops stays stopped and says so, and Try again starts i
   await expect.poll(async () => (await playing(admin)).some((x) => x.id === session)).toBe(true);
 
   // Activity's Stop.
-  const stopped = await admin.delete(`/api/v1/playback/${session}`);
+  const stopped = await admin.post(`/api/v1/playback/${session}/stop`, { data: {} });
   expect(stopped.status()).toBe(204);
   const alert = page.getByRole("alert").filter({ hasText: "Playback was stopped by someone who manages this server." });
   await expect(alert).toBeVisible({ timeout: 15_000 });

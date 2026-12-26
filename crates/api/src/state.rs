@@ -268,8 +268,6 @@ macro_rules! permission_extractors {
         fn extractor_of(permission: Permission) -> &'static str {
             match permission {
                 $(Permission::$permission => stringify!($name),)+
-                // It stands for every settings area together, and no route asks for that.
-                Permission::ManageSettings => "one for each area",
             }
         }
     };

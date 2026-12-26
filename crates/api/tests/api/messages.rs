@@ -155,7 +155,7 @@ async fn who_may_send_messages_and_stop_with_one() {
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{uri}: {}", r.text());
     }
 
-    // With it, to anyone's, an Admin's too: the rule `DELETE /playback/{session}` follows.
+    // With it, to anyone's, an Admin's too.
     assert_eq!(
         message(&h, &supervisor, &admins, "from Sam").await,
         StatusCode::NO_CONTENT
@@ -311,26 +311,32 @@ async fn a_stop_with_a_message_tells_the_viewer_why() {
     }
     assert!(stopped, "playback_stopped is published");
 
-    // Without a message, and through the older route, the stop is told without one.
-    for how in ["stop", "delete"] {
+    // Without a message, the stop is told without one.
+    for body in [json!({}), json!({"message": "  "})] {
         let session = start(&h, &viewer, film, None).await;
-        let r = if how == "stop" {
-            h.post(
-                &format!("/api/v1/playback/{session}/stop"),
-                Some(&admin),
-                json!({"message": "  "}),
-            )
-            .await
-        } else {
-            h.delete(&format!("/api/v1/playback/{session}"), Some(&admin))
-                .await
-        };
-        assert_eq!(r.status, StatusCode::NO_CONTENT, "{how}: {}", r.text());
+        let uri = format!("/api/v1/playback/{session}/stop");
+        let r = h.post(&uri, Some(&admin), body.clone()).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{body}: {}", r.text());
         let answer = report(&h, &viewer, film, &session, "playing").await;
         assert_eq!(
             (&answer["stopReason"], &answer["stopMessage"]),
             (&json!("stopped"), &Value::Null),
-            "{how}: {answer}"
+            "{body}: {answer}"
+        );
+    }
+
+    // One's own playback ends without anyone having stopped it, an admin's too.
+    for token in [&viewer, &admin] {
+        let session = start(&h, token, film, None).await;
+        let r = h
+            .delete(&format!("/api/v1/playback/{session}"), Some(token))
+            .await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text());
+        let answer = report(&h, token, film, &session, "playing").await;
+        assert_eq!(
+            (&answer["sessionEnded"], &answer["stopReason"]),
+            (&json!(true), &Value::Null),
+            "{answer}"
         );
     }
 }

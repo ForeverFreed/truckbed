@@ -1042,12 +1042,10 @@ async fn direct_play_is_a_session_kept_by_reports_and_ended_by_a_replacement_or_
     );
     // An admin stops it: the file stops answering and the player is told.
     let stop = h
-        .send(
-            Method::DELETE,
-            &format!("/api/v1/playback/{carried}"),
+        .post(
+            &format!("/api/v1/playback/{carried}/stop"),
             Some(admin),
-            None,
-            &[],
+            json!({}),
         )
         .await;
     assert_eq!(stop.status, StatusCode::NO_CONTENT);
@@ -1865,8 +1863,7 @@ async fn preferences_round_trip_and_are_per_user() {
                 "subtitleEdge": "raised",
                 "libraries": {"3": {"view": "list", "sort": "date_added", "order": "desc",
                                     "group": "genre",
-                                    "filters": {"played": false, "resolutions": ["uhd"]}}},
-                "unknownField": 1
+                                    "filters": {"played": false, "resolutions": ["uhd"]}}}
             }),
         )
         .await;
@@ -1884,10 +1881,21 @@ async fn preferences_round_trip_and_are_per_user() {
     assert_eq!(got["libraries"]["3"]["view"], "list");
     assert_eq!(got["libraries"]["3"]["group"], "genre");
     assert_eq!(got["libraries"]["3"]["filters"]["resolutions"][0], "uhd");
-    assert!(
-        got.get("unknownField").is_none(),
-        "unknown fields are dropped"
-    );
+
+    // A stored document with a field that is gone is still read, without it; a request with one
+    // is refused (`unknown_fields.rs`) and changes nothing.
+    let mut stored = got.clone();
+    stored["unknownField"] = json!(1);
+    stored["libraries"]["3"]["unknownField"] = json!(1);
+    let me = h.get("/api/v1/auth/me", Some(&admin)).await.json_ok();
+    let id = me["id"].as_i64().unwrap();
+    truckbed_db::user_data::set_preferences(&h.state.db, id, &stored.to_string())
+        .await
+        .unwrap();
+    let r = h.put("/api/v1/me/preferences", Some(&admin), stored).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+    let read = h.get("/api/v1/me/preferences", Some(&admin)).await;
+    assert_eq!(read.json_ok(), got);
 
     let bad = h
         .put(

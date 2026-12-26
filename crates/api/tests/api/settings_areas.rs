@@ -17,7 +17,8 @@ use truckbed_events::logs::LogLevel;
 use truckbed_settings::{Settings, SettingsRegistry, SettingsSection};
 
 use crate::common::{
-    Harness, Resp, next_frame, open_events, read_until, role, user, with_live_accounts,
+    Harness, Resp, next_frame, open_events, read_until, role, role_settings, user,
+    with_live_accounts,
 };
 
 /// Every area, as the API names it.
@@ -204,18 +205,16 @@ async fn area_role(
     areas: &[&str],
     permissions: &[&str],
 ) -> i64 {
-    let mut listed = vec!["manage_settings"];
-    listed.extend(permissions);
     role(
         h,
         admin,
-        json!({"name": format!("{name}'s role"), "permissions": listed, "settingsAreas": areas}),
+        json!({"name": format!("{name}'s role"), "permissions": permissions, "settingsAreas": areas}),
     )
     .await
 }
 
 /// Creates an account in a new role with these areas and other permissions, and returns its
-/// token. The request also lists `manage_settings`, which `settingsAreas` overrules.
+/// token.
 pub async fn holder(
     h: &Harness,
     admin: &str,
@@ -728,30 +727,27 @@ fn shows(answer: &Value, areas: &Value, permissions: &Value, what: &str) {
     assert_eq!(answer["permissions"], *permissions, "{what}");
 }
 
-/// `settingsAreas` and the older `manage_settings` in requests and answers: the list wins when
-/// it's sent, `manage_settings` alone means every area, and answers list it exactly when every
-/// area is held.
+/// `settingsAreas` is the only way to say settings, in requests and answers: a new role
+/// without it has none, a changed one keeps its own, `permissions` lists none of them, and
+/// `manage_settings` is no permission.
 #[tokio::test]
-async fn manage_settings_stands_for_every_area() {
+async fn settings_are_said_by_area_only() {
     let h = harness().await;
     let admin = h.admin().await;
     let every = json!(AREAS);
     let (none, users) = (json!([]), json!(["manage_users"]));
-    let older = json!(["manage_settings"]);
-    let both = json!(["manage_users", "manage_settings"]);
     let some = json!(["email", "logs"]);
 
     let mixed = json!(["logs", "email", "logs"]);
     for (name, body, areas, permissions) in [
         ("neither", json!({}), &none, &none),
-        ("on", json!({"permissions": older}), &every, &older),
-        ("off", json!({"permissions": users}), &none, &users),
-        ("all", json!({"settingsAreas": AREAS}), &every, &older),
+        ("a permission", json!({"permissions": users}), &none, &users),
+        ("every area", json!({"settingsAreas": AREAS}), &every, &none),
         ("some", json!({"settingsAreas": mixed}), &some, &none),
         (
-            "none, whatever the older value says",
-            json!({"permissions": both, "settingsAreas": []}),
-            &none,
+            "both",
+            json!({"permissions": users, "settingsAreas": some}),
+            &some,
             &users,
         ),
     ] {
@@ -767,26 +763,39 @@ async fn manage_settings_stands_for_every_area() {
     let library = json!(["library"]);
     for (body, areas, permissions) in [
         (json!({"settingsAreas": library}), &library, &users),
-        // Neither is sent: both stay.
+        // What isn't sent stays, each list on its own.
         (json!({"name": "Changed"}), &library, &users),
-        // An older client's switch, on and off.
-        (json!({"permissions": both}), &every, &both),
-        (json!({"permissions": users}), &none, &users),
-        // Both are sent: the list decides about the areas.
+        (json!({"permissions": []}), &library, &none),
+        (json!({"settingsAreas": every}), &every, &none),
+        (json!({"permissions": users}), &every, &users),
+        (json!({"settingsAreas": []}), &none, &users),
         (
-            json!({"permissions": both, "settingsAreas": some}),
+            json!({"permissions": [], "settingsAreas": some}),
             &some,
-            &users,
+            &none,
         ),
-        // The older switch says off by not being there, whatever areas there were.
-        (json!({"permissions": users}), &none, &users),
     ] {
         let r = h.patch(&uri, Some(&admin), body.clone()).await;
         shows(&r.json_ok(), areas, permissions, &body.to_string());
     }
-    let unknown = json!({"settingsAreas": ["kitchen"]});
-    let r = h.patch(&uri, Some(&admin), unknown).await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    for refused in [
+        json!({"settingsAreas": ["kitchen"]}),
+        json!({"permissions": ["manage_settings"]}),
+        json!({"permissions": ["manage_settings"], "settingsAreas": ["email"]}),
+    ] {
+        let mut new = refused.clone();
+        new["name"] = json!("Refused");
+        for r in [
+            h.post("/api/v1/roles", Some(&admin), new).await,
+            h.patch(&uri, Some(&admin), refused.clone()).await,
+        ] {
+            let body = r.json_at(StatusCode::BAD_REQUEST);
+            assert_eq!(body["code"], "bad_request", "{refused}: {body}");
+            let message = body["message"].as_str().unwrap();
+            assert!(message.contains("unknown variant"), "{refused}: {message}");
+        }
+    }
 }
 
 /// Accounts show their role's areas, to themselves and in the list. The Admin role holds every
@@ -815,7 +824,7 @@ async fn accounts_and_the_admin_role_show_their_areas() {
     assert_eq!(role["builtin"], "admin");
     assert_eq!(role["settingsAreas"], every);
     let uri = format!("/api/v1/roles/{}", role["id"]);
-    let same = h.patch(&uri, Some(&admin), role.clone()).await;
+    let same = h.patch(&uri, Some(&admin), role_settings(role)).await;
     assert_eq!(same.json_ok()["settingsAreas"], every);
     let fewer = json!({"settingsAreas": ["email"]});
     let r = h.patch(&uri, Some(&admin), fewer).await;
@@ -841,10 +850,14 @@ async fn nobody_reaches_past_their_own_areas() {
     };
 
     // Making and raising roles.
-    let every = json!(["manage_settings"]);
+    let every = json!(AREAS);
     let two = json!(["email", "sign_in"]);
     let within_uri = format!("/api/v1/roles/{within}");
-    for change in [json!({"settingsAreas": two}), json!({"permissions": every})] {
+    for change in [
+        json!({"settingsAreas": two}),
+        json!({"settingsAreas": every}),
+        json!({"permissions": ["manage_plugins"]}),
+    ] {
         let mut new = change.clone();
         new["name"] = json!("Mine");
         let r = h.post("/api/v1/roles", Some(&helper), new).await;

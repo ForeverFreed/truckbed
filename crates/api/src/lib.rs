@@ -7,6 +7,7 @@
 //! Conventions:
 //! * versioned routes live under `/api/v1`; `/health` is unversioned (it's for orchestrators);
 //! * JSON bodies use `camelCase`; times are unix milliseconds;
+//! * a request body names only fields its route defines: one it doesn't is a 400 (`extract.rs`);
 //! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status,
 //!   also for a request no handler can read (the extractors in `extract.rs`);
 //! * authentication: see [`state::CurrentUser`].
@@ -57,11 +58,14 @@ use routes::{
             `Content-Type: application/json`.\n\
             - 500 `internal`: something failed in the server, and its log says what; \
             `transcode_failed` when it is the conversion of a video.\n\n\
-            Everywhere, a body or query that can't be read is a 400 `bad_request`, and a path \
-            parameter that can't is a 404 `not_found`, like one that names nothing. Every \
-            operation that needs a sign-in can answer 403: `mfa_setup_required` while the \
-            account still has to set up two-step sign-in, and `forbidden` for a cookie sent \
-            from another origin or a stream token of another URL.",
+            Everywhere, a body or query that can't be read is a 400 `bad_request`, and so is a \
+            body with a field the operation doesn't define: the `message` names the field. (For \
+            a setting that doesn't exist, the code is `invalid_settings`.) A path parameter that \
+            can't be read is a 404 `not_found`, like one that names nothing. Every operation that \
+            needs a sign-in can answer 403: \
+            `mfa_setup_required` while the account still has to set up two-step sign-in, and \
+            `forbidden` for a cookie sent from another origin or a stream token of another \
+            URL.",
         license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
     ),
     tags(

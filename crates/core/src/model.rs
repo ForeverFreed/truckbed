@@ -106,15 +106,13 @@ string_enum! {
 }
 
 string_enum! {
-    /// A part of running the server that a role can be allowed to do.
+    /// A part of running the server that a role can be allowed to do. The server's settings
+    /// aren't one: they are granted by area (`SettingsArea`).
     Permission {
         /// Accounts, roles, invites, other people's devices and playbacks.
         ManageUsers => "manage_users",
         /// Libraries, scans, the library index, metadata refreshes and server file paths.
         ManageLibraries => "manage_libraries",
-        /// Every [`SettingsArea`]. From before settings were granted per area: read
-        /// `settingsAreas` instead.
-        ManageSettings => "manage_settings",
         /// Installing, approving, configuring and removing plugins.
         ManagePlugins => "manage_plugins",
     }
@@ -213,8 +211,7 @@ pub struct Permissions {
     pub manage_users: bool,
     pub manage_libraries: bool,
     pub manage_plugins: bool,
-    /// The parts of the server's settings. [`Permission::ManageSettings`] stands for all of
-    /// them.
+    /// The parts of the server's settings.
     pub settings: SettingsAreas,
 }
 
@@ -239,27 +236,19 @@ impl Permissions {
         match permission {
             Permission::ManageUsers => self.manage_users,
             Permission::ManageLibraries => self.manage_libraries,
-            Permission::ManageSettings => self.settings == SettingsAreas::ALL,
             Permission::ManagePlugins => self.manage_plugins,
         }
     }
 
-    /// [`Permission::ManageSettings`] sets every area, on or off.
     pub fn set(&mut self, permission: Permission, on: bool) {
         match permission {
             Permission::ManageUsers => self.manage_users = on,
             Permission::ManageLibraries => self.manage_libraries = on,
-            Permission::ManageSettings => {
-                self.settings = if on {
-                    SettingsAreas::ALL
-                } else {
-                    SettingsAreas::NONE
-                };
-            }
             Permission::ManagePlugins => self.manage_plugins = on,
         }
     }
 
+    /// These permissions, and no settings area.
     pub fn from_list(list: &[Permission]) -> Self {
         let mut out = Self::NONE;
         for permission in list {
@@ -268,8 +257,8 @@ impl Permissions {
         out
     }
 
-    /// The permissions held, in [`Permission::ALL`]'s order. Some of the settings areas
-    /// aren't in it: see [`settings`](Self::settings).
+    /// The permissions held, in [`Permission::ALL`]'s order. The settings areas are a list of
+    /// their own: [`settings`](Self::settings).
     pub fn list(self) -> Vec<Permission> {
         Permission::ALL
             .iter()
@@ -433,7 +422,10 @@ mod tests {
     #[test]
     fn permissions_list_set_and_cover() {
         assert_eq!(Permissions::ALL.list(), Permission::ALL);
-        assert_eq!(Permissions::from_list(Permission::ALL), Permissions::ALL);
+        let every = Permissions::from_list(Permission::ALL);
+        assert_eq!(every.settings, SettingsAreas::NONE, "a list of its own");
+        let settings = SettingsAreas::ALL;
+        assert_eq!(Permissions { settings, ..every }, Permissions::ALL);
         assert!(Permissions::NONE.list().is_empty());
         assert!(!Permissions::NONE.any());
         for permission in Permission::ALL {
@@ -479,11 +471,10 @@ mod tests {
                 .collect();
             let rest = holding(SettingsAreas::from_list(&others));
             assert!(!rest.covers(one), "{area} isn't covered by the others");
-            // Only every area together is `manage_settings`.
-            assert!(!rest.has(Permission::ManageSettings) && rest.list().is_empty());
-            assert!(!rest.covers(Permissions::from_list(&[Permission::ManageSettings])));
         }
-        assert!(holding(SettingsAreas::ALL).has(Permission::ManageSettings));
+        // Areas are no permission, all of them together neither.
+        assert!(holding(SettingsAreas::ALL).list().is_empty());
+        assert!("manage_settings".parse::<Permission>().is_err());
     }
 }
 

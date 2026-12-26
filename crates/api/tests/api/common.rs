@@ -624,6 +624,16 @@ pub async fn role(h: &Harness, admin: &str, body: Value) -> i64 {
     r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
 }
 
+/// What a client sends to save a whole role (`PATCH /roles/{id}`): the answer that described
+/// it, without the fields that aren't settings.
+pub fn role_settings(role: &Value) -> Value {
+    let mut settings = role.as_object().unwrap().clone();
+    for field in ["id", "builtin", "userCount"] {
+        assert!(settings.remove(field).is_some(), "no `{field}` in {role}");
+    }
+    settings.into()
+}
+
 /// Makes the account settings a test saves take effect when they're saved, through `policy`,
 /// as the server binary does with its own sections. Use it on a harness that was just built.
 pub fn with_live_accounts(h: Harness, policy: truckbed_api::state::AccountPolicyFn) -> Harness {

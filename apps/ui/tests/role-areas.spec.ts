@@ -155,11 +155,10 @@ test("saving a role sends the areas ticked, no more and no fewer", async ({ page
   }
 });
 
-test("a role from before settings had areas holds all of them or none, and stays that way", async ({ page }, info) => {
+test("a role with every area or none keeps them through a save", async ({ page }, info) => {
   const admin = await Admin.open();
   try {
-    // As an older client makes them: one switch, on or off.
-    const all = await admin.role({ name: unique(info, "Deputies"), permissions: ["manage_users", "manage_settings"] });
+    const all = await admin.role({ name: unique(info, "Deputies"), permissions: ["manage_users"], settingsAreas: AREA_IDS });
     const none = await admin.role({ name: unique(info, "Watchers"), permissions: [] });
     const sent = sentRoles(page);
     await signIn(page);

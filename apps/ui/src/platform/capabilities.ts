@@ -9,8 +9,16 @@ import { shell } from "./index";
  */
 export function detectCapabilities(): ClientCapabilities {
   const detected = browserCapabilities();
-  return shell?.playbackCapabilities?.(detected) ?? detected;
+  const own = shell?.playbackCapabilities?.(detected);
+  return own ? onlyKnown(own, detected) : detected;
 }
+
+/**
+ * A shell's answer without the fields the API doesn't have (`known` has every one it has). A
+ * shell can be newer than this UI, and the server refuses a request with a field it doesn't know.
+ */
+const onlyKnown = (own: ClientCapabilities, known: ClientCapabilities) =>
+  Object.fromEntries(Object.entries(own).filter(([field]) => field in known)) as ClientCapabilities;
 
 /** What the player needs of a Media Source Extensions implementation here. */
 type MediaSourceKind = { isTypeSupported(type: string): boolean };

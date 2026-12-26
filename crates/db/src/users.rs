@@ -665,7 +665,7 @@ pub async fn delete_as(db: &Db, id: i64, cap: Permissions) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::test_support;
-    use truckbed_core::model::LibraryKind;
+    use truckbed_core::model::{LibraryKind, SettingsAreas};
 
     #[tokio::test]
     async fn sign_up_uses_the_invite_with_the_account() {
@@ -1126,7 +1126,7 @@ mod tests {
         .unwrap();
         let default_role = get(&db, other).await.unwrap().unwrap().role_id;
         let grant = roles::RoleUpdate {
-            permissions: Some(Permissions::from_list(&[Permission::ManageLibraries])),
+            permissions: Some(vec![Permission::ManageLibraries]),
             ..Default::default()
         };
         roles::update(&db, default_role, &grant, Permissions::ALL)
@@ -1199,7 +1199,10 @@ mod tests {
         let ops = role(
             &db,
             "Ops",
-            Permissions::from_list(&[Permission::ManageSettings]),
+            Permissions {
+                settings: SettingsAreas::ALL,
+                ..Permissions::NONE
+            },
             None,
         )
         .await;

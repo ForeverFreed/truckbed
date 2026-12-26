@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TruckBed API",
-    "description": "HTTP API of the TruckBed media server. Generated from the server code.\n\nErrors have the body `ApiErrorBody`: a stable `code` for programs and a `message` that says what is wrong. Each operation lists the ones it can answer, except four that any operation can:\n\n- 405 `method_not_allowed`: the path doesn't take this method; `Allow` lists those it does.\n- 413 `payload_too_large`: the request body is larger than the operation takes.\n- 415 `unsupported_media_type`: the body has to be JSON, with `Content-Type: application/json`.\n- 500 `internal`: something failed in the server, and its log says what; `transcode_failed` when it is the conversion of a video.\n\nEverywhere, a body or query that can't be read is a 400 `bad_request`, and a path parameter that can't is a 404 `not_found`, like one that names nothing. Every operation that needs a sign-in can answer 403: `mfa_setup_required` while the account still has to set up two-step sign-in, and `forbidden` for a cookie sent from another origin or a stream token of another URL.",
+    "description": "HTTP API of the TruckBed media server. Generated from the server code.\n\nErrors have the body `ApiErrorBody`: a stable `code` for programs and a `message` that says what is wrong. Each operation lists the ones it can answer, except four that any operation can:\n\n- 405 `method_not_allowed`: the path doesn't take this method; `Allow` lists those it does.\n- 413 `payload_too_large`: the request body is larger than the operation takes.\n- 415 `unsupported_media_type`: the body has to be JSON, with `Content-Type: application/json`.\n- 500 `internal`: something failed in the server, and its log says what; `transcode_failed` when it is the conversion of a video.\n\nEverywhere, a body or query that can't be read is a 400 `bad_request`, and so is a body with a field the operation doesn't define: the `message` names the field. (For a setting that doesn't exist, the code is `invalid_settings`.) A path parameter that can't be read is a 404 `not_found`, like one that names nothing. Every operation that needs a sign-in can answer 403: `mfa_setup_required` while the account still has to set up two-step sign-in, and `forbidden` for a cookie sent from another origin or a stream token of another URL.",
     "contact": {
       "name": "The TruckBed contributors"
     },
@@ -4489,7 +4489,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and\nthe role must let you choose at all (403). A language that is no language code is a 400;\n`audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their\nsaved values (send `null` to clear one).",
+        "summary": "Replaces your UI preferences. The request is the whole document: a field it leaves out is\nback at its default. A new `theme` must be one your role lets you pick (400), and the role\nmust let you choose at all (403). A language that is no language code is a 400.",
         "operationId": "put_preferences",
         "requestBody": {
           "content": {
@@ -5740,7 +5740,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Every playback in progress, direct play included, with who is watching what, on which\ndevice and from where. Stop one with `DELETE /playback/{session}`. Needs the\n`manage_users` permission.",
+        "summary": "Every playback in progress, direct play included, with who is watching what, on which\ndevice and from where. Stop one with `POST /playback/{session}/stop`. Needs the\n`manage_users` permission.",
         "operationId": "list_sessions",
         "responses": {
           "200": {
@@ -5895,7 +5895,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Ends a playback session: its own for the player, anyone's with the `manage_users`\npermission. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.\nThe player of a session someone else ended learns so from its next progress report\n(`sessionStopped`).",
+        "summary": "Ends one of your own playback sessions, as a player does when it closes. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.\nSomeone else's is a 404, as if there were none: `POST /playback/{session}/stop` stops it.",
         "operationId": "stop_playback",
         "parameters": [
           {
@@ -11580,7 +11580,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "Default: none. `manage_settings` stands for every settings area, and means nothing when\n`settingsAreas` is sent."
+            "description": "What its accounts may manage, beside the settings. Default: nothing."
           },
           "playlists": {
             "type": "boolean",
@@ -11594,14 +11594,11 @@
             "minimum": 0
           },
           "settingsAreas": {
-            "type": [
-              "array",
-              "null"
-            ],
+            "type": "array",
             "items": {
               "$ref": "#/components/schemas/SettingsArea"
             },
-            "description": "The parts of the server's settings it may see and change. Left out: every one with\n`manage_settings` in `permissions`, none without."
+            "description": "The parts of the server's settings its accounts may see and change. Default: none."
           },
           "themeIds": {
             "type": "array",
@@ -14794,11 +14791,10 @@
       },
       "Permission": {
         "type": "string",
-        "description": "A part of running the server that a role can be allowed to do.",
+        "description": "A part of running the server that a role can be allowed to do. The server's settings\naren't one: they are granted by area (`SettingsArea`).",
         "enum": [
           "manage_users",
           "manage_libraries",
-          "manage_settings",
           "manage_plugins"
         ]
       },
@@ -15916,7 +15912,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "What the role's accounts may manage. `manage_settings` is listed exactly when the role\nholds every settings area: read `settingsAreas` instead."
+            "description": "What the role's accounts may manage, beside the settings."
           },
           "playlists": {
             "type": "boolean",
@@ -17311,7 +17307,7 @@
       },
       "UpdateRoleRequest": {
         "type": "object",
-        "description": "Changes to a role; fields left out stay as they are. A field sent with the value it\nalready has changes nothing, so a whole role can be sent back.",
+        "description": "Changes to a role; fields left out stay as they are. A field sent with the value it\nalready has changes nothing, so all of a role's settings can be sent back: what `GET /roles`\nanswers without `id`, `builtin` and `userCount`.",
         "properties": {
           "allLibraries": {
             "type": [
@@ -17373,7 +17369,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings\nareas too: `manage_settings` in it gives every area, and without it the role has none."
+            "description": "Replaces the role's permissions. Its settings areas stay as they are."
           },
           "playlists": {
             "type": [
@@ -17399,7 +17395,7 @@
             "items": {
               "$ref": "#/components/schemas/SettingsArea"
             },
-            "description": "Replaces the role's settings areas, whatever `permissions` says about\n`manage_settings`."
+            "description": "Replaces the role's settings areas. Its permissions stay as they are."
           },
           "themeIds": {
             "type": [
@@ -17644,7 +17640,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "What the role lets the account manage. `manage_settings` is listed exactly when the\nrole holds every settings area: read `settingsAreas` instead. Both lists are empty for\na role that only watches."
+            "description": "What the role lets the account manage, beside the settings."
           },
           "playlists": {
             "type": "boolean",
@@ -17674,7 +17670,7 @@
             "items": {
               "$ref": "#/components/schemas/SettingsArea"
             },
-            "description": "The parts of the server's settings the role lets the account see and change."
+            "description": "The parts of the server's settings the role lets the account see and change. This list\nand `permissions` are both empty for a role that only watches."
           },
           "totpEnabled": {
             "type": "boolean",
@@ -17687,7 +17683,7 @@
       },
       "UserPreferences": {
         "type": "object",
-        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults, except the three language fields,\nwhich keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.",
+        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults. A request with a field that isn't one\nof these is refused; in a stored document it is dropped.",
         "properties": {
           "audioLanguage": {
             "type": [

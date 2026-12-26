@@ -39,7 +39,8 @@ export type ShellBridge = {
    * browser's own detection, so a shell can extend it (`{ ...detected, maxAudioChannels: 8,
    * subtitleFormats: ["ass", "pgs"] }`) or replace it. Called synchronously on every playback
    * start: a shell whose answer comes from native code must work it out ahead of time (and
-   * again before firing the `capabilities` event), not wait for it here.
+   * again before firing the `capabilities` event), not wait for it here. Fields the UI doesn't
+   * know are left out, so a shell may answer with ones a newer UI understands.
    */
   playbackCapabilities?(detected: ClientCapabilities): ClientCapabilities;
   /**

@@ -4,6 +4,7 @@
 use crate::common::{
     ADMIN_PASSWORD, Harness, PASSWORD, next_frame, open_events, read_until, role, user,
 };
+use crate::settings_areas::AREAS;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use truckbed_api::accounts::MfaRequirement;
@@ -76,8 +77,8 @@ async fn role_crud_and_validation() {
              "chooseTheme": true, "allThemes": true, "themeIds": [],
              "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null},
              "playlists": true, "remoteStreams": 0,
-             "permissions": ["manage_users", "manage_libraries", "manage_settings", "manage_plugins"],
-             "settingsAreas": crate::settings_areas::AREAS},
+             "permissions": ["manage_users", "manage_libraries", "manage_plugins"],
+             "settingsAreas": AREAS},
             {"id": roles[1]["id"], "name": "User", "builtin": "default", "allLibraries": true,
              "libraryIds": [], "fileDetails": true, "userCount": 0, "permissions": [],
              "settingsAreas": [],
@@ -218,13 +219,14 @@ async fn role_crud_and_validation() {
             &format!("/api/v1/roles/{admin_role}"),
             Some(&admin),
             json!({"name": "Owners", "allLibraries": true, "libraryIds": [], "fileDetails": true,
-                   "permissions": ["manage_plugins", "manage_settings", "manage_libraries", "manage_users"]}),
+                   "permissions": ["manage_plugins", "manage_libraries", "manage_users"], "settingsAreas": AREAS}),
         )
         .await
         .json_ok();
     assert_eq!(whole["name"], "Owners");
     for change in [
         json!({"permissions": ["manage_users"]}),
+        json!({"settingsAreas": ["email"]}),
         json!({"fileDetails": false}),
         json!({"allLibraries": false}),
         json!({"libraryIds": [lib]}),
@@ -329,257 +331,163 @@ async fn role_crud_and_validation() {
     assert_error(&gone, StatusCode::NOT_FOUND, "not_found", "already deleted");
 }
 
-/// Every route a permission guards, and which one. `GET /events` is checked by
+/// What a route asks of its caller's role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Needs {
+    Permission(Permission),
+    /// A settings area: `settings_areas.rs` walks each route's own one.
+    Area,
+}
+
+impl Needs {
+    /// Each permission, and the settings areas together.
+    fn all() -> impl Iterator<Item = Self> {
+        let permissions = Permission::ALL.iter().copied().map(Self::Permission);
+        permissions.chain([Self::Area])
+    }
+
+    /// A role that holds this and nothing else.
+    fn only(self) -> Value {
+        match self {
+            Self::Permission(p) => json!({"name": format!("only {p}"), "permissions": [p]}),
+            Self::Area => json!({"name": "only the settings", "settingsAreas": AREAS}),
+        }
+    }
+
+    /// A username for someone in that role.
+    fn username(self) -> String {
+        match self {
+            Self::Permission(p) => format!("u_{p}"),
+            Self::Area => "u_settings".to_owned(),
+        }
+    }
+}
+
+const USERS: Needs = Needs::Permission(Permission::ManageUsers);
+const LIBRARIES: Needs = Needs::Permission(Permission::ManageLibraries);
+const PLUGINS: Needs = Needs::Permission(Permission::ManagePlugins);
+
+/// Every route a permission or a settings area guards, and which. `GET /events` is checked by
 /// `the_live_feed_follows_the_permissions`.
-const GUARDED: &[(&str, &str, Permission)] = &[
-    ("GET", "/api/v1/users", Permission::ManageUsers),
-    ("POST", "/api/v1/users", Permission::ManageUsers),
-    ("PATCH", "/api/v1/users/{id}", Permission::ManageUsers),
-    ("DELETE", "/api/v1/users/{id}", Permission::ManageUsers),
-    (
-        "GET",
-        "/api/v1/users/{id}/sessions",
-        Permission::ManageUsers,
-    ),
-    (
-        "DELETE",
-        "/api/v1/users/{id}/sessions",
-        Permission::ManageUsers,
-    ),
-    ("DELETE", "/api/v1/users/{id}/mfa", Permission::ManageUsers),
-    ("PUT", "/api/v1/system/logo", Permission::ManageSettings),
-    ("DELETE", "/api/v1/system/logo", Permission::ManageSettings),
-    (
-        "POST",
-        "/api/v1/users/{id}/password-reset",
-        Permission::ManageUsers,
-    ),
-    ("GET", "/api/v1/users/{id}/history", Permission::ManageUsers),
-    (
-        "DELETE",
-        "/api/v1/users/{id}/history",
-        Permission::ManageUsers,
-    ),
-    (
-        "DELETE",
-        "/api/v1/users/{id}/history/{entry}",
-        Permission::ManageUsers,
-    ),
-    (
-        "GET",
-        "/api/v1/users/{id}/statistics",
-        Permission::ManageUsers,
-    ),
-    (
-        "GET",
-        "/api/v1/statistics/most-played",
-        Permission::ManageUsers,
-    ),
-    ("GET", "/api/v1/statistics/users", Permission::ManageUsers),
-    ("GET", "/api/v1/roles", Permission::ManageUsers),
-    ("POST", "/api/v1/roles", Permission::ManageUsers),
-    ("PATCH", "/api/v1/roles/{id}", Permission::ManageUsers),
-    ("DELETE", "/api/v1/roles/{id}", Permission::ManageUsers),
-    ("GET", "/api/v1/invites", Permission::ManageUsers),
-    ("POST", "/api/v1/invites", Permission::ManageUsers),
-    ("DELETE", "/api/v1/invites/{id}", Permission::ManageUsers),
-    ("GET", "/api/v1/playback", Permission::ManageUsers),
-    ("POST", "/api/v1/playback/messages", Permission::ManageUsers),
-    (
-        "POST",
-        "/api/v1/playback/{session}/message",
-        Permission::ManageUsers,
-    ),
-    (
-        "POST",
-        "/api/v1/playback/{session}/stop",
-        Permission::ManageUsers,
-    ),
-    ("POST", "/api/v1/libraries", Permission::ManageLibraries),
-    (
-        "PATCH",
-        "/api/v1/libraries/{id}",
-        Permission::ManageLibraries,
-    ),
-    (
-        "DELETE",
-        "/api/v1/libraries/{id}",
-        Permission::ManageLibraries,
-    ),
-    (
-        "POST",
-        "/api/v1/libraries/{id}/scan",
-        Permission::ManageLibraries,
-    ),
-    (
-        "POST",
-        "/api/v1/libraries/scan",
-        Permission::ManageLibraries,
-    ),
-    (
-        "GET",
-        "/api/v1/libraries/activity",
-        Permission::ManageLibraries,
-    ),
-    (
-        "POST",
-        "/api/v1/libraries/index/pause",
-        Permission::ManageLibraries,
-    ),
-    (
-        "POST",
-        "/api/v1/libraries/index/resume",
-        Permission::ManageLibraries,
-    ),
-    (
-        "GET",
-        "/api/v1/system/directories",
-        Permission::ManageLibraries,
-    ),
-    (
-        "POST",
-        "/api/v1/items/{id}/refresh",
-        Permission::ManageLibraries,
-    ),
-    (
-        "POST",
-        "/api/v1/items/bulk/refresh",
-        Permission::ManageLibraries,
-    ),
-    ("GET", "/api/v1/settings", Permission::ManageSettings),
-    (
-        "PUT",
-        "/api/v1/settings/{section}",
-        Permission::ManageSettings,
-    ),
-    ("GET", "/api/v1/settings/audit", Permission::ManageSettings),
-    ("GET", "/api/v1/settings/export", Permission::ManageSettings),
-    (
-        "POST",
-        "/api/v1/settings/import",
-        Permission::ManageSettings,
-    ),
-    ("PUT", "/api/v1/appearance", Permission::ManageSettings),
-    ("POST", "/api/v1/themes", Permission::ManageSettings),
-    ("PATCH", "/api/v1/themes/{id}", Permission::ManageSettings),
-    ("DELETE", "/api/v1/themes/{id}", Permission::ManageSettings),
-    ("POST", "/api/v1/system/restart", Permission::ManageSettings),
-    ("GET", "/api/v1/system/logs", Permission::ManageSettings),
-    ("GET", "/api/v1/system/metrics", Permission::ManageSettings),
-    ("GET", "/api/v1/system/problems", Permission::ManageSettings),
-    (
-        "GET",
-        "/api/v1/system/transcoding",
-        Permission::ManageSettings,
-    ),
-    (
-        "POST",
-        "/api/v1/system/email/test",
-        Permission::ManageSettings,
-    ),
-    ("GET", "/api/v1/plugins", Permission::ManagePlugins),
-    ("POST", "/api/v1/plugins", Permission::ManagePlugins),
-    ("POST", "/api/v1/plugins/rescan", Permission::ManagePlugins),
-    ("GET", "/api/v1/plugins/{id}", Permission::ManagePlugins),
-    ("DELETE", "/api/v1/plugins/{id}", Permission::ManagePlugins),
-    (
-        "POST",
-        "/api/v1/plugins/{id}/enable",
-        Permission::ManagePlugins,
-    ),
-    (
-        "POST",
-        "/api/v1/plugins/{id}/disable",
-        Permission::ManagePlugins,
-    ),
-    (
-        "POST",
-        "/api/v1/plugins/{id}/tasks/{task}",
-        Permission::ManagePlugins,
-    ),
-    (
-        "GET",
-        "/api/v1/plugins/{id}/settings",
-        Permission::ManagePlugins,
-    ),
-    (
-        "PUT",
-        "/api/v1/plugins/{id}/settings",
-        Permission::ManagePlugins,
-    ),
-    (
-        "GET",
-        "/api/v1/notifications/destinations",
-        Permission::ManageSettings,
-    ),
-    (
-        "POST",
-        "/api/v1/notifications/destinations",
-        Permission::ManageSettings,
-    ),
+const GUARDED: &[(&str, &str, Needs)] = &[
+    ("GET", "/api/v1/users", USERS),
+    ("POST", "/api/v1/users", USERS),
+    ("PATCH", "/api/v1/users/{id}", USERS),
+    ("DELETE", "/api/v1/users/{id}", USERS),
+    ("GET", "/api/v1/users/{id}/sessions", USERS),
+    ("DELETE", "/api/v1/users/{id}/sessions", USERS),
+    ("DELETE", "/api/v1/users/{id}/mfa", USERS),
+    ("PUT", "/api/v1/system/logo", Needs::Area),
+    ("DELETE", "/api/v1/system/logo", Needs::Area),
+    ("POST", "/api/v1/users/{id}/password-reset", USERS),
+    ("GET", "/api/v1/users/{id}/history", USERS),
+    ("DELETE", "/api/v1/users/{id}/history", USERS),
+    ("DELETE", "/api/v1/users/{id}/history/{entry}", USERS),
+    ("GET", "/api/v1/users/{id}/statistics", USERS),
+    ("GET", "/api/v1/statistics/most-played", USERS),
+    ("GET", "/api/v1/statistics/users", USERS),
+    ("GET", "/api/v1/roles", USERS),
+    ("POST", "/api/v1/roles", USERS),
+    ("PATCH", "/api/v1/roles/{id}", USERS),
+    ("DELETE", "/api/v1/roles/{id}", USERS),
+    ("GET", "/api/v1/invites", USERS),
+    ("POST", "/api/v1/invites", USERS),
+    ("DELETE", "/api/v1/invites/{id}", USERS),
+    ("GET", "/api/v1/playback", USERS),
+    ("POST", "/api/v1/playback/messages", USERS),
+    ("POST", "/api/v1/playback/{session}/message", USERS),
+    ("POST", "/api/v1/playback/{session}/stop", USERS),
+    ("POST", "/api/v1/libraries", LIBRARIES),
+    ("PATCH", "/api/v1/libraries/{id}", LIBRARIES),
+    ("DELETE", "/api/v1/libraries/{id}", LIBRARIES),
+    ("POST", "/api/v1/libraries/{id}/scan", LIBRARIES),
+    ("POST", "/api/v1/libraries/scan", LIBRARIES),
+    ("GET", "/api/v1/libraries/activity", LIBRARIES),
+    ("POST", "/api/v1/libraries/index/pause", LIBRARIES),
+    ("POST", "/api/v1/libraries/index/resume", LIBRARIES),
+    ("GET", "/api/v1/system/directories", LIBRARIES),
+    ("POST", "/api/v1/items/{id}/refresh", LIBRARIES),
+    ("POST", "/api/v1/items/bulk/refresh", LIBRARIES),
+    ("GET", "/api/v1/settings", Needs::Area),
+    ("PUT", "/api/v1/settings/{section}", Needs::Area),
+    ("GET", "/api/v1/settings/audit", Needs::Area),
+    ("GET", "/api/v1/settings/export", Needs::Area),
+    ("POST", "/api/v1/settings/import", Needs::Area),
+    ("PUT", "/api/v1/appearance", Needs::Area),
+    ("POST", "/api/v1/themes", Needs::Area),
+    ("PATCH", "/api/v1/themes/{id}", Needs::Area),
+    ("DELETE", "/api/v1/themes/{id}", Needs::Area),
+    ("POST", "/api/v1/system/restart", Needs::Area),
+    ("GET", "/api/v1/system/logs", Needs::Area),
+    ("GET", "/api/v1/system/metrics", Needs::Area),
+    ("GET", "/api/v1/system/problems", Needs::Area),
+    ("GET", "/api/v1/system/transcoding", Needs::Area),
+    ("POST", "/api/v1/system/email/test", Needs::Area),
+    ("GET", "/api/v1/plugins", PLUGINS),
+    ("POST", "/api/v1/plugins", PLUGINS),
+    ("POST", "/api/v1/plugins/rescan", PLUGINS),
+    ("GET", "/api/v1/plugins/{id}", PLUGINS),
+    ("DELETE", "/api/v1/plugins/{id}", PLUGINS),
+    ("POST", "/api/v1/plugins/{id}/enable", PLUGINS),
+    ("POST", "/api/v1/plugins/{id}/disable", PLUGINS),
+    ("POST", "/api/v1/plugins/{id}/tasks/{task}", PLUGINS),
+    ("GET", "/api/v1/plugins/{id}/settings", PLUGINS),
+    ("PUT", "/api/v1/plugins/{id}/settings", PLUGINS),
+    ("GET", "/api/v1/notifications/destinations", Needs::Area),
+    ("POST", "/api/v1/notifications/destinations", Needs::Area),
     (
         "PATCH",
         "/api/v1/notifications/destinations/{id}",
-        Permission::ManageSettings,
+        Needs::Area,
     ),
     (
         "DELETE",
         "/api/v1/notifications/destinations/{id}",
-        Permission::ManageSettings,
+        Needs::Area,
     ),
     (
         "POST",
         "/api/v1/notifications/destinations/{id}/test",
-        Permission::ManageSettings,
+        Needs::Area,
     ),
-    (
-        "GET",
-        "/api/v1/notifications/options",
-        Permission::ManageSettings,
-    ),
+    ("GET", "/api/v1/notifications/options", Needs::Area),
 ];
 
-/// The permission a refusal names (`... it needs the `manage_x` permission`), if the
-/// response is one. A refusal over a settings area counts as `manage_settings`, which stands
-/// for all of them: `settings_areas.rs` walks each route's own area.
-fn refused_for(r: &crate::common::Resp) -> Option<Permission> {
+/// What a refusal says is missing (`... it needs the `manage_x` permission`, or a settings
+/// area), if the response is one.
+fn refused_for(r: &crate::common::Resp) -> Option<Needs> {
     if r.status != StatusCode::FORBIDDEN {
         return None;
     }
     let body = r.json();
     let message = body["message"].as_str()?;
     if message.ends_with("settings area") {
-        return Some(Permission::ManageSettings);
+        return Some(Needs::Area);
     }
     let name = message.split_once("needs the `")?.1.split_once('`')?.0;
-    Some(name.parse().unwrap_or_else(|e| panic!("{message}: {e}")))
+    let permission = name.parse().unwrap_or_else(|e| panic!("{message}: {e}"));
+    Some(Needs::Permission(permission))
 }
 
-/// A user with one permission gets past exactly that permission's routes; a user with none
-/// gets past none. The table above is the whole list: the contract has no other guarded route.
+/// A user with one permission gets past exactly that permission's routes, one with every
+/// settings area past the settings' routes, and a user with nothing past none. The table above
+/// is the whole list: the contract has no other guarded route.
 #[tokio::test]
 async fn each_permission_opens_exactly_its_routes() {
     let h = Harness::new().await;
     let admin = h.admin().await;
     let (_, nobody) = user(&h, &admin, "nobody", json!({})).await;
     let mut holders = Vec::new();
-    for permission in Permission::ALL {
-        let id = role(
-            &h,
-            &admin,
-            json!({"name": format!("only {permission}"), "permissions": [permission]}),
-        )
-        .await;
-        let (_, token) = user(
-            &h,
-            &admin,
-            &format!("u_{permission}"),
-            json!({"roleId": id}),
-        )
-        .await;
+    for held in Needs::all() {
+        let only = held.only();
+        let id = role(&h, &admin, only.clone()).await;
+        let (_, token) = user(&h, &admin, &held.username(), json!({"roleId": id})).await;
         let me = h.get("/api/v1/auth/me", Some(&token)).await.json_ok();
-        assert_eq!(me["permissions"], json!([permission]));
-        holders.push((*permission, token));
+        for list in ["permissions", "settingsAreas"] {
+            let held = only.get(list).cloned().unwrap_or(json!([]));
+            assert_eq!(me[list], held, "{only}: {list}");
+        }
+        holders.push((held, token));
     }
 
     // Any value does for a path parameter: who's asking is checked first.
@@ -609,19 +517,19 @@ async fn each_permission_opens_exactly_its_routes() {
             let r = h
                 .send(method.clone(), &uri_of(path), Some(&nobody), None, &[])
                 .await;
-            if let Some(permission) = refused_for(&r) {
-                guarded.push((method.to_string(), path.clone(), permission));
+            if let Some(needed) = refused_for(&r) {
+                guarded.push((method.to_string(), path.clone(), needed));
             }
         }
     }
-    let mut expected: Vec<(String, String, Permission)> = GUARDED
+    let mut expected: Vec<(String, String, Needs)> = GUARDED
         .iter()
-        .map(|(m, p, permission)| ((*m).to_owned(), (*p).to_owned(), *permission))
+        .map(|(m, p, needed)| ((*m).to_owned(), (*p).to_owned(), *needed))
         .collect();
-    let key = |row: &(String, String, Permission)| (row.1.clone(), row.0.clone());
+    let key = |row: &(String, String, Needs)| (row.1.clone(), row.0.clone());
     expected.sort_by_key(key);
     guarded.sort_by_key(key);
-    assert_eq!(guarded, expected, "the routes a permission guards");
+    assert_eq!(guarded, expected, "the guarded routes");
 
     for (held, token) in &holders {
         for (method, path, needed) in GUARDED {
@@ -634,14 +542,14 @@ async fn each_permission_opens_exactly_its_routes() {
                 assert_eq!(
                     refused,
                     None,
-                    "{held} holder, {method} {path}: {}",
+                    "{held:?} holder, {method} {path}: {}",
                     r.text()
                 );
             } else {
                 assert_eq!(
                     refused,
                     Some(*needed),
-                    "{held} holder, {method} {path}: {}",
+                    "{held:?} holder, {method} {path}: {}",
                     r.text()
                 );
             }
@@ -653,20 +561,12 @@ async fn each_permission_opens_exactly_its_routes() {
     for (held, token) in &holders {
         let libs = h.get("/api/v1/libraries", Some(token)).await.json_ok();
         let shows_paths = libs[0].get("paths").is_some();
-        assert_eq!(
-            shows_paths,
-            *held == Permission::ManageLibraries,
-            "{held}: {libs}"
-        );
+        assert_eq!(shows_paths, *held == LIBRARIES, "{held:?}: {libs}");
         let one = h
             .get(&format!("/api/v1/libraries/{lib}"), Some(token))
             .await
             .json_ok();
-        assert_eq!(
-            one.get("paths").is_some(),
-            *held == Permission::ManageLibraries,
-            "{held}"
-        );
+        assert_eq!(one.get("paths").is_some(), *held == LIBRARIES, "{held:?}");
     }
 }
 
@@ -680,19 +580,16 @@ async fn the_live_feed_follows_the_permissions() {
     let lib = library(&h, &admin, "Films").await;
     let hidden = library(&h, &admin, "Hidden").await;
     let mut tokens = std::collections::HashMap::new();
-    for permission in Permission::ALL {
+    for held in Needs::all() {
         // Roles limited to one library, where the permission allows it.
-        let mut body = json!({"name": format!("only {permission}"), "permissions": [permission]});
-        if *permission != Permission::ManageLibraries {
+        let mut body = held.only();
+        if held != LIBRARIES {
             body["allLibraries"] = json!(false);
             body["libraryIds"] = json!([lib]);
         }
         let id = role(&h, &admin, body).await;
-        let name = format!("u_{permission}");
-        tokens.insert(
-            *permission,
-            user(&h, &admin, &name, json!({"roleId": id})).await,
-        );
+        let name = held.username();
+        tokens.insert(held, user(&h, &admin, &name, json!({"roleId": id})).await);
     }
     let plain = user(
         &h,
@@ -752,7 +649,7 @@ async fn the_live_feed_follows_the_permissions() {
     };
 
     // manage_users: every account, role and playback, and the `sessions` message.
-    let (id, token) = &tokens[&Permission::ManageUsers];
+    let (id, token) = &tokens[&USERS];
     let mut body = open_events(&h, token, "?logs=true").await;
     burst(*id);
     let seen = read_until(&mut body, |s| ended(s) && has(s, "sessions")).await;
@@ -775,7 +672,7 @@ async fn the_live_feed_follows_the_permissions() {
     );
 
     // manage_libraries: what the library workers do, in every library, and `activity`.
-    let (id, token) = &tokens[&Permission::ManageLibraries];
+    let (id, token) = &tokens[&LIBRARIES];
     let mut body = open_events(&h, token, "?logs=true").await;
     burst(*id);
     let seen = read_until(&mut body, |s| ended(s) && has(s, "activity")).await;
@@ -800,8 +697,8 @@ async fn the_live_feed_follows_the_permissions() {
         "no sessions, no log lines"
     );
 
-    // manage_settings: log lines (asked for with `?logs=true`), nothing of other people's.
-    let (id, token) = &tokens[&Permission::ManageSettings];
+    // Every settings area: log lines (asked for with `?logs=true`), nothing of other people's.
+    let (id, token) = &tokens[&Needs::Area];
     let mut body = open_events(&h, token, "?logs=true").await;
     burst(*id);
     let seen = read_until(&mut body, |s| ended(s) && has(s, "log")).await;
@@ -810,7 +707,7 @@ async fn the_live_feed_follows_the_permissions() {
     assert_eq!(kinds(&seen), set(&["log", "server"]));
 
     // manage_plugins, and no permission at all: their own and their libraries' events.
-    for (id, token) in [&tokens[&Permission::ManagePlugins], &plain] {
+    for (id, token) in [&tokens[&PLUGINS], &plain] {
         let mut body = open_events(&h, token, "?logs=true").await;
         burst(*id);
         let seen = read_until(&mut body, ended).await;
@@ -904,12 +801,7 @@ async fn nobody_reaches_past_their_own_permissions() {
         json!({"name": "Helpers", "permissions": ["manage_users"]}),
     )
     .await;
-    let ops = role(
-        &h,
-        &admin,
-        json!({"name": "Ops", "permissions": ["manage_settings"]}),
-    )
-    .await;
+    let ops = role(&h, &admin, json!({"name": "Ops", "settingsAreas": AREAS})).await;
     let (helper_id, helper) = user(&h, &admin, "helper", json!({"roleId": helpers})).await;
     let (op_id, op) = user(&h, &admin, "op", json!({"roleId": ops})).await;
     let (plain_id, _) = user(&h, &admin, "plain", json!({})).await;
@@ -945,7 +837,7 @@ async fn nobody_reaches_past_their_own_permissions() {
         .patch(
             &format!("/api/v1/roles/{mine}"),
             Some(&helper),
-            json!({"permissions": ["manage_users", "manage_settings"]}),
+            json!({"permissions": ["manage_users"], "settingsAreas": AREAS}),
         )
         .await;
     forbidden(&r, "raising a role beyond the helper");
@@ -989,7 +881,8 @@ async fn nobody_reaches_past_their_own_permissions() {
             .unwrap()
             .clone()
     };
-    assert_eq!(stored(ops)["permissions"], json!(["manage_settings"]));
+    assert_eq!(stored(ops)["permissions"], json!([]));
+    assert_eq!(stored(ops)["settingsAreas"], json!(AREAS));
     assert_eq!(stored(ops)["name"], "Ops");
     assert_eq!(stored(mine)["permissions"], json!(["manage_users"]));
     assert_eq!(stored(helpers)["permissions"], json!(["manage_users"]));
@@ -1111,14 +1004,14 @@ async fn nobody_reaches_past_their_own_permissions() {
     let all = role(
         &h,
         &admin,
-        json!({"name": "Everything", "permissions": ["manage_users", "manage_libraries", "manage_settings", "manage_plugins"]}),
+        json!({"name": "Everything", "permissions": ["manage_users", "manage_libraries", "manage_plugins"], "settingsAreas": AREAS}),
     )
     .await;
     assert_eq!(
         h.patch(
             &format!("/api/v1/roles/{ops}"),
             Some(&admin),
-            json!({"permissions": []})
+            json!({"settingsAreas": []})
         )
         .await
         .status,
@@ -1493,74 +1386,6 @@ async fn what_an_account_or_invite_request_leaves_out() {
     }
 }
 
-/// The account and invite requests ignore a field they don't have, and `role` and
-/// `allLibraries` are such fields: `roleId` and `libraryAccess` say what they would. Each is
-/// answered like a request with a made-up field, which changes nothing.
-#[tokio::test]
-async fn account_and_invite_requests_ignore_role_and_all_libraries() {
-    let h = Harness::new().await;
-    let admin = h.admin().await;
-    let a = library(&h, &admin, "A").await;
-    let own = json!({"libraryAccess": "own", "libraryIds": [a]});
-    let (listed, _) = user(&h, &admin, "listed", own).await;
-    let (open, _) = user(&h, &admin, "open", json!({})).await;
-    let (listed, open) = (
-        format!("/api/v1/users/{listed}"),
-        format!("/api/v1/users/{open}"),
-    );
-
-    // The role and libraries an answer gives an account or invite, or the refusal.
-    let answer = async |method: Method, uri: &str, mut body: Value, extra: &Value| {
-        let fields = extra.as_object().unwrap().clone();
-        body.as_object_mut().unwrap().extend(fields);
-        let r = h.send(method, uri, Some(&admin), Some(body), &[]).await;
-        if !r.status.is_success() {
-            return format!("{} {}", r.status, r.text());
-        }
-        let body = r.json();
-        let made = body.get("invite").unwrap_or(&body);
-        format!(
-            "{} role {}, {} {} {}",
-            r.status,
-            made["roleId"],
-            made["libraryAccess"],
-            made["ownLibraryIds"],
-            made["libraryIds"]
-        )
-    };
-    let extras = [
-        json!({"noSuchField": true}),
-        json!({"allLibraries": true}),
-        json!({"allLibraries": false}),
-        json!({"allLibraries": "nothing"}),
-        json!({"role": "admin"}),
-        json!({"role": "nothing"}),
-    ];
-    let mut differ = Vec::new();
-    for (what, method, uri) in [
-        ("a new account", Method::POST, "/api/v1/users"),
-        ("a new invite", Method::POST, "/api/v1/invites"),
-        ("an account with a list", Method::PATCH, &listed),
-        ("an account without one", Method::PATCH, &open),
-    ] {
-        let mut made_up = None;
-        for (n, extra) in extras.iter().enumerate() {
-            let body = if uri == "/api/v1/users" {
-                json!({"username": format!("new{n}"), "password": PASSWORD})
-            } else {
-                json!({})
-            };
-            let got = answer(method.clone(), uri, body, extra).await;
-            let expected = made_up.get_or_insert_with(|| got.clone());
-            assert!(expected.starts_with('2'), "{what}: {expected}");
-            if got != *expected {
-                differ.push(format!("{what}, {extra}: {got}, not {expected}"));
-            }
-        }
-    }
-    assert!(differ.is_empty(), "{}", differ.join("\n"));
-}
-
 /// An account names its role with `roleId` and `roleName`, in every answer that holds one.
 #[tokio::test]
 async fn an_account_has_no_role_field() {
@@ -1614,13 +1439,9 @@ async fn setup_and_sign_up_assign_the_builtin_roles() {
     assert_eq!(me["roleName"], "Admin");
     assert_eq!(
         me["permissions"],
-        json!([
-            "manage_users",
-            "manage_libraries",
-            "manage_settings",
-            "manage_plugins"
-        ])
+        json!(["manage_users", "manage_libraries", "manage_plugins"])
     );
+    assert_eq!(me["settingsAreas"], json!(AREAS));
     assert_eq!(me["fileDetails"], true);
     assert_eq!(
         (me["allLibraries"].clone(), me["libraryAccess"].clone()),
