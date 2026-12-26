@@ -93,7 +93,8 @@ pub struct NewUser {
     pub email_verified: bool,
 }
 
-/// Fields to change; `None` leaves a field as is.
+/// Fields to change; `None` leaves a field as is. A new password, or another address than the
+/// account has, ends its reset links.
 #[derive(Debug, Clone, Default)]
 pub struct UserUpdate {
     pub display_name: Option<String>,
@@ -458,13 +459,14 @@ pub async fn count(db: &Db) -> Result<i64> {
 #[derive(FromRow)]
 struct Guarded {
     disabled: bool,
+    email: Option<String>,
     #[sqlx(flatten)]
     manages: ManagesRow,
 }
 
 async fn guarded(tx: &mut Transaction<'_, Sqlite>, id: i64) -> Result<Option<Guarded>> {
     Ok(sqlx::query_as(concat!(
-        "SELECT users.disabled, ",
+        "SELECT users.disabled, users.email, ",
         manages_columns!("r"),
         " FROM users JOIN roles r ON r.id = users.role_id WHERE users.id = ?"
     ))
@@ -587,6 +589,15 @@ pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) 
         }
         e => e.into(),
     })?;
+    // A reset link was for the password there was, at the address there was.
+    let lower = |address: &Option<String>| address.as_deref().map(str::to_ascii_lowercase);
+    let new_address = update
+        .email
+        .as_ref()
+        .is_some_and(|new| lower(new) != lower(&existing.email));
+    if update.password_hash.is_some() || new_address {
+        crate::accounts::end_reset_links(&mut tx, id).await?;
+    }
     if let Some(library_ids) = &update.library_ids {
         replace_own_libraries(&mut tx, id, library_ids).await?;
     }

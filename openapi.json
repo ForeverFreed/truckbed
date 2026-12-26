@@ -644,7 +644,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sets a new password with a reset link. Every device is signed out; sign in again.",
+        "summary": "Sets a new password with a reset link. Every device is signed out; sign in again. A link\nends when it is used, when the account gets a new password or another address by any other\nway, and after an hour.",
         "operationId": "confirm_reset",
         "requestBody": {
           "content": {
@@ -671,7 +671,7 @@
             }
           },
           "404": {
-            "description": "`link_invalid`",
+            "description": "`link_invalid`: unknown, ended, or sent to an address the account no longer has",
             "content": {
               "application/json": {
                 "schema": {

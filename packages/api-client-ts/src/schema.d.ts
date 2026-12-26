@@ -223,7 +223,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sets a new password with a reset link. Every device is signed out; sign in again. */
+        /**
+         * Sets a new password with a reset link. Every device is signed out; sign in again. A link
+         *     ends when it is used, when the account gets a new password or another address by any other
+         *     way, and after an hour.
+         */
         post: operations["confirm_reset"];
         delete?: never;
         options?: never;
@@ -5967,7 +5971,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `link_invalid` */
+            /** @description `link_invalid`: unknown, ended, or sent to an address the account no longer has */
             404: {
                 headers: {
                     [name: string]: unknown;

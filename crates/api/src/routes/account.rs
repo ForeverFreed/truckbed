@@ -457,47 +457,33 @@ pub struct ResetConfirmRequest {
     pub new_password: String,
 }
 
-/// Sets a new password with a reset link. Every device is signed out; sign in again.
+/// Sets a new password with a reset link. Every device is signed out; sign in again. A link
+/// ends when it is used, when the account gets a new password or another address by any other
+/// way, and after an hour.
 #[utoipa::path(post, path = "/auth/password-reset/confirm", tag = "auth", security(), request_body = ResetConfirmRequest,
     responses(
         (status = 204, description = "Password changed"),
         (status = 400, description = "`invalid_password`", body = truckbed_core::ApiErrorBody),
-        (status = 404, description = "`link_invalid`", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`link_invalid`: unknown, ended, or sent to an address the account no longer has", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn confirm_reset(
     State(state): State<AppState>,
     Json(req): Json<ResetConfirmRequest>,
 ) -> ApiResult<StatusCode> {
     valid_password(&req.new_password)?;
-    let token = accounts::take_email_token(
-        &state.db,
-        EmailPurpose::ResetPassword,
-        &truckbed_auth::hash_token(&req.token),
-    )
-    .await?
-    .ok_or_else(link_invalid)?;
-    let user = users::get(&state.db, token.user_id)
+    let token = truckbed_auth::hash_token(&req.token);
+    // Looked at first, so that only a link that works costs a password hash. What counts is
+    // the look `reset_password` takes.
+    if !accounts::email_token_valid(&state.db, EmailPurpose::ResetPassword, &token).await? {
+        return Err(link_invalid());
+    }
+    let hash = truckbed_auth::hash_password(req.new_password).await?;
+    let user_id = accounts::reset_password(&state.db, &token, &hash)
         .await?
         .ok_or_else(link_invalid)?;
-    let hash = truckbed_auth::hash_password(req.new_password).await?;
-    let same_address = user
-        .email
-        .as_deref()
-        .is_some_and(|e| e.eq_ignore_ascii_case(&token.email));
-    users::update(
-        &state.db,
-        user.id,
-        &UserUpdate {
-            password_hash: Some(hash),
-            email_verified: same_address.then_some(true),
-            awaiting_email: same_address.then_some(false),
-            ..Default::default()
-        },
-    )
-    .await?;
-    sessions::delete_for_user(&state.db, user.id, None).await?;
-    state.bus.publish(Event::UserUpdated { user_id: user.id });
-    tracing::info!(user_id = user.id, "password reset with an email link");
+    sessions::delete_for_user(&state.db, user_id, None).await?;
+    state.bus.publish(Event::UserUpdated { user_id });
+    tracing::info!(user_id, "password reset with an email link");
     Ok(StatusCode::NO_CONTENT)
 }
 

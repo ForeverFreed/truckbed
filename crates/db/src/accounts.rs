@@ -288,14 +288,26 @@ pub async fn drop_email_token(db: &Db, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Whether a link token is valid for this purpose. It stays.
+pub async fn email_token_valid(db: &Db, purpose: EmailPurpose, token_hash: &[u8]) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM email_tokens
+             WHERE token_hash = ? AND purpose = ? AND expires_at > ?)",
+    )
+    .bind(token_hash)
+    .bind(purpose.as_str())
+    .bind(now_ms())
+    .fetch_one(db.pool())
+    .await?)
+}
+
 /// Uses up a link token: returns it (and deletes it) when it's valid for this purpose. A
 /// used reset link takes the account's other reset links with it.
-pub async fn take_email_token(
-    db: &Db,
+async fn take_token(
+    conn: &mut sqlx::SqliteConnection,
     purpose: EmailPurpose,
     token_hash: &[u8],
 ) -> Result<Option<EmailToken>> {
-    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let token: Option<EmailToken> = sqlx::query_as(
         "DELETE FROM email_tokens WHERE token_hash = ? AND purpose = ? AND expires_at > ?
          RETURNING id, user_id, email, created_at, expires_at",
@@ -303,19 +315,65 @@ pub async fn take_email_token(
     .bind(token_hash)
     .bind(purpose.as_str())
     .bind(now_ms())
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?;
     if let Some(token) = &token
         && purpose == EmailPurpose::ResetPassword
     {
-        sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
-            .bind(token.user_id)
-            .bind(purpose.as_str())
-            .execute(&mut *tx)
-            .await?;
+        end_reset_links(conn, token.user_id).await?;
     }
+    Ok(token)
+}
+
+/// [`take_token`] in a transaction of its own.
+pub async fn take_email_token(
+    db: &Db,
+    purpose: EmailPurpose,
+    token_hash: &[u8],
+) -> Result<Option<EmailToken>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let token = take_token(&mut tx, purpose, token_hash).await?;
     tx.commit().await?;
     Ok(token)
+}
+
+/// Ends every reset link of an account. Runs inside the transaction that gives it a new
+/// password or another address.
+pub(crate) async fn end_reset_links(conn: &mut sqlx::SqliteConnection, user_id: i64) -> Result<()> {
+    sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
+        .bind(user_id)
+        .bind(EmailPurpose::ResetPassword.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Uses up a reset link and sets the account's password with it, in one step. Following the
+/// link proves the address it went to, so that counts as confirmed. Returns the account;
+/// `None`, with its password as it was, when the link isn't valid or went to an address the
+/// account doesn't have.
+pub async fn reset_password(
+    db: &Db,
+    token_hash: &[u8],
+    password_hash: &str,
+) -> Result<Option<i64>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let Some(token) = take_token(&mut tx, EmailPurpose::ResetPassword, token_hash).await? else {
+        return Ok(None);
+    };
+    let result = sqlx::query(
+        "UPDATE users SET password_hash = ?, email_verified = 1, awaiting_email = 0, updated_at = ?
+         WHERE id = ? AND email = ? COLLATE NOCASE",
+    )
+    .bind(password_hash)
+    .bind(now_ms())
+    .bind(token.user_id)
+    .bind(&token.email)
+    .execute(&mut *tx)
+    .await?;
+    // A refused link is used up as well.
+    tx.commit().await?;
+    Ok((result.rows_affected() > 0).then_some(token.user_id))
 }
 
 pub async fn delete_expired_email_tokens(db: &Db) -> Result<u64> {

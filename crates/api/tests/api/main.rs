@@ -38,4 +38,5 @@ mod settings_files;
 mod stream_tokens;
 mod themes;
 mod transcoding;
+mod turns;
 mod unknown_fields;
