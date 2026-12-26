@@ -465,6 +465,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** adding or turning off a way to sign in, new recovery codes, a new password and a new email address ask for the current password first.
 - **Removing a passkey asks too** *(planned)*: `POST /me/passkeys/{id}/remove` with the password takes the place of `DELETE /me/passkeys/{id}`.
+- **Your own address and password are changed in one place** *(planned)*: `PATCH /me`, which asks for the password. `PATCH /users/{id}` refuses them for the caller's own account, and the Users page sends you to your profile for them.
+- **A reset link ends with what it was sent for** *(planned)*: a new password or a new address ends every reset link of the account, whoever made the change, and a link sent to an address the account no longer has is refused.
 - **Why:** for an account whose only second step is a passkey, one request from an open session turned two-step sign-in off.
 - **Rejected:** asking only when it is the last second step (a rule nobody can predict from the page), and a `DELETE` with a body (not every proxy passes one on).
 
@@ -739,7 +741,7 @@ Several controls were told apart only by a faint fill or by color, under the con
 - **The Windows lint** (clippy for `x86_64-pc-windows-gnu`) is part of the local check. CI's Linux job leaves it to the Windows job, which lints on Windows.
 - **Browser specs run on the tiers they depend on:** a spec that asserts layout, overflow, accessibility, touch targets, focus or remote navigation, or pixels, or drives a control that differs between tiers, runs on every tier it differs on. A spec of behavior that is the same at every size runs on one. `apps/ui/playwright.config.ts` holds the routing, and a test checks it against the files.
 - **Docs-only changes get a small CI job:** spelling, and the test that every setting's help link names a heading that exists (`dev/truckbed check docs`, on the host).
-- **The pixel comparison has an explicit per-pixel threshold** (0.01), low enough that a background, accent or text color a few steps off fails, shown by tests that change one.
+- **The pixel comparison has an explicit per-pixel threshold** (0.01), low enough that a background, accent or text color a few steps off fails, shown by tests that change one. At most ten pixels may differ, so one icon in another color fails too.
 
 ### Host toolchain
 
