@@ -1499,7 +1499,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The HLS master playlist of a session. */
+        /**
+         * The HLS master playlist of one of your own playback sessions. Someone else's is a 404, as
+         *     if there were none.
+         */
         get: operations["master"];
         put?: never;
         post?: never;
@@ -1562,7 +1565,8 @@ export interface paths {
         };
         /**
          * A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment
-         *     (`{n}.m4s`). Segments are produced on demand; a request may wait for the encoder.
+         *     (`{n}.m4s`), of one of your own playback sessions: someone else's is a 404, as if there
+         *     were none. Segments are produced on demand; a request may wait for the encoder.
          */
         get: operations["rendition_file"];
         put?: never;

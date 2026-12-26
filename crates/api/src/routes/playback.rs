@@ -475,6 +475,9 @@ fn sent_bitrate(d: &decision::Decision, file_bitrate: Option<i64>) -> Option<u64
     }
 }
 
+/// The HLS session of the caller's own playback. Someone else's is answered as if there were
+/// none, whatever the caller's role: managing playbacks takes their state and a way to stop
+/// them, not what they play.
 fn own_session(
     state: &AppState,
     current: &CurrentUser,
@@ -483,7 +486,7 @@ fn own_session(
     state
         .transcoder
         .get(id)
-        .filter(|s| s.user_id == current.user.id || current.user.can(Permission::ManageUsers))
+        .filter(|s| s.user_id == current.user.id)
         .ok_or_else(|| ApiError::not_found("playback session"))
 }
 
@@ -554,7 +557,8 @@ async fn media_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response
     Ok(response)
 }
 
-/// The HLS master playlist of a session.
+/// The HLS master playlist of one of your own playback sessions. Someone else's is a 404, as
+/// if there were none.
 #[utoipa::path(get, path = "/playback/{session}/master.m3u8", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
     responses(
@@ -575,7 +579,8 @@ pub async fn master(
 }
 
 /// A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment
-/// (`{n}.m4s`). Segments are produced on demand; a request may wait for the encoder.
+/// (`{n}.m4s`), of one of your own playback sessions: someone else's is a 404, as if there
+/// were none. Segments are produced on demand; a request may wait for the encoder.
 #[utoipa::path(get, path = "/playback/{session}/{rendition}/{file}", tag = "playback",
     params(
         ("session" = String, Path, description = "Playback session id"),

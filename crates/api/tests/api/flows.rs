@@ -855,6 +855,50 @@ async fn hls_sessions_are_private_listed_for_admins_and_stoppable() {
     h.state.transcoder.stop_all().await;
 }
 
+/// The URLs a player of an HLS playback asks for: the master playlist, and the first
+/// rendition's playlist, init segment and first segment.
+async fn hls_urls(h: &Harness, token: &str, info: &Value) -> Vec<String> {
+    let master_url = info["url"].as_str().unwrap();
+    let master = h.get(master_url, Some(token)).await;
+    assert_eq!(master.status, StatusCode::OK, "{}", master.text());
+    let master = master.text();
+    let variant = master.lines().find(|l| l.ends_with("index.m3u8")).unwrap();
+    let folder = format!(
+        "{}{}",
+        master_url.trim_end_matches("master.m3u8"),
+        variant.trim_end_matches("index.m3u8")
+    );
+    let files = ["index.m3u8", "init.mp4", "0.m4s"].map(|name| format!("{folder}{name}"));
+    [master_url.to_owned()].into_iter().chain(files).collect()
+}
+
+/// Managing users is about playbacks, not about what they play: the Admin role itself gets
+/// none of the video of someone else's conversion.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_a_conversions_files_are_for_its_own_account() {
+    let s = Samples::new().await;
+    let (h, admin, guest) = (&s.h, &s.admin, &s.guest);
+    let one = s.find("Test Pattern One");
+    let body = json!({"capabilities": browser_caps(), "forceTranscode": true});
+    let info = s.play(one, guest, body).await;
+    assert_eq!(info["mode"], "transcode", "{info}");
+    let session = info["sessionId"].as_str().unwrap();
+    for uri in hls_urls(h, guest, &info).await {
+        let own = h.get(&uri, Some(guest)).await;
+        assert_eq!(own.status, StatusCode::OK, "{uri}: {}", own.text());
+        assert!(!own.body.is_empty(), "{uri}");
+        let refused = h.get(&uri, Some(admin)).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(refused.json()["code"], "not_found", "{uri}");
+        let unknown = h.get(&uri.replace(session, "nope"), Some(admin)).await;
+        assert_eq!(refused.text(), unknown.text(), "{uri}");
+    }
+    let state = format!("/api/v1/playback/{session}");
+    assert_eq!(h.get(&state, Some(admin)).await.json_ok()["id"], session);
+    h.state.transcoder.stop_all().await;
+}
+
 /// Tone-mapping 4K on the processor doesn't keep up with playback: without a graphics card
 /// that does it, HDR is converted to 1080p at most, for a client that shows HDR as well.
 #[tokio::test]

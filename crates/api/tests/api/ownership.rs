@@ -1,6 +1,7 @@
 //! What belongs to one account: its playbacks and its saved views. Another account is
-//! answered as if they didn't exist; one with `manage_users` may also look at a playback and
-//! stop it (`POST /playback/{session}/stop`), but a view stays its owner's.
+//! answered as if they didn't exist; one with `manage_users` may also look at a playback's
+//! state and stop it (`POST /playback/{session}/stop`), but what it plays, and a view, stay
+//! their owner's.
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -210,23 +211,25 @@ async fn an_hls_playback_is_its_accounts_own() {
         .json_ok()["files"][0]["id"]
         .as_i64()
         .unwrap();
-    // Every URL of the playback, with `session` in it.
-    let urls = |session: &str| {
+    // Every URL that serves what the playback plays, with `session` in it.
+    let media_of = |session: &str| {
         let base = format!("/api/v1/playback/{session}");
         [
-            (Method::GET, master_of(session)),
-            (Method::GET, format!("{base}/{rendition}/index.m3u8")),
-            (Method::GET, format!("{base}/{rendition}/init.mp4")),
-            (Method::GET, format!("{base}/{rendition}/0.m4s")),
-            (Method::GET, base.clone()),
-            (Method::DELETE, base),
-            (
-                Method::GET,
-                format!("/api/v1/items/{film}/stream?fileId={file}&session={session}"),
-            ),
+            format!("{base}/{rendition}/index.m3u8"),
+            master_of(session),
+            format!("{base}/{rendition}/init.mp4"),
+            format!("{base}/{rendition}/0.m4s"),
+            format!("/api/v1/items/{film}/stream?fileId={file}&session={session}"),
         ]
     };
-    for ((method, uri), (_, unknown)) in urls(&session).into_iter().zip(urls("nope")) {
+    for token in [&who.stranger, &who.manager] {
+        for (uri, unknown) in media_of(&session).into_iter().zip(media_of("nope")) {
+            is_unknown_to(&h, token, Method::GET, &uri, &unknown, None).await;
+        }
+    }
+    let state_of = |session: &str| format!("/api/v1/playback/{session}");
+    for method in [Method::GET, Method::DELETE] {
+        let (uri, unknown) = (state_of(&session), state_of("nope"));
         is_unknown_to(&h, &who.stranger, method, &uri, &unknown, None).await;
     }
 
@@ -251,11 +254,11 @@ async fn an_hls_playback_is_its_accounts_own() {
         assert_eq!(ended.status, StatusCode::NO_CONTENT, "{}", ended.text());
     }
 
-    // Managing users opens it and stops it.
-    let playlist = format!("/api/v1/playback/{session}/{rendition}/index.m3u8");
-    let seen = h.get(&playlist, Some(&who.manager)).await;
-    assert_eq!(seen.status, StatusCode::OK, "{}", seen.text());
+    // Managing users shows its state and stops it.
+    let seen = h.get(&state_of(&session), Some(&who.manager)).await;
+    assert_eq!(seen.json_ok()["id"], session.as_str());
     stop_is_the_managers_way_to_end(&h, &who, &session).await;
+    let playlist = format!("/api/v1/playback/{session}/{rendition}/index.m3u8");
     let gone = h.get(&playlist, Some(&who.owner)).await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND, "{}", gone.text());
 }
