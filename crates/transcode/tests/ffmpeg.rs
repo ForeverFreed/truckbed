@@ -273,7 +273,9 @@ async fn transcode_seek_and_restart() {
 
     let work = tempfile::tempdir().unwrap();
     let m = manager(work.path()).await;
-    let s = m.create(spec(&file, &streams, keyframes, d)).await.unwrap();
+    let mut sp = spec(&file, &streams, keyframes, d);
+    sp.last_frame_ms = last_frame(&file).await;
+    let s = m.create(sp).await.unwrap();
 
     let master = s.master_playlist().await.unwrap();
     assert!(master.contains("RESOLUTION=852x480"), "{master}");
