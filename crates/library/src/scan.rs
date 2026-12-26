@@ -1098,6 +1098,369 @@ mod tests {
         }
     }
 
+    /// Writes a small file at each of `names` below `root`, in that order.
+    fn add_files(root: &Path, names: &[&str]) {
+        for name in names {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+    }
+
+    /// The videos a walk found, by their names below `root`.
+    fn found(walk: &Walk, root: &Path) -> Vec<String> {
+        walk.files
+            .iter()
+            .map(|f| path_string(f.path.strip_prefix(root).unwrap()))
+            .collect()
+    }
+
+    /// The scan compares the size and the time with the stored ones to tell a changed file.
+    #[test]
+    fn a_video_has_the_size_and_time_the_file_system_gives() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = std::fs::File::create(dir.path().join("Heat (1995).mkv")).unwrap();
+        video.set_len(5_000_000).unwrap();
+        video
+            .set_modified(UNIX_EPOCH + Duration::from_millis(1_234_567_890_123))
+            .unwrap();
+        drop(video);
+        let walk = walk(dir.path());
+        assert_eq!(walk.files.len(), 1, "{:?}", walk.errors);
+        assert_eq!(walk.files[0].size, 5_000_000);
+        assert_eq!(walk.files[0].mtime_ms, 1_234_567_890_123);
+    }
+
+    #[test]
+    fn a_video_given_as_the_folder_is_not_one() {
+        let dir = tempfile::tempdir().unwrap();
+        add_files(dir.path(), &["Heat (1995).mkv"]);
+        let video = dir.path().join("Heat (1995).mkv");
+        let walk = walk(&video);
+        assert!(walk.unreadable);
+        assert!(walk.files.is_empty(), "{:?}", walk.files);
+        assert!(!folder_available(&video, true, Duration::from_secs(60)));
+    }
+
+    /// Btrfs and tmpfs list entries by when they were made, other file systems in an order of
+    /// their own. A file's subtitles are stored as a set.
+    #[test]
+    fn the_order_a_folder_is_listed_in_changes_nothing() {
+        let mut names = [
+            "Alien (1979)/Alien (1979).de.srt",
+            "Alien (1979)/Alien (1979).en.srt",
+            "Alien (1979)/Alien (1979).fr.forced.srt",
+            "Alien (1979)/Alien (1979).mkv",
+            "Alien (1979)/Alien (1979)-trailer.mkv",
+            "Alien (1979)/Extras/Making Of.mkv",
+            "Kill Bill (2003)/Kill Bill cd1.mkv",
+            "Kill Bill (2003)/Kill Bill cd2.mkv",
+            "Show/Season 1/Show - S01E01.mkv",
+            "Show/Season 1/Show - S01E02.mkv",
+            "Show/Season 2/Show - S02E01.mkv",
+            "Heat (1995).mkv",
+        ];
+        let walked = |names: &[&str]| {
+            let dir = tempfile::tempdir().unwrap();
+            add_files(dir.path(), names);
+            let walk = walk(dir.path());
+            assert!(walk.errors.is_empty(), "{:?}", walk.errors);
+            let subtitles: Vec<Vec<String>> = walk
+                .files
+                .iter()
+                .map(|f| {
+                    let mut subs: Vec<_> = f
+                        .subtitles
+                        .iter()
+                        .map(|s| file_name(Path::new(&s.path)))
+                        .collect();
+                    subs.sort();
+                    subs
+                })
+                .collect();
+            (found(&walk, dir.path()), subtitles)
+        };
+        let (videos, subtitles) = walked(&names);
+        assert_eq!(videos.len(), 7, "{videos:?}");
+        assert_eq!(subtitles[0].len(), 3, "{subtitles:?}");
+        names.reverse();
+        assert_eq!(walked(&names), (videos, subtitles));
+    }
+
+    /// A link into a folder it lies below is one error, and nothing is found through it.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_above_it_is_reported_and_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("movies");
+        add_files(&root, &["Alien (1979)/Alien.mkv", "Heat (1995)/Heat.mkv"]);
+        let mut links = [
+            ("Alien (1979)/the library", ".."),
+            ("Heat (1995)/its own folder", "."),
+            ("above the library", ".."),
+        ]
+        .map(|(name, target)| {
+            let link = root.join(name);
+            std::os::unix::fs::symlink(target, &link).unwrap();
+            link
+        });
+        links.sort();
+
+        let mut walk = walk(&root);
+        assert_eq!(
+            found(&walk, &root),
+            ["Alien (1979)/Alien.mkv", "Heat (1995)/Heat.mkv"]
+        );
+        assert!(!walk.unreadable);
+        assert_eq!(walk.errors.len(), 3, "{:?}", walk.errors);
+        for link in &links {
+            let naming_it = walk
+                .errors
+                .iter()
+                .filter(|e| e.contains(&path_string(link)));
+            assert_eq!(naming_it.count(), 1, "{link:?}: {:?}", walk.errors);
+        }
+        walk.unread.sort();
+        assert_eq!(walk.unread, links);
+        assert!(folder_available(&root, true, Duration::from_secs(60)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_folders_that_link_to_each_other_are_walked_once_each_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        add_files(root, &["A/Alien (1979).mkv", "B/Brazil (1985).mkv"]);
+        std::os::unix::fs::symlink("../B", root.join("A/b")).unwrap();
+        std::os::unix::fs::symlink("../A", root.join("B/a")).unwrap();
+        let mut walk = walk(root);
+        assert_eq!(
+            found(&walk, root),
+            [
+                "A/Alien (1979).mkv",
+                "A/b/Brazil (1985).mkv",
+                "B/Brazil (1985).mkv",
+                "B/a/Alien (1979).mkv"
+            ]
+        );
+        assert_eq!(walk.errors.len(), 2, "{:?}", walk.errors);
+        walk.unread.sort();
+        assert_eq!(walk.unread, [root.join("A/b/a"), root.join("B/a/b")]);
+    }
+
+    /// Videos keep the path they have below the library's folder, whatever it leads through.
+    #[cfg(unix)]
+    #[test]
+    fn links_are_followed_and_a_dangling_one_costs_only_itself() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let disk = dir.path().join("disk");
+        add_files(
+            &disk,
+            &[
+                "library/Alien (1979)/Alien.mkv",
+                "elsewhere/Brazil (1985)/Brazil.mkv",
+                "elsewhere/Brazil (1985)/Brazil.en.srt",
+            ],
+        );
+        std::fs::write(disk.join("heat"), b"four").unwrap();
+        // The library's folder is a link itself, as one to a mounted disk is.
+        let root = dir.path().join("movies");
+        symlink("disk/library", &root).unwrap();
+        symlink(disk.join("elsewhere"), root.join("Linked")).unwrap();
+        symlink("../heat", root.join("Heat (1995).mkv")).unwrap();
+        symlink("nowhere", root.join("Gone")).unwrap();
+        symlink("nowhere.mkv", root.join("Gone (2000).mkv")).unwrap();
+
+        let mut walk = walk(&root);
+        assert_eq!(
+            found(&walk, &root),
+            [
+                "Alien (1979)/Alien.mkv",
+                "Heat (1995).mkv",
+                "Linked/Brazil (1985)/Brazil.mkv"
+            ]
+        );
+        assert_eq!(walk.files[1].size, 4, "of the file, not of the link");
+        assert_eq!(walk.files[2].subtitles.len(), 1);
+        assert!(!walk.unreadable);
+        assert_eq!(walk.errors.len(), 2, "{:?}", walk.errors);
+        assert!(
+            walk.errors.iter().all(|e| e.contains("(os error 2)")),
+            "each says why: {:?}",
+            walk.errors
+        );
+        walk.unread.sort();
+        assert_eq!(
+            walk.unread,
+            [root.join("Gone"), root.join("Gone (2000).mkv")]
+        );
+    }
+
+    /// What `check` returns while none of `folders` can be read. `None` for root, whom a
+    /// folder's mode doesn't keep out.
+    #[cfg(unix)]
+    fn while_locked<T>(folders: &[PathBuf], check: impl FnOnce() -> T) -> Option<T> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let set_mode = |mode| {
+            for folder in folders {
+                std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        set_mode(0o000);
+        let result = std::fs::read_dir(&folders[0]).is_err().then(check);
+        // The temporary folder can be deleted again.
+        set_mode(0o755);
+        if result.is_none() {
+            eprintln!("skipped: root reads folders of any mode");
+        }
+        result
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_inside_that_cannot_be_read_costs_only_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // Several, and made first, so the walk meets one before the video.
+        let mut locked = ["Locked 1", "Locked 2", "Locked 3", "Locked 4"].map(|n| root.join(n));
+        for folder in &locked {
+            std::fs::create_dir(folder).unwrap();
+        }
+        // One the scan has no interest in isn't reported.
+        let ignored = root.join("lost+found");
+        std::fs::create_dir(&ignored).unwrap();
+        add_files(root, &["Alien (1979)/Alien.mkv"]);
+
+        let folders: Vec<_> = locked.iter().cloned().chain([ignored]).collect();
+        let Some((mut walk, available)) = while_locked(&folders, || {
+            let available = folder_available(root, true, Duration::from_secs(60));
+            (walk(root), available)
+        }) else {
+            return;
+        };
+        assert!(!walk.unreadable);
+        assert!(available, "the quick check follows the scan's rule");
+        assert_eq!(found(&walk, root), ["Alien (1979)/Alien.mkv"]);
+        walk.unread.sort();
+        locked.sort();
+        assert_eq!(walk.unread, locked);
+        walk.errors.sort();
+        assert_eq!(walk.errors.len(), 4, "{:?}", walk.errors);
+        for (error, folder) in walk.errors.iter().zip(&locked) {
+            assert!(error.contains(&path_string(folder)), "{error}");
+            assert!(error.contains("(os error 13)"), "says why: {error}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_folder_that_cannot_be_read_is_not_available() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("movies");
+        add_files(&root, &["Alien (1979).mkv"]);
+        let Some((walk, available)) = while_locked(std::slice::from_ref(&root), || {
+            let within = Duration::from_secs(60);
+            let available = [false, true].map(|has| folder_available(&root, has, within));
+            (walk(&root), available)
+        }) else {
+            return;
+        };
+        assert!(walk.unreadable);
+        assert!(!walk.available(false) && !walk.available(true));
+        assert_eq!(available, [false, false]);
+        assert_eq!(walk.unread, [root]);
+        assert_eq!(walk.errors.len(), 1, "{:?}", walk.errors);
+        assert!(
+            walk.errors[0].contains("(os error 13)"),
+            "{:?}",
+            walk.errors
+        );
+    }
+
+    /// A folder that opens but can't be listed, like one on a share whose server went away:
+    /// the `net` folder of a process that has ended and still waits to be collected.
+    #[cfg(target_os = "linux")]
+    struct Unlistable {
+        process: std::process::Child,
+        path: PathBuf,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Unlistable {
+        fn new() -> Self {
+            let process = std::process::Command::new("true").spawn().unwrap();
+            let path = PathBuf::from(format!("/proc/{}/net", process.id()));
+            let this = Self { process, path };
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while std::fs::read_dir(&this.path).unwrap().all(|e| e.is_ok()) {
+                assert!(
+                    Instant::now() < deadline,
+                    "{} can still be listed",
+                    this.path.display()
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            this
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Unlistable {
+        fn drop(&mut self) {
+            let _ = self.process.wait();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_library_folder_that_cannot_be_listed_is_not_available() {
+        let folder = Unlistable::new();
+        let walk = walk(&folder.path);
+        assert!(walk.unreadable);
+        assert!(!walk.available(true) && !walk.available(false));
+        assert!(!folder_available(
+            &folder.path,
+            true,
+            Duration::from_secs(60)
+        ));
+        assert_eq!(walk.errors.len(), 1, "{:?}", walk.errors);
+        assert!(
+            walk.errors[0].contains("(os error 22)"),
+            "{:?}",
+            walk.errors
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_inside_that_cannot_be_listed_costs_only_itself() {
+        let folder = Unlistable::new();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // Several, and made first, so the walk meets one before the video.
+        let links = ["Away 1", "Away 2", "Away 3", "Away 4"].map(|name| root.join(name));
+        for link in &links {
+            std::os::unix::fs::symlink(&folder.path, link).unwrap();
+        }
+        add_files(root, &["Alien (1979)/Alien.mkv"]);
+
+        let walk = walk(root);
+        assert!(!walk.unreadable);
+        assert!(folder_available(root, true, Duration::from_secs(60)));
+        assert_eq!(found(&walk, root), ["Alien (1979)/Alien.mkv"]);
+        assert_eq!(walk.errors.len(), 4, "{:?}", walk.errors);
+        for link in &links {
+            assert!(
+                walk.unread.iter().any(|unread| link.starts_with(unread)),
+                "nothing is known about {link:?}: {:?}",
+                walk.unread
+            );
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn walk_skips_names_that_are_not_unicode() {
