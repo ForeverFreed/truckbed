@@ -1,10 +1,15 @@
 //! Transcode slots: how many videos are converted at once, server-wide and per user.
 //!
 //! A slot is one video being converted. A transcoding session holds one from the moment it's
-//! created until it ends; a remuxing session takes one only while a lower quality of its
-//! ladder is being encoded. Within a session at most [`MAX_ENCODERS_PER_SESSION`] encoders
-//! run at once (the quality being played and the one being switched to), so the number of
-//! ffmpeg encoders on the server never exceeds that many per slot.
+//! created until it ends. A remuxing session takes one when a lower quality of its ladder is
+//! first encoded, and keeps it while that quality is the one played: through a pause, and
+//! after its encoder has finished. The slot goes back once the player is on the copied quality
+//! again ([`SessionSlot::give_back_unplayed`]), or when the session ends.
+//!
+//! A session holds one slot at most, whichever of its qualities are encoded. Within a session
+//! at most [`MAX_ENCODERS_PER_SESSION`] encoders run at once (the quality being played and the
+//! one being switched to), so the number of ffmpeg encoders on the server never exceeds that
+//! many per slot.
 //!
 //! Slots are capped per [`EncoderKind`]: a video counts as a processor or a graphics-card
 //! conversion by the encoder it starts with, and keeps that slot if its encoder later falls
@@ -16,6 +21,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::sync::oneshot;
 // The clock the sessions measure idle time on.
@@ -107,11 +113,26 @@ pub(crate) struct SessionSlot {
 #[derive(Debug, Default)]
 struct Held {
     slot: Option<Slot>,
-    /// The slot stays for the whole session, not just while an encoder runs.
-    pinned: bool,
+    kept: Kept,
+    /// When a converted quality was last asked for.
+    converted_at: Option<Instant>,
+    /// The copied quality has been asked for since then.
+    copied_since: bool,
     ended: bool,
     encoders: Vec<Encoder>,
     next_token: u64,
+}
+
+/// How long a session keeps the slot it holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Kept {
+    /// As long as the encoder that is being started: none has run yet.
+    #[default]
+    WhileStarting,
+    /// While a converted quality is the one played.
+    WhilePlayed,
+    /// Until the session ends.
+    ToTheEnd,
 }
 
 #[derive(Debug)]
@@ -137,7 +158,7 @@ impl SessionSlot {
             user_id,
             held: Mutex::new(Held {
                 slot: Some(slot),
-                pinned: true,
+                kept: Kept::ToTheEnd,
                 ..Held::default()
             }),
         }))
@@ -154,8 +175,10 @@ impl SessionSlot {
 
     /// Makes room for an encoder of `rendition`: takes the session's slot if it has none (of
     /// `kind`, the encoder's; a slot the session holds keeps its kind), and tells the
-    /// session's least recently used other encoder to stop when there would be too many. The guard holds the place until it's dropped; the receiver resolves
-    /// when this encoder must stop (or the guard is gone).
+    /// session's least recently used other encoder to stop when there would be too many. The
+    /// guard holds the place until it's dropped, and a slot taken here goes back with it unless
+    /// the encoder ran ([`EncoderGuard::started`]). The receiver resolves when this encoder
+    /// must stop (or the guard is gone).
     pub fn encoder(
         self: &Arc<Self>,
         rendition: &str,
@@ -215,6 +238,34 @@ impl SessionSlot {
         ))
     }
 
+    /// A player asked for a converted quality, whether that needs an encoder or not.
+    pub fn converted_asked_for(&self) {
+        let mut held = self.held.lock().expect("not poisoned");
+        held.converted_at = Some(Instant::now());
+        held.copied_since = false;
+    }
+
+    /// A player asked for a segment of the copied quality: it plays that one, unless it asks
+    /// for a converted one again.
+    pub fn copied_asked_for(&self) {
+        self.held.lock().expect("not poisoned").copied_since = true;
+    }
+
+    /// Gives a remuxing session's slot back if the player is on the copied quality again: it
+    /// has asked for that one since, and for no converted one for longer than `after`. A paused
+    /// player asks for nothing, so it stays on the quality it was playing.
+    pub fn give_back_unplayed(&self, after: Duration) {
+        let mut held = self.held.lock().expect("not poisoned");
+        if held.kept == Kept::WhilePlayed
+            && held.encoders.is_empty()
+            && held.copied_since
+            && held.converted_at.is_none_or(|at| at.elapsed() > after)
+        {
+            held.slot = None;
+            held.kept = Kept::WhileStarting;
+        }
+    }
+
     /// The session is over: its slot goes back, and no encoder starts for it again.
     pub fn end(&self) {
         let mut held = self.held.lock().expect("not poisoned");
@@ -237,11 +288,22 @@ pub(crate) struct EncoderGuard {
     token: u64,
 }
 
+impl EncoderGuard {
+    /// The encoder runs, so its quality is being played: the session keeps its slot when the
+    /// encoder goes.
+    pub fn started(&self) {
+        let mut held = self.session.held.lock().expect("not poisoned");
+        if held.kept == Kept::WhileStarting {
+            held.kept = Kept::WhilePlayed;
+        }
+    }
+}
+
 impl Drop for EncoderGuard {
     fn drop(&mut self) {
         let mut held = self.session.held.lock().expect("not poisoned");
         held.encoders.retain(|e| e.token != self.token);
-        if held.encoders.is_empty() && !held.pinned {
+        if held.encoders.is_empty() && held.kept == Kept::WhileStarting {
             held.slot = None;
         }
     }
@@ -341,23 +403,36 @@ mod tests {
         assert_eq!(won, 2, "one per kind");
     }
 
-    #[test]
-    fn a_transcode_keeps_its_slot_and_a_remux_borrows_one() {
+    /// A player asks for the converted `rendition`: its encoder runs, and is through.
+    fn run_encoder(session: &Arc<SessionSlot>, rendition: &str, kind: EncoderKind) {
+        session.converted_asked_for();
+        let (encoder, _stop) = session.encoder(rendition, kind, at(0)).unwrap();
+        encoder.started();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_transcode_keeps_its_slot_and_a_remux_borrows_one() {
         let slots = Slots::new(1, 1, 0);
         let remux = SessionSlot::on_demand(&slots, 1);
         assert_eq!(total(&slots), 0);
-        let (low, _stop) = remux.encoder("480p", Gpu, at(0)).unwrap();
+        run_encoder(&remux, "480p", Gpu);
         assert_eq!(
             taken(&slots, Gpu),
             1,
-            "an encoded lower quality counts, by its encoder"
+            "a lower quality counts by its encoder, also once that has stopped"
         );
         assert!(matches!(
             SessionSlot::reserve(&slots, 2, Gpu),
             Err(SessionError::Busy(1, Gpu))
         ));
-        drop(low);
-        assert_eq!(total(&slots), 0);
+        // Its encoder fell back to the processor, or another quality runs: still that slot.
+        run_encoder(&remux, "480p", Cpu);
+        run_encoder(&remux, "360p", Cpu);
+        assert_eq!((taken(&slots, Cpu), taken(&slots, Gpu)), (0, 1));
+        remux.copied_asked_for();
+        tokio::time::advance(Duration::from_secs(31)).await;
+        remux.give_back_unplayed(Duration::from_secs(30));
+        assert_eq!(total(&slots), 0, "back on the copied quality");
 
         let transcode = SessionSlot::reserve(&slots, 2, Gpu).unwrap();
         let (job, _stop) = transcode.encoder("720p", Gpu, at(0)).unwrap();
@@ -371,13 +446,18 @@ mod tests {
             remux.encoder("480p", Gpu, at(0)),
             Err(SessionError::Busy(1, Gpu))
         ));
-        let (cpu, _stop) = remux.encoder("480p", Cpu, at(0)).unwrap();
+        run_encoder(&remux, "480p", Cpu);
         assert_eq!(
             taken(&slots, Cpu),
             1,
             "a remux on the processor takes a processor slot"
         );
-        drop(cpu);
+        remux.end();
+        assert_eq!(total(&slots), 1);
+        transcode.copied_asked_for();
+        tokio::time::advance(Duration::from_secs(31)).await;
+        transcode.give_back_unplayed(Duration::from_secs(30));
+        assert_eq!(total(&slots), 1, "a transcode's stays until it ends");
         transcode.end();
         assert_eq!(total(&slots), 0);
         assert!(matches!(
@@ -385,6 +465,168 @@ mod tests {
             Err(SessionError::NotFound)
         ));
         assert_eq!(total(&slots), 0, "an ended session takes nothing");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_remux_gives_its_slot_back_only_when_the_copied_quality_is_played() {
+        const AFTER: Duration = Duration::from_secs(30);
+        let slots = Slots::new(1, 1, 0);
+        let remux = SessionSlot::on_demand(&slots, 1);
+        let held_after = async |secs| {
+            tokio::time::advance(Duration::from_secs(secs)).await;
+            remux.give_back_unplayed(AFTER);
+            total(&slots) == 1
+        };
+        // It started on the copied quality, then switched.
+        remux.copied_asked_for();
+        run_encoder(&remux, "480p", Cpu);
+        assert!(held_after(3600).await, "a pause asks for nothing");
+
+        // A look at the copied quality, then more of the converted one.
+        remux.copied_asked_for();
+        remux.converted_asked_for();
+        assert!(held_after(3600).await, "the converted one is played");
+
+        // Back on the copied one: not at once, and not while an encoder still runs.
+        remux.copied_asked_for();
+        remux.converted_asked_for();
+        remux.copied_asked_for();
+        assert!(held_after(30).await, "the player may only be trying it");
+        let (encoder, _stop) = remux.encoder("480p", Cpu, at(0)).unwrap();
+        encoder.started();
+        assert!(held_after(1).await, "an encoder without a slot");
+        drop(encoder);
+        assert!(!held_after(0).await);
+        assert!(!held_after(3600).await, "given back once");
+
+        // The next switch takes one anew.
+        run_encoder(&remux, "480p", Cpu);
+        assert!(held_after(3600).await);
+        remux.end();
+        assert!(!held_after(0).await);
+    }
+
+    /// A place among the encoders that is dropped before its encoder ran.
+    #[test]
+    fn an_encoder_that_never_ran_leaves_the_slots_as_they_were() {
+        let slots = Slots::new(1, 1, 1);
+        let remux = SessionSlot::on_demand(&slots, 1);
+        let start = |session: &Arc<SessionSlot>, rendition| {
+            session.converted_asked_for();
+            session
+                .encoder(rendition, Cpu, at(0))
+                .map(|(guard, _)| guard)
+        };
+        drop(start(&remux, "480p").unwrap());
+        assert_eq!(total(&slots), 0, "it took the slot, so it gives it back");
+
+        // Two at once, of which one runs.
+        let (fails, runs) = (
+            start(&remux, "480p").unwrap(),
+            start(&remux, "360p").unwrap(),
+        );
+        drop(fails);
+        assert_eq!(total(&slots), 1);
+        runs.started();
+        drop(runs);
+        assert_eq!(total(&slots), 1);
+        drop(start(&remux, "480p").unwrap());
+        assert_eq!(total(&slots), 1, "the slot was the session's already");
+
+        // Refused, for the server's cap and for the user's.
+        let other = SessionSlot::on_demand(&slots, 2);
+        assert!(matches!(
+            start(&other, "480p"),
+            Err(SessionError::Busy(1, Cpu))
+        ));
+        let own = SessionSlot::on_demand(&slots, 1);
+        let on_the_card = own.encoder("480p", Gpu, at(0));
+        assert!(matches!(on_the_card, Err(SessionError::UserBusy(1))));
+        drop((other, own));
+        assert_eq!(total(&slots), 1);
+
+        // The session ends while an encoder is being started.
+        let late = start(&remux, "480p").unwrap();
+        remux.end();
+        assert_eq!(total(&slots), 0);
+        late.started();
+        drop(late);
+        assert_eq!(total(&slots), 0);
+        assert!(SessionSlot::reserve(&slots, 1, Cpu).is_ok(), "nothing left");
+    }
+
+    /// A full server: some held playbacks go on, others end, and new ones want their slots,
+    /// all at the same moment.
+    #[test]
+    fn held_slots_and_new_ones_at_once_stay_within_the_cap() {
+        const CAP: usize = 4;
+        const ENDING: usize = 2;
+        const NEW: usize = 10;
+        for round in 0..200 {
+            let slots = Slots::new(CAP, CAP, 0);
+            let held: Vec<_> = (0..CAP as i64)
+                .map(|user| {
+                    let remux = SessionSlot::on_demand(&slots, user);
+                    run_encoder(&remux, "480p", Cpu);
+                    remux
+                })
+                .collect();
+            assert!(SessionSlot::reserve(&slots, 9, Cpu).is_err(), "it is full");
+
+            let (ending, going_on) = held.split_at(ENDING);
+            let at_once = std::sync::Barrier::new(CAP + NEW);
+            let ended = std::sync::atomic::AtomicUsize::new(0);
+            let (slots, at_once, ended) = (&slots, &at_once, &ended);
+            // Whoever gets a slot has it until all of them are counted.
+            let started: Vec<_> = std::thread::scope(|scope| {
+                for session in ending {
+                    scope.spawn(move || {
+                        at_once.wait();
+                        session.end();
+                        ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    });
+                }
+                for session in going_on {
+                    scope.spawn(move || {
+                        at_once.wait();
+                        run_encoder(session, "480p", Cpu);
+                    });
+                }
+                let new: Vec<_> = (0..NEW)
+                    .map(|i| {
+                        scope.spawn(move || {
+                            at_once.wait();
+                            loop {
+                                let all = ended.load(std::sync::atomic::Ordering::SeqCst) == ENDING;
+                                let user = 10 + i as i64;
+                                let session = if i % 2 == 0 {
+                                    SessionSlot::reserve(slots, user, Cpu).ok()
+                                } else {
+                                    let remux = SessionSlot::on_demand(slots, user);
+                                    let place = remux.encoder("480p", Cpu, at(0)).ok();
+                                    place.map(|(encoder, _)| {
+                                        encoder.started();
+                                        remux
+                                    })
+                                };
+                                // Refused after both have ended: others were faster.
+                                if session.is_some() || all {
+                                    return session;
+                                }
+                            }
+                        })
+                    })
+                    .collect();
+                new.into_iter().filter_map(|t| t.join().unwrap()).collect()
+            });
+            assert_eq!(
+                (started.len(), total(slots)),
+                (ENDING, CAP),
+                "round {round}: the slots of those that ended, no more and no fewer"
+            );
+            drop((started, held));
+            assert_eq!(total(slots), 0, "round {round}: all are back");
+        }
     }
 
     #[test]

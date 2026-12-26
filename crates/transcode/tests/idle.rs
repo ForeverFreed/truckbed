@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::time::sleep;
 use truckbed_transcode::decision::{AudioPlan, Decision, PlayMode, Reason, VideoPlan};
-use truckbed_transcode::session::Session;
+use truckbed_transcode::session::{Rendition, Session};
 use truckbed_transcode::{
     EncoderKind, GpuCaps, SessionError, SessionSpec, Software, TranscodeConfig, TranscodeManager,
     Vaapi, VideoEncoder,
@@ -343,6 +343,292 @@ async fn after_a_pause_the_idle_time_starts_over() {
     );
     sleep(Duration::from_secs(20)).await;
     assert!(m.get(&session.id).is_none(), "it never asked for more");
+}
+
+/// A file that is repackaged, a segment every 6 s, with converted qualities under it.
+fn remux_spec() -> SessionSpec {
+    let transcode = spec();
+    SessionSpec {
+        decision: Decision {
+            mode: PlayMode::Remux,
+            reasons: vec![Reason::ContainerNotSupported],
+            video: VideoPlan::Copy,
+            ..transcode.decision
+        },
+        keyframes_ms: Some((0..100).map(|i| i * 6_000).collect()),
+        source_codec: "h264".into(),
+        ..transcode
+    }
+}
+
+/// A manager with `slots` slots whose ffmpeg is `noting-ffmpeg.sh`, or `ffmpeg`.
+async fn noting_manager(work: &Path, slots: usize, ffmpeg: Option<&Path>) -> TranscodeManager {
+    let noting = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/noting-ffmpeg.sh"
+    );
+    let config = TranscodeConfig {
+        ffmpeg_path: ffmpeg.map_or(noting.into(), |path| path.to_string_lossy().into_owned()),
+        work_dir: work.to_path_buf(),
+        max_cpu_transcodes: slots,
+        segment_wait: Duration::from_secs(1),
+        ..Default::default()
+    };
+    let encoder = Arc::new(Software {
+        preset: "ultrafast".into(),
+    });
+    TranscodeManager::start(config, encoder).await.unwrap()
+}
+
+/// What came of asking for a segment, or of starting a playback.
+fn outcome<T>(result: &Result<T, SessionError>) -> &'static str {
+    match result {
+        Ok(_) => "answered",
+        // Its encoder runs, and writes nothing here.
+        Err(SessionError::Timeout) => "encoding",
+        Err(SessionError::Busy(..) | SessionError::UserBusy(_)) => "refused",
+        Err(SessionError::Spawn { .. }) => "no ffmpeg",
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// What a second viewer gets who starts a conversion; one that starts is ended again.
+async fn another_start(m: &TranscodeManager) -> &'static str {
+    let other = m.create(spec()).await;
+    if let Ok(other) = &other {
+        m.stop(&other.id).await;
+    }
+    outcome(&other)
+}
+
+/// What the encoder of a repackaged playback's lower quality is doing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum LowEncoder {
+    Running,
+    /// Stopped, since the player is paused.
+    Stopped,
+    /// Through with the file.
+    Finished,
+}
+
+/// A repackaged playback whose player has switched to the lower quality returned beside it,
+/// on a server with one slot, and then paused where its encoder isn't `Running`.
+async fn on_lower_quality(
+    work: &Path,
+    encoder: LowEncoder,
+) -> (TranscodeManager, Arc<Session>, Arc<Rendition>) {
+    let m = noting_manager(work, 1, None).await;
+    let session = m.create(remux_spec()).await.unwrap();
+    let low = session.renditions()[1].clone();
+    assert_eq!(outcome(&session.top().segment(0).await), "encoding");
+    assert_eq!(another_start(&m).await, "answered", "copying takes no slot");
+    if encoder == LowEncoder::Finished {
+        std::fs::write(work.join("finish"), "").unwrap();
+    }
+    assert_eq!(outcome(&low.segment(1).await), "encoding");
+    let is_active = async || active(&m, &session.id).await.contains(&low.id);
+    match encoder {
+        LowEncoder::Running => assert!(is_active().await),
+        LowEncoder::Stopped => {
+            pause(&session, 20).await;
+            assert!(!is_active().await);
+        }
+        LowEncoder::Finished => {
+            until("the encoder to finish", async || !is_active().await).await;
+            std::fs::remove_file(work.join("finish")).unwrap();
+        }
+    }
+    (m, session, low)
+}
+
+/// The player is paused for `minutes`, and says so.
+async fn pause(session: &Session, minutes: u32) {
+    for _ in 0..minutes * 6 {
+        session.hold(HOLD);
+        sleep(Duration::from_secs(10)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lower_quality_goes_on_after_a_pause_on_a_full_server() {
+    for encoder in [LowEncoder::Stopped, LowEncoder::Finished] {
+        let work = tempfile::tempdir().unwrap();
+        let (m, session, low) = on_lower_quality(work.path(), encoder).await;
+        pause(&session, 20).await;
+        // A second viewer who gets the slot keeps it, as a real one would.
+        let other = m.create(spec()).await;
+        let goes_on = low.segment(9).await;
+        assert_eq!(
+            (outcome(&other), outcome(&goes_on)),
+            ("refused", "encoding"),
+            "a new start, and the paused playback; its encoder was {encoder:?}"
+        );
+        assert_eq!(active(&m, &session.id).await, [low.id.as_str()]);
+        assert_eq!(another_start(&m).await, "refused", "it still has the slot");
+        m.stop_all().await;
+    }
+}
+
+/// Which quality is played shows in the segments asked for: a player that reads the list of
+/// qualities again, or the copied one's playlist, hasn't switched.
+#[tokio::test(start_paused = true)]
+async fn a_playlist_of_the_copied_quality_does_not_give_the_slot_back() {
+    let work = tempfile::tempdir().unwrap();
+    let (m, session, low) = on_lower_quality(work.path(), LowEncoder::Stopped).await;
+    session.media_playlist();
+    assert_eq!(outcome(&session.master_playlist().await), "encoding");
+    pause(&session, 2).await;
+    assert_eq!(another_start(&m).await, "refused");
+    assert_eq!(outcome(&low.segment(9).await), "encoding");
+    m.stop_all().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_slot_comes_back_when_the_copied_quality_is_played_again() {
+    for encoder in [
+        LowEncoder::Running,
+        LowEncoder::Stopped,
+        LowEncoder::Finished,
+    ] {
+        let work = tempfile::tempdir().unwrap();
+        let (m, session, low) = on_lower_quality(work.path(), encoder).await;
+        if encoder == LowEncoder::Stopped {
+            // The pause is over: one more segment of the lower quality.
+            assert_eq!(outcome(&low.segment(2).await), "encoding");
+        }
+        // One segment of 6 s after the other, in the copied quality.
+        let mut refused_for = 0;
+        for i in 3..13 {
+            assert_eq!(outcome(&session.top().segment(i).await), "encoding");
+            match another_start(&m).await {
+                "refused" => refused_for = (i - 2) * 6,
+                started => {
+                    assert_eq!(started, "answered");
+                    break;
+                }
+            }
+            sleep(Duration::from_secs(5)).await;
+        }
+        // Held for `rendition_idle` (30 s), then until housekeeping comes by (every 5 s).
+        assert!(
+            (24..=36).contains(&refused_for),
+            "{encoder:?}: refused for {refused_for} s"
+        );
+        assert_eq!(another_start(&m).await, "answered", "{encoder:?}");
+
+        // The lower quality takes a slot anew, like the first time.
+        assert_eq!(outcome(&low.segment(20).await), "encoding", "{encoder:?}");
+        assert_eq!(another_start(&m).await, "refused", "{encoder:?}");
+        m.stop_all().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_remux_that_ends_gives_its_slot_back() {
+    for encoder in [
+        LowEncoder::Running,
+        LowEncoder::Stopped,
+        LowEncoder::Finished,
+    ] {
+        for by_its_user in [false, true] {
+            let work = tempfile::tempdir().unwrap();
+            let (m, session, low) = on_lower_quality(work.path(), encoder).await;
+            assert_eq!(another_start(&m).await, "refused", "{encoder:?}");
+            if by_its_user {
+                assert!(m.end(&session.id, session.user_id));
+            } else {
+                assert!(m.stop(&session.id).await);
+            }
+            // A request that was on its way takes nothing.
+            assert!(matches!(low.segment(30).await, Err(SessionError::NotFound)));
+            let next = m.create(spec()).await;
+            assert_eq!(outcome(&next), "answered", "{encoder:?}");
+            assert_eq!(another_start(&m).await, "refused", "one slot, not two");
+            m.stop_all().await;
+        }
+    }
+}
+
+/// A lower quality whose ffmpeg can't be started was never played.
+#[tokio::test(start_paused = true)]
+async fn a_lower_quality_that_cannot_start_holds_no_slot() {
+    let work = tempfile::tempdir().unwrap();
+    let ffmpeg = work.path().join("ffmpeg");
+    let idle = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/idle-ffmpeg.sh");
+    std::os::unix::fs::symlink(idle, &ffmpeg).unwrap();
+    let m = noting_manager(&work.path().join("transcodes"), 1, Some(&ffmpeg)).await;
+    let session = m.create(remux_spec()).await.unwrap();
+    let low = session.renditions()[1].clone();
+    std::fs::remove_file(&ffmpeg).unwrap();
+    assert_eq!(outcome(&low.segment(1).await), "no ffmpeg");
+    std::os::unix::fs::symlink(idle, &ffmpeg).unwrap();
+    assert_eq!(another_start(&m).await, "answered");
+
+    // Once it plays it keeps the slot, also when starting its encoder again fails.
+    assert_eq!(outcome(&low.segment(1).await), "encoding");
+    std::fs::remove_file(&ffmpeg).unwrap();
+    assert_eq!(outcome(&low.segment(50).await), "no ffmpeg");
+    std::os::unix::fs::symlink(idle, &ffmpeg).unwrap();
+    assert_eq!(another_start(&m).await, "refused");
+    assert_eq!(outcome(&low.segment(50).await), "encoding");
+
+    // Refused, it takes nothing either: the next one that asks gets the slot.
+    let second = m.create(remux_spec()).await.unwrap();
+    assert_eq!(outcome(&second.renditions()[1].segment(1).await), "refused");
+    assert!(m.stop(&session.id).await);
+    assert_eq!(another_start(&m).await, "answered");
+    m.stop_all().await;
+}
+
+/// Playbacks that go on after their encoder finished, and new ones, all at once on a full
+/// server. On the real clock, for several threads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn held_playbacks_all_go_on_while_new_ones_are_refused() {
+    const SLOTS: usize = 4;
+    let work = tempfile::tempdir().unwrap();
+    let m = noting_manager(work.path(), SLOTS, None).await;
+    std::fs::write(work.path().join("finish"), "").unwrap();
+    let mut held = Vec::new();
+    for _ in 0..SLOTS {
+        let session = m.create(remux_spec()).await.unwrap();
+        let low = session.renditions()[1].clone();
+        assert_eq!(outcome(&low.segment(1).await), "encoding");
+        held.push((session, low));
+    }
+    for (session, _) in &held {
+        until("the encoders to finish", async || {
+            active(&m, &session.id).await.is_empty()
+        })
+        .await;
+    }
+    std::fs::remove_file(work.path().join("finish")).unwrap();
+
+    let at_once = Arc::new(tokio::sync::Barrier::new(SLOTS + 8));
+    let mut going_on = Vec::new();
+    for (_, low) in &held {
+        let (low, at_once) = (low.clone(), at_once.clone());
+        going_on.push(tokio::spawn(async move {
+            at_once.wait().await;
+            outcome(&low.segment(9).await)
+        }));
+    }
+    let mut starts = Vec::new();
+    for _ in 0..8 {
+        let (m, at_once) = (m.clone(), at_once.clone());
+        starts.push(tokio::spawn(async move {
+            at_once.wait().await;
+            outcome(&m.create(spec()).await)
+        }));
+    }
+    let mut outcomes = (Vec::new(), Vec::new());
+    for task in going_on {
+        outcomes.0.push(task.await.unwrap());
+    }
+    for task in starts {
+        outcomes.1.push(task.await.unwrap());
+    }
+    assert_eq!(outcomes, (vec!["encoding"; SLOTS], vec!["refused"; 8]));
+    m.stop_all().await;
 }
 
 /// On the real clock: the renditions are made at different instants there, as on a server.

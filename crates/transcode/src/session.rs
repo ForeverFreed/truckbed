@@ -63,7 +63,7 @@ pub struct TranscodeConfig {
     /// ([`Session::hold`]).
     pub idle_timeout: Duration,
     /// Videos the processor converts (re-encodes) at once, see [`crate::slots`]. A remux
-    /// counts only while one of its lower qualities is being encoded.
+    /// counts while one of its lower qualities is the one played.
     pub max_cpu_transcodes: usize,
     /// Videos the graphics card converts at once. A video counts by the encoder it starts
     /// with.
@@ -76,7 +76,8 @@ pub struct TranscodeConfig {
     /// Renditions offered per session, the best one included (1: no ABR).
     pub abr_renditions: usize,
     /// Stop a rendition's encoder after this long without requests (the player switched
-    /// to another rendition).
+    /// to another rendition, or is paused). A remux gives its slot back after this long on the
+    /// copied rendition.
     pub rendition_idle: Duration,
 }
 
@@ -488,6 +489,25 @@ fn signal(pid: Option<u32>, pause: bool) {
     let _ = (pid, pause);
 }
 
+/// Whether ffmpeg can be paused here, see [`signal`].
+const CAN_PAUSE: bool = cfg!(unix);
+
+/// What to do with an encoder that is `ahead_ms` ahead of its player: pause it (`Some(true)`)
+/// beyond `limit_ms`, let it go on (`Some(false)`) once less than half of that is left. One that
+/// can't be paused always runs, and doesn't count as paused: its speed is measured without a
+/// break, so that says whether it keeps up.
+fn pause_change(can_pause: bool, paused: bool, ahead_ms: i64, limit_ms: i64) -> Option<bool> {
+    if !can_pause {
+        None
+    } else if !paused && ahead_ms > limit_ms {
+        Some(true)
+    } else if paused && ahead_ms < limit_ms / 2 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 impl Rendition {
     pub fn dir(&self) -> &Path {
         &self.dir
@@ -512,6 +532,9 @@ impl Rendition {
         *self.last_access.lock().expect("not poisoned") = now;
         *self.session_access.lock().expect("not poisoned") = now;
         self.fetched.store(true, Ordering::Relaxed);
+        if self.decision.video != VideoPlan::Copy {
+            self.slot.converted_asked_for();
+        }
     }
 
     /// Output size (the source's when copying).
@@ -626,6 +649,11 @@ impl Rendition {
             return Err(SessionError::NoSuchSegment);
         }
         self.touch();
+        // Only a segment says that the copied quality is played: its init segment is read for
+        // the list of qualities too.
+        if self.decision.video == VideoPlan::Copy {
+            self.slot.copied_asked_for();
+        }
         self.position.store(index, Ordering::Relaxed);
         let deadline = Instant::now() + self.config.segment_wait;
         // The jobs this request started: one, and another when a request elsewhere took the
@@ -681,10 +709,13 @@ impl Rendition {
             return;
         };
         let ahead_ms = self.plan.start_ms(job.frontier()) - requested_ms;
-        let limit = self.config.throttle_ahead.as_millis() as i64;
-        if !job.paused && ahead_ms > limit {
-            signal(job.pid, true);
-            job.paused = true;
+        let limit_ms = self.config.throttle_ahead.as_millis() as i64;
+        let Some(pause) = pause_change(CAN_PAUSE, job.paused, ahead_ms, limit_ms) else {
+            return;
+        };
+        signal(job.pid, pause);
+        job.paused = pause;
+        if pause {
             job.ever_paused = true;
             // It keeps up after all, whatever an earlier job measured.
             self.speeds
@@ -692,15 +723,13 @@ impl Rendition {
                 .expect("not poisoned")
                 .retain(|id, speed| *id != self.id || *speed >= 1.0);
             tracing::debug!(session = %self.session_id, rendition = %self.id, ahead_ms, "throttling encoder");
-        } else if job.paused && ahead_ms < limit / 2 {
-            signal(job.pid, false);
-            job.paused = false;
+        } else {
             tracing::debug!(session = %self.session_id, rendition = %self.id, ahead_ms, "resuming encoder");
         }
     }
 
     fn start_job(self: &Arc<Self>, st: &mut State, index: usize) -> Result<(), SessionError> {
-        // Before the old job goes, so a restart never gives the session's slot away.
+        // Before the old job goes, which runs on when this is refused.
         let (encoder_guard, stopped) = match self.decision.video {
             VideoPlan::Encode { .. } => {
                 let kind = self.encoder().kind();
@@ -765,6 +794,9 @@ impl Rendition {
                 path: self.config.ffmpeg_path.clone(),
                 source,
             })?;
+        if let Some(guard) = &encoder_guard {
+            guard.started();
+        }
         let (kill_tx, kill_rx) = oneshot::channel();
         st.job = Some(Job {
             id,
@@ -1360,11 +1392,13 @@ impl Session {
         }
     }
 
-    /// Stops renditions no player is fetching any more, and deletes their old segments.
+    /// Stops renditions no player is fetching any more, and deletes their old segments. A
+    /// transcode slot taken for one goes back if the player plays the copied one instead.
     async fn stop_idle_renditions(&self, after: Duration) {
         for r in &self.renditions {
             r.stop_if_idle(after).await;
         }
+        self.slot.give_back_unplayed(after);
     }
 
     async fn shutdown(&self) {
@@ -1785,6 +1819,19 @@ mod tests {
         assert!(!is_slow(None, ten, false));
         assert!(!is_slow(Some(1.2), ten, false));
         assert!(!is_slow(Some(0.8), ten, true));
+    }
+
+    #[test]
+    fn an_encoder_far_ahead_is_paused_where_that_is_possible() {
+        let limit = 90_000;
+        assert_eq!(pause_change(true, false, 90_000, limit), None);
+        assert_eq!(pause_change(true, false, 90_001, limit), Some(true));
+        assert_eq!(pause_change(true, true, 90_001, limit), None);
+        assert_eq!(pause_change(true, true, 45_000, limit), None);
+        assert_eq!(pause_change(true, true, 44_999, limit), Some(false));
+
+        // On Windows: it runs on, so it isn't throttled, and a slow one is still slow.
+        assert_eq!(pause_change(false, false, 600_000, limit), None);
     }
 
     /// What is left of `ready` with 180 s kept behind the position and 90 s ahead of it.
