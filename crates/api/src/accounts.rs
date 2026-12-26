@@ -300,7 +300,11 @@ impl PendingSteps {
     pub fn hold(&self, token: &str) -> Option<HeldStep<'_>> {
         let mut entries = self.entries.lock().expect("pending lock");
         let (token, (pending, expires)) = entries.remove_entry(token)?;
-        (expires > Instant::now()).then_some(HeldStep {
+        // Before a `HeldStep` exists: one that is dropped puts its step back, under this lock.
+        if expires <= Instant::now() {
+            return None;
+        }
+        Some(HeldStep {
             steps: self,
             token,
             pending: Some(pending),
@@ -431,6 +435,31 @@ mod tests {
         assert_eq!(held.expires, expires, "a retry doesn't extend the step");
         held.used();
         assert!(steps.hold(&token).is_none(), "used up");
+    }
+
+    /// A step that ran out isn't held, and asking for it leaves the other steps reachable: the
+    /// request that asks must not wait for a lock it holds itself.
+    #[test]
+    fn a_step_that_ran_out_is_not_held() {
+        let steps = std::sync::Arc::new(PendingSteps::default());
+        let mfa = || Pending::Mfa {
+            user_id: 1,
+            device: "d".into(),
+            client: "c".into(),
+            failures: 0,
+        };
+        let token = steps.insert(mfa(), Duration::ZERO).unwrap();
+        let (answer, answered) = std::sync::mpsc::channel();
+        let asked = steps.clone();
+        std::thread::spawn(move || {
+            let held = asked.hold(&token).is_some();
+            let _ = answer.send(held);
+        });
+        let held = answered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("asking for a step that ran out never came back");
+        assert!(!held, "ran out");
+        assert!(steps.insert(mfa(), Duration::from_secs(60)).is_some());
     }
 
     #[test]
