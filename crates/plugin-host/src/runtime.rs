@@ -180,6 +180,21 @@ impl Runtime {
         plugin: &Linked,
         ctx: Arc<PluginContext>,
     ) -> Result<Sandbox, CallError> {
+        let deadline = Instant::now() + self.limits.manifest;
+        let mut store = self.store(ctx, deadline);
+        let exports = match until(deadline, plugin.instantiate_async(&mut store)).await {
+            Ok(exports) => exports,
+            Err(e) => return Err(trap(e, &store.data().limits)),
+        };
+        Ok(Sandbox {
+            store,
+            exports,
+            runtime: self.clone(),
+        })
+    }
+
+    /// An empty sandbox, whose first call (starting an instance in it) ends at `deadline`.
+    fn store(&self, ctx: Arc<PluginContext>, deadline: Instant) -> Store<State> {
         let wasi = WasiCtxBuilder::new()
             .stdout(LogStream {
                 plugin: ctx.id.clone(),
@@ -193,7 +208,6 @@ impl Runtime {
             .allow_udp(false)
             .allow_ip_name_lookup(false)
             .build();
-        let deadline = Instant::now() + self.limits.manifest;
         let state = State {
             wasi,
             table: ResourceTable::new(),
@@ -214,15 +228,7 @@ impl Runtime {
             })
         });
         store.set_epoch_deadline(1);
-        let exports = match until(deadline, plugin.instantiate_async(&mut store)).await {
-            Ok(exports) => exports,
-            Err(e) => return Err(trap(e, &store.data().limits)),
-        };
-        Ok(Sandbox {
-            store,
-            exports,
-            runtime: self.clone(),
-        })
+        store
     }
 }
 
@@ -886,6 +892,299 @@ mod tests {
         let error = error.unwrap_err();
         assert!(!error.contains("redirect"), "{error}");
         assert!(error.contains("onnect"), "{error}");
+    }
+
+    /// What the sandbox tests give a plugin: small enough that running into it is quick.
+    fn tight() -> Limits {
+        Limits {
+            memory_bytes: 8 << 20,
+            manifest: Duration::from_millis(250),
+            ..Limits::default()
+        }
+    }
+
+    /// A number as WebAssembly writes it (unsigned LEB128).
+    fn leb(mut n: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while n >= 0x80 {
+            bytes.push((n & 0x7f) as u8 | 0x80);
+            n >>= 7;
+        }
+        bytes.push(n as u8);
+        bytes
+    }
+
+    /// A section of a module or a component: which one it is, its size, what's in it.
+    fn section(id: u8, contents: &[u8]) -> Vec<u8> {
+        [&[id][..], &leb(contents.len()), contents].concat()
+    }
+
+    /// A core module with a memory of each of these sizes (in pages of 64 KiB) and a table of
+    /// each of these lengths, that runs `code` when it's started.
+    fn module(memories: &[usize], tables: &[usize], code: &[u8]) -> Vec<u8> {
+        const FUNCREF: u8 = 0x70;
+        const NO_MAXIMUM: u8 = 0;
+        let list = |sizes: &[usize], kind: &[u8]| {
+            let items = sizes
+                .iter()
+                .flat_map(|n| [kind, &[NO_MAXIMUM], &leb(*n)].concat());
+            [leb(sizes.len()), items.collect()].concat()
+        };
+        // One function without locals, which takes and returns nothing.
+        let function = [&[0], code, &[0x0b]].concat();
+        [
+            b"\0asm\x01\0\0\0".to_vec(),
+            section(1, &[1, 0x60, 0, 0]),
+            section(3, &[1, 0]),
+            section(4, &list(tables, &[FUNCREF])),
+            section(5, &list(memories, &[])),
+            section(8, &[0]),
+            section(10, &[&[1][..], &leb(function.len()), &function].concat()),
+        ]
+        .concat()
+    }
+
+    /// Starts a component made of these core modules in a plugin's sandbox with the limits of
+    /// [`tight`]. When it fails: what the admin is told.
+    async fn start(modules: &[Vec<u8>]) -> Result<(), String> {
+        let instances = (0..modules.len()).flat_map(|n| [&[0][..], &leb(n), &[0]].concat());
+        let instances = [leb(modules.len()), instances.collect()].concat();
+        let modules = modules.iter().flat_map(|m| section(1, m));
+        let component = [
+            b"\0asm\x0d\0\x01\0".to_vec(),
+            modules.collect(),
+            section(2, &instances),
+        ]
+        .concat();
+
+        let runtime = Runtime::new(tight()).unwrap();
+        let component = Component::from_binary(&runtime.engine, &component).unwrap();
+        let ctx = Arc::new(context(&[]).await);
+        let mut store = runtime.store(ctx, Instant::now() + runtime.limits.manifest);
+        // The timer around a plugin's calls ([`until`]) isn't here: what ends one that computes
+        // is the engine.
+        let started = runtime.linker.instantiate_async(&mut store, &component);
+        let started = tokio::time::timeout(Duration::from_secs(60), started).await;
+        match started.expect("the engine stops it") {
+            Ok(_) => Ok(()),
+            Err(e) => match trap(e, &store.data().limits) {
+                CallError::Trap(message) => Err(message),
+                other => panic!("not a trap: {other:?}"),
+            },
+        }
+    }
+
+    /// The memory cap as the engine applies it, to what a component has from the start and to
+    /// what it asks for later.
+    #[tokio::test]
+    async fn a_component_gets_no_more_than_its_memory() {
+        const NOTHING: &[u8] = &[];
+        // 3 MiB. Of the 8 there are, two of them fit.
+        const PAGES: usize = 48;
+        // `memory.grow` by 80 pages (5 MiB) and `table.grow` by 1 Mi elements (8 MiB).
+        const GROW_MEMORY: &[u8] = &[0x41, 0xd0, 0x00, 0x40, 0x00, 0x1a];
+        const GROW_TABLE: &[u8] = &[
+            0xd0, 0x70, 0x41, 0x80, 0x80, 0xc0, 0x00, 0xfc, 0x0f, 0x00, 0x1a,
+        ];
+        let one = module(&[PAGES], &[1], NOTHING);
+        for (what, modules) in [
+            ("one memory", vec![one.clone()]),
+            ("a memory in each of two modules", vec![one.clone(); 2]),
+            (
+                "two memories in a module",
+                vec![module(&[PAGES; 2], &[], NOTHING)],
+            ),
+            (
+                "a memory that grows",
+                vec![module(&[PAGES], &[], GROW_MEMORY)],
+            ),
+        ] {
+            assert_eq!(start(&modules).await, Ok(()), "{what}");
+        }
+        for (what, modules) in [
+            ("a memory in each of three modules", vec![one.clone(); 3]),
+            (
+                "three memories in a module",
+                vec![module(&[PAGES; 3], &[], NOTHING)],
+            ),
+            ("a table", vec![module(&[], &[(1 << 20) + 1], NOTHING)]),
+            (
+                "a memory and a table",
+                vec![module(&[PAGES], &[700_000], NOTHING)],
+            ),
+            (
+                "a memory that grows",
+                vec![one.clone(), module(&[PAGES], &[], GROW_MEMORY)],
+            ),
+            ("a table that grows", vec![module(&[], &[1], GROW_TABLE)]),
+        ] {
+            let error = start(&modules).await.expect_err(what);
+            assert!(error.contains("out of memory"), "{what}: {error}");
+        }
+        // Empty ones cost the server something, too.
+        for (what, modules) in [
+            ("memories", vec![module(&[0; 11], &[], NOTHING)]),
+            ("instances", vec![module(&[], &[], NOTHING); 101]),
+        ] {
+            let error = start(&modules).await.expect_err(what);
+            assert!(error.contains("count too high"), "{what}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_component_that_never_ends_is_stopped() {
+        // `loop br 0 end`
+        let spins = module(&[], &[], &[0x03, 0x40, 0x0c, 0x00, 0x0b]);
+        assert_eq!(start(&[spins]).await.unwrap_err(), "it ran out of time");
+        // `call 0`: itself.
+        let recurses = module(&[], &[], &[0x10, 0x00]);
+        let error = start(&[recurses]).await.unwrap_err();
+        assert!(error.contains("call stack exhausted"), "{error}");
+    }
+
+    /// The state of a sandbox for a plugin that was granted `capabilities`.
+    async fn sandbox(capabilities: Capabilities) -> Store<State> {
+        let http = Some(http_client(capabilities.clone()).unwrap());
+        let db = Db::in_memory().await.unwrap();
+        // Only a plugin the server knows has storage.
+        db::upsert(&db, "test", "1.0.0", "{}").await.unwrap();
+        let ctx = PluginContext::new("test".into(), db, capabilities, Value::Null, http);
+        let runtime = Runtime::new(tight()).unwrap();
+        runtime.store(Arc::new(ctx), Instant::now() + Duration::from_secs(60))
+    }
+
+    /// Programs built for WASI ask for all of it, so it's there, with nothing of the server's
+    /// computer behind it.
+    #[tokio::test]
+    async fn wasi_gives_a_plugin_no_environment_files_or_sockets() {
+        use wasmtime_wasi::cli::WasiCliView;
+        use wasmtime_wasi::filesystem::WasiFilesystemView;
+        use wasmtime_wasi::p2::bindings::cli::environment::Host as _;
+        use wasmtime_wasi::p2::bindings::filesystem::preopens::Host as _;
+        use wasmtime_wasi::p2::bindings::sockets::instance_network::Host as _;
+        use wasmtime_wasi::p2::bindings::sockets::ip_name_lookup::Host as _;
+        use wasmtime_wasi::p2::bindings::sockets::network::{ErrorCode, IpAddressFamily};
+        use wasmtime_wasi::p2::bindings::sockets::tcp_create_socket::Host as _;
+        use wasmtime_wasi::p2::bindings::sockets::udp_create_socket::Host as _;
+        use wasmtime_wasi::sockets::WasiSocketsView;
+
+        // Whatever the plugin was granted: the network it may use is `http-fetch`.
+        let mut store = sandbox(Capabilities {
+            network: ["*".to_owned()].into(),
+            storage: true,
+            ..Capabilities::default()
+        })
+        .await;
+        let state = store.data_mut();
+
+        assert!(std::env::vars().next().is_some(), "the server has some");
+        assert_eq!(state.cli().get_environment().unwrap(), []);
+        assert_eq!(state.cli().get_arguments().unwrap(), Vec::<String>::new());
+        assert_eq!(state.cli().initial_cwd().unwrap(), None);
+        // Every path a program opens starts at one of these.
+        assert!(state.filesystem().get_directories().unwrap().is_empty());
+
+        for family in [IpAddressFamily::Ipv4, IpAddressFamily::Ipv6] {
+            let tcp = state.sockets().create_tcp_socket(family).unwrap_err();
+            let udp = state.sockets().create_udp_socket(family).await.unwrap_err();
+            for refused in [tcp, udp] {
+                assert_eq!(refused.downcast_ref(), Some(&ErrorCode::AccessDenied));
+            }
+        }
+        let network = state.sockets().instance_network().unwrap();
+        // An address needs no server to be asked for it.
+        let lookup = state
+            .sockets()
+            .resolve_addresses(network, "127.0.0.1".into());
+        assert_eq!(
+            lookup.unwrap_err().downcast_ref(),
+            Some(&ErrorCode::PermanentResolverFailure)
+        );
+    }
+
+    /// What the host's own functions answer a plugin that was granted nothing.
+    #[tokio::test]
+    async fn a_plugin_without_capabilities_has_no_network_and_no_storage() {
+        use host::Host as _;
+
+        let server = answering("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n".to_owned()).await;
+        let mut store = sandbox(Capabilities::default()).await;
+        let state = store.data_mut();
+        db::storage_set(&state.ctx.db, "test", "kept", b"1", MAX_KEYS)
+            .await
+            .unwrap();
+        let request = HttpRequest {
+            method: "GET".into(),
+            url: format!("http://{server}/"),
+            headers: vec![],
+            body: None,
+        };
+        assert_eq!(
+            state.http_fetch(request).await.map(|r| r.status),
+            Err("this plugin may not use the network".to_owned())
+        );
+        let refused = Err("this plugin may not store data".to_owned());
+        assert_eq!(state.storage_get("kept".into()).await, None);
+        assert_eq!(state.storage_set("a".into(), vec![1]).await, refused);
+        assert_eq!(state.storage_delete("kept".into()).await, refused);
+        let kept = db::storage_get(&state.ctx.db, "test", "kept").await;
+        assert_eq!(kept.unwrap().as_deref(), Some(&b"1"[..]));
+    }
+
+    #[tokio::test]
+    async fn stored_keys_and_values_have_a_largest_size() {
+        use host::Host as _;
+
+        let mut store = sandbox(Capabilities {
+            storage: true,
+            ..Capabilities::default()
+        })
+        .await;
+        let state = store.data_mut();
+        let mut set = async |key: usize, value: usize| {
+            let set = state.storage_set("k".repeat(key), vec![0; value]);
+            set.await
+                .map_err(|e| e.split_once(" must be").unwrap().0.to_owned())
+        };
+        assert_eq!(set(MAX_KEY_BYTES, MAX_VALUE_BYTES).await, Ok(()));
+        assert_eq!(set(0, 1).await, Err("keys".to_owned()));
+        assert_eq!(set(MAX_KEY_BYTES + 1, 1).await, Err("keys".to_owned()));
+        assert_eq!(set(1, MAX_VALUE_BYTES + 1).await, Err("values".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_too_large_is_an_error() {
+        let context = context(&["127.0.0.1"]).await;
+        let mut sizes = Vec::new();
+        for size in [MAX_RESPONSE_BYTES, MAX_RESPONSE_BYTES + 1] {
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\r\n");
+            let server = answering(head + &"x".repeat(size)).await;
+            let request = HttpRequest {
+                method: "GET".into(),
+                url: format!("http://{server}/"),
+                headers: vec![],
+                body: None,
+            };
+            let answer = context.fetch(request, HTTP_TIMEOUT).await;
+            sizes.push(answer.map(|r| r.body.len()));
+        }
+        let refused = "the response is larger than 16 MiB".to_owned();
+        assert_eq!(sizes, [Ok(MAX_RESPONSE_BYTES), Err(refused)]);
+    }
+
+    /// A plugin that prints without ever ending the line doesn't fill the server's memory.
+    #[tokio::test]
+    async fn a_printed_line_is_kept_up_to_a_length() {
+        use tokio::io::AsyncWriteExt;
+
+        let mut writer = LogWriter {
+            plugin: "test".into(),
+            stream: "stdout",
+            line: Vec::new(),
+        };
+        writer.write_all(&[b'x'; 10_000]).await.unwrap();
+        assert_eq!(writer.line.len(), 10_000 - 2 * 4096);
+        assert_eq!(truncate(&"é".repeat(4096), 4095).len(), 4094);
     }
 
     #[test]
