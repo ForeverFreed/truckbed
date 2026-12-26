@@ -1,6 +1,6 @@
 import type { BulkResult } from "@truckbed/api-client";
 import { Check, EyeOff, ListPlus, RefreshCw, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { libraryIds, useBulkActions } from "@/api/queries";
 import { announce } from "@/lib/announce";
@@ -15,6 +15,7 @@ import shared from "@/styles/shared.module.css";
 import s from "./BulkBar.module.css";
 import { Button, IconButton } from "./Button";
 import { Dialog } from "./Dialog";
+import { Requested } from "./Requested";
 import { toast } from "./Toast";
 
 const AddToPlaylist = lazy(() => import("./AddToPlaylist"));
@@ -147,9 +148,9 @@ export default function BulkBar({
         )}
       </div>
       {adding && (
-        <Suspense fallback={null}>
+        <Requested onGone={() => setAdding(null)}>
           <AddToPlaylist itemIds={adding} onAdded={() => selection.clear()} onClose={() => setAdding(null)} />
-        </Suspense>
+        </Requested>
       )}
       {failed && (
         <Dialog open={details} onOpenChange={setDetails} title={t("select.failuresTitle")}>

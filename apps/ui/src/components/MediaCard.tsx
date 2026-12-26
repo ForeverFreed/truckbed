@@ -1,6 +1,6 @@
 import type { ItemSummary } from "@truckbed/api-client";
 import { Check, Ellipsis, Play } from "lucide-react";
-import { lazy, Suspense, useContext, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { lazy, useContext, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { usePreferences, useRefreshItem } from "@/api/queries";
@@ -20,6 +20,7 @@ import shared from "@/styles/shared.module.css";
 import s from "./MediaCard.module.css";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { PlayLink, usePlayOff } from "./PlayLink";
+import { Requested } from "./Requested";
 import { toast } from "./Toast";
 
 // The add-to-playlist picker loads when a menu opens it.
@@ -300,9 +301,9 @@ export function MediaCard({
       </div>
       {/* Outside the card: its long-press and right-click mustn't reach into the dialog. */}
       {adding && (
-        <Suspense fallback={null}>
+        <Requested onGone={() => setAdding(false)}>
           <AddToPlaylist itemIds={[item.id]} title={item.title} onClose={() => setAdding(false)} />
-        </Suspense>
+        </Requested>
       )}
     </>
   );

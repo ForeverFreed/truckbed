@@ -86,6 +86,7 @@ export const ROUTED: { tiers: readonly Tier[]; specs: readonly string[] }[] = [
     tiers: ["xs", "lg"],
     specs: [
       "accounts.spec.ts",
+      "add-to-playlist-gone.spec.ts",
       "announcements.spec.ts",
       "browse.spec.ts",
       "codecs.spec.ts",
