@@ -4883,17 +4883,17 @@
           }
         }
       },
-      "put": {
+      "patch": {
         "tags": [
           "users"
         ],
-        "summary": "Replaces your UI preferences. The request is the whole document: a field it leaves out is\nback at its default. A new `theme` must be one your role lets you pick (400), and the role\nmust let you choose at all (403). A language that is no language code is a 400.",
-        "operationId": "put_preferences",
+        "summary": "Changes your UI preferences: only what the request names. Answers with the whole document\nafter the change. A `theme` must be one your role lets you pick (400), and the role must let\nyou choose at all (403). A language that is no language code is a 400.",
+        "operationId": "update_preferences",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserPreferences"
+                "$ref": "#/components/schemas/UpdatePreferencesRequest"
               }
             }
           },
@@ -14253,6 +14253,17 @@
           "list"
         ]
       },
+      "LibraryViewChange": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LibraryViewPrefs",
+            "description": "What a change says about one library: its new view, or `null` to forget the one it has."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "LibraryViewPrefs": {
         "type": "object",
         "description": "How one library is shown: remembered per user (DESIGN.md §5.2).",
@@ -17445,7 +17456,7 @@
           },
           "canChoose": {
             "type": "boolean",
-            "description": "Your role lets you choose your own theme (`theme` in `PUT /me/preferences`)."
+            "description": "Your role lets you choose your own theme (`theme` in `PATCH /me/preferences`)."
           },
           "server": {
             "$ref": "#/components/schemas/ThemeChoice",
@@ -17878,6 +17889,147 @@
         },
         "additionalProperties": false
       },
+      "UpdatePreferencesRequest": {
+        "type": "object",
+        "description": "Changes to your UI preferences. A field with a value replaces the stored one, `null` puts\nit back to its default, and a field left out stays as it is.",
+        "properties": {
+          "audioLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio language to pick at playback start, as an ISO 639 code (any form: `de`,\n`ger`, `deu`). `null` for your role's."
+          },
+          "autoplayNext": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Start the next episode automatically, after a countdown."
+          },
+          "density": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Density"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disclosure": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Open/closed state of disclosure panels, by panel id. Each panel is a field of its own:\n`null` forgets its state, and a panel left out keeps it.",
+            "additionalProperties": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "keyboardShortcuts": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Single-letter keyboard shortcuts (DESIGN.md §10)."
+          },
+          "libraries": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "View settings by library id. Each library is a field of its own: a view replaces the\nstored one whole, `null` forgets it, and a library left out keeps its view.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LibraryViewChange"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "showTechBadges": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Show 4K/HDR badges on cards."
+          },
+          "subtitleBackground": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Dark box behind subtitles."
+          },
+          "subtitleColor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleColor",
+                "description": "Color of subtitle text."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtitleEdge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleEdge",
+                "description": "Edge around subtitle letters, for contrast without (or with) the box."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtitleLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The subtitle language to pick, in the same form. `null` for your role's."
+          },
+          "subtitleMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleMode",
+                "description": "When subtitles show. `null` for your role's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtitleSize": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleSize"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "theme": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThemeChoice",
+                "description": "Your own theme; `null` for the server's. Your role must let you choose one, and allow\nthe themes it names; `null` is always allowed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "UpdateRoleRequest": {
         "type": "object",
         "description": "Changes to a role; fields left out stay as they are. A field sent with the value it\nalready has changes nothing, so all of a role's settings can be sent back: what `GET /roles`\nanswers without `id`, `builtin` and `userCount`.",
@@ -18164,7 +18316,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LanguageDefaults",
-                "description": "The default audio and subtitle languages that apply to the signed-in user: each of\ntheir own (`PUT /me/preferences`), else their role's, else `null`. A choice the player\nremembered for a series wins over these. Only reported for the signed-in user; `null`\nfor anyone else."
+                "description": "The default audio and subtitle languages that apply to the signed-in user: each of\ntheir own (`PATCH /me/preferences`), else their role's, else `null`. A choice the player\nremembered for a series wins over these. Only reported for the signed-in user; `null`\nfor anyone else."
               },
               {
                 "type": "null"
@@ -18256,7 +18408,7 @@
       },
       "UserPreferences": {
         "type": "object",
-        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults. A request with a field that isn't one\nof these is refused; in a stored document it is dropped.",
+        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. In a stored document, a missing field is at its default, and a field that\nisn't one of these is dropped.",
         "properties": {
           "audioLanguage": {
             "type": [

@@ -1156,17 +1156,17 @@ export interface paths {
         };
         /** Your UI preferences (defaults until first saved). */
         get: operations["get_preferences"];
-        /**
-         * Replaces your UI preferences. The request is the whole document: a field it leaves out is
-         *     back at its default. A new `theme` must be one your role lets you pick (400), and the role
-         *     must let you choose at all (403). A language that is no language code is a 400.
-         */
-        put: operations["put_preferences"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Changes your UI preferences: only what the request names. Answers with the whole document
+         *     after the change. A `theme` must be one your role lets you pick (400), and the role must let
+         *     you choose at all (403). A language that is no language code is a 400.
+         */
+        patch: operations["update_preferences"];
         trace?: never;
     };
     "/api/v1/me/quick-connect": {
@@ -3777,6 +3777,7 @@ export interface components {
         LibraryKind: "movies" | "shows";
         /** @enum {string} */
         LibraryView: "grid" | "list";
+        LibraryViewChange: components["schemas"]["LibraryViewPrefs"] | null;
         /** @description How one library is shown: remembered per user (DESIGN.md §5.2). */
         LibraryViewPrefs: {
             /**
@@ -5081,7 +5082,7 @@ export interface components {
         ThemeCatalog: {
             /** @description The themes you may pick; empty when `canChoose` is `false`. */
             allowed: string[];
-            /** @description Your role lets you choose your own theme (`theme` in `PUT /me/preferences`). */
+            /** @description Your role lets you choose your own theme (`theme` in `PATCH /me/preferences`). */
             canChoose: boolean;
             /** @description The server's theme. */
             server: components["schemas"]["ThemeChoice"];
@@ -5260,6 +5261,47 @@ export interface components {
             email?: string | null;
         };
         /**
+         * @description Changes to your UI preferences. A field with a value replaces the stored one, `null` puts
+         *     it back to its default, and a field left out stays as it is.
+         */
+        UpdatePreferencesRequest: {
+            /**
+             * @description The audio language to pick at playback start, as an ISO 639 code (any form: `de`,
+             *     `ger`, `deu`). `null` for your role's.
+             */
+            audioLanguage?: string | null;
+            /** @description Start the next episode automatically, after a countdown. */
+            autoplayNext?: boolean | null;
+            density?: components["schemas"]["Density"] | null;
+            /**
+             * @description Open/closed state of disclosure panels, by panel id. Each panel is a field of its own:
+             *     `null` forgets its state, and a panel left out keeps it.
+             */
+            disclosure?: {
+                [key: string]: boolean | null;
+            } | null;
+            /** @description Single-letter keyboard shortcuts (DESIGN.md §10). */
+            keyboardShortcuts?: boolean | null;
+            /**
+             * @description View settings by library id. Each library is a field of its own: a view replaces the
+             *     stored one whole, `null` forgets it, and a library left out keeps its view.
+             */
+            libraries?: {
+                [key: string]: components["schemas"]["LibraryViewChange"];
+            } | null;
+            /** @description Show 4K/HDR badges on cards. */
+            showTechBadges?: boolean | null;
+            /** @description Dark box behind subtitles. */
+            subtitleBackground?: boolean | null;
+            subtitleColor?: components["schemas"]["SubtitleColor"] | null;
+            subtitleEdge?: components["schemas"]["SubtitleEdge"] | null;
+            /** @description The subtitle language to pick, in the same form. `null` for your role's. */
+            subtitleLanguage?: string | null;
+            subtitleMode?: components["schemas"]["SubtitleMode"] | null;
+            subtitleSize?: components["schemas"]["SubtitleSize"] | null;
+            theme?: components["schemas"]["ThemeChoice"] | null;
+        };
+        /**
          * @description Changes to a role; fields left out stay as they are. A field sent with the value it
          *     already has changes nothing, so all of a role's settings can be sent back: what `GET /roles`
          *     answers without `id`, `builtin` and `userCount`.
@@ -5409,8 +5451,8 @@ export interface components {
         };
         /**
          * @description Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-         *     to every device. Missing fields take their defaults. A request with a field that isn't one
-         *     of these is refused; in a stored document it is dropped.
+         *     to every device. In a stored document, a missing field is at its default, and a field that
+         *     isn't one of these is dropped.
          */
         UserPreferences: {
             /**
@@ -9289,7 +9331,7 @@ export interface operations {
             };
         };
     };
-    put_preferences: {
+    update_preferences: {
         parameters: {
             query?: never;
             header?: never;
@@ -9298,7 +9340,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UserPreferences"];
+                "application/json": components["schemas"]["UpdatePreferencesRequest"];
             };
         };
         responses: {

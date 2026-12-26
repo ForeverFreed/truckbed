@@ -71,7 +71,7 @@ pub struct UserDto {
     /// only setting one up works. Only reported for the signed-in user.
     pub mfa_setup_required: bool,
     /// The default audio and subtitle languages that apply to the signed-in user: each of
-    /// their own (`PUT /me/preferences`), else their role's, else `null`. A choice the player
+    /// their own (`PATCH /me/preferences`), else their role's, else `null`. A choice the player
     /// remembered for a series wins over these. Only reported for the signed-in user; `null`
     /// for anyone else.
     pub language_defaults: Option<LanguageDefaults>,
@@ -331,7 +331,7 @@ pub struct ThemeCatalog {
     pub themes: Vec<ThemeDto>,
     /// The server's theme.
     pub server: ThemeChoice,
-    /// Your role lets you choose your own theme (`theme` in `PUT /me/preferences`).
+    /// Your role lets you choose your own theme (`theme` in `PATCH /me/preferences`).
     pub can_choose: bool,
     /// The themes you may pick; empty when `canChoose` is `false`.
     #[schema(value_type = Vec<String>)]
@@ -1306,7 +1306,7 @@ pub struct StreamParams {
 
 // ---- "More filters" and smart views (DESIGN.md §10) ---------------------------------------
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LibraryFilters {
     pub played: Option<bool>,

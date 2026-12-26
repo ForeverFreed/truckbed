@@ -33,6 +33,7 @@ mod ownership;
 mod paused;
 mod playlists;
 mod plugins;
+mod preferences;
 mod reach;
 mod revocation;
 mod roles;

@@ -8,7 +8,7 @@ import { keys } from "../src/api/keys";
 import { createReachability } from "../src/api/reachability";
 import { createReportQueue } from "../src/api/reportQueue";
 import { keyedDebounce } from "../src/lib/debounce";
-import { applyChange } from "../src/lib/preferences";
+import { preferencesChange } from "../src/lib/preferences";
 import type { Timers } from "../src/lib/timers";
 import { resolveBridge } from "../src/platform/bridge";
 
@@ -420,20 +420,30 @@ test("every mutation says what it writes, so writes to one thing run in order", 
   expect(unscoped, "useMutation without `scope: scopes.…` (src/api/scopes.ts)").toEqual([]);
 });
 
-test("a preferences change is only what it changed, put on whatever copy is newest", () => {
-  const shown = { ...PREFERENCES, audioLanguage: "eng", disclosure: { techDetails: true }, libraries: { "1": VIEW, "2": VIEW } };
+test("a preferences change is sent as what it changed and nothing else", () => {
+  const shown = { ...PREFERENCES, audioLanguage: "eng", disclosure: { techDetails: true, cast: true }, libraries: { "1": VIEW, "2": VIEW, "3": VIEW } };
   // The screen writes a whole group of fields and a whole map, with one thing changed in each.
-  const picked = { ...shown, audioLanguage: "fre", subtitleLanguage: shown.subtitleLanguage, disclosure: { ...shown.disclosure, advanced: true }, libraries: { ...shown.libraries, "2": { ...VIEW, sort: "rating" as const } } };
-  const newest = { ...shown, audioLanguage: "jpn", subtitleLanguage: "ger", density: "compact" as const, disclosure: { techDetails: false }, libraries: { "1": { ...VIEW, view: "list" as const }, "3": VIEW } };
-  expect(applyChange(shown, picked, newest)).toEqual({
-    ...newest,
+  const picked = {
+    ...shown,
     audioLanguage: "fre",
-    disclosure: { techDetails: false, advanced: true },
-    libraries: { "1": { ...VIEW, view: "list" }, "2": { ...VIEW, sort: "rating" }, "3": VIEW },
+    subtitleLanguage: shown.subtitleLanguage,
+    disclosure: { ...shown.disclosure, advanced: true },
+    libraries: { ...shown.libraries, "2": { ...VIEW, sort: "rating" as const } },
+  };
+  expect(preferencesChange(shown, picked)).toStrictEqual({ audioLanguage: "fre", disclosure: { advanced: true }, libraries: { "2": { ...VIEW, sort: "rating" } } });
+  // Off, closed and none are values like any other.
+  expect(preferencesChange(shown, { ...shown, autoplayNext: false, audioLanguage: null, disclosure: { techDetails: false, cast: true } })).toStrictEqual({
+    autoplayNext: false,
+    audioLanguage: null,
+    disclosure: { techDetails: false },
   });
-  // Nothing changed elsewhere: exactly what was picked. Setting something back to nothing counts as a change.
-  expect(applyChange(shown, picked, shown)).toEqual(picked);
-  expect(applyChange(shown, { ...shown, audioLanguage: null }, newest)).toEqual({ ...newest, audioLanguage: null });
+  // An entry that is gone is said to be: leaving it out would keep it.
+  expect(preferencesChange(shown, { ...shown, disclosure: { cast: true }, libraries: { "1": VIEW, "3": VIEW, "4": VIEW } })).toStrictEqual({
+    disclosure: { techDetails: null },
+    libraries: { "2": null, "4": VIEW },
+  });
+  // A copy of the same is no change.
+  expect(preferencesChange(shown, { ...shown, disclosure: { ...shown.disclosure }, libraries: { ...shown.libraries, "1": { ...VIEW } } })).toStrictEqual({});
 });
 
 test("a query key's prefix reaches only what is part of it", () => {

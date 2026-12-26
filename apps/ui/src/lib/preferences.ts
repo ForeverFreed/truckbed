@@ -1,27 +1,25 @@
-import type { UserPreferences } from "@truckbed/api-client";
+import type { UpdatePreferencesRequest, UserPreferences } from "@truckbed/api-client";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** `onto` with the entries of `to` that differ from `from`. */
-function changedEntries<T>(from: Record<string, T>, to: Record<string, T>, onto: Record<string, T>): Record<string, T> {
-  const next = { ...onto };
-  for (const [key, value] of Object.entries(to)) if (!same(from[key], value)) next[key] = value;
-  return next;
+/** The entries that differ between two maps; `null` for one that is gone. */
+function changedEntries<T>(from: Record<string, T>, to: Record<string, T>): Record<string, T | null> {
+  const change: Record<string, T | null> = {};
+  for (const key of Object.keys(from)) if (!(key in to)) change[key] = null;
+  for (const [key, value] of Object.entries(to)) if (!same(from[key], value)) change[key] = value;
+  return change;
 }
 
 /**
- * Preferences are saved as one document, and another device may have changed it since this one
- * read it. This puts a change made here (`from`, what the screen showed, to `to`) on the newest
- * copy: only the fields that changed, and in the per-library views and the panels' open states
- * only the libraries and panels that did.
+ * What to send for a change made here, from what the screen showed (`from`) to what it shows
+ * after it (`to`): only the fields that changed, and in the per-library views and the panels'
+ * open states only the libraries and panels that did. Another device may have changed the rest
+ * since this one read it, and the server keeps what a request leaves out.
  */
-export function applyChange(from: UserPreferences, to: UserPreferences, newest: UserPreferences): UserPreferences {
-  const next = { ...newest };
-  const take = <K extends keyof UserPreferences>(key: K) => {
-    if (!same(from[key], to[key])) next[key] = to[key];
-  };
-  for (const key of Object.keys(to) as (keyof UserPreferences)[]) take(key);
-  next.libraries = changedEntries(from.libraries, to.libraries, newest.libraries);
-  next.disclosure = changedEntries(from.disclosure, to.disclosure, newest.disclosure);
-  return next;
+export function preferencesChange(from: UserPreferences, to: UserPreferences): UpdatePreferencesRequest {
+  const change: UpdatePreferencesRequest = { ...to };
+  for (const key of Object.keys(to) as (keyof UserPreferences)[]) if (same(from[key], to[key])) delete change[key];
+  if (change.libraries) change.libraries = changedEntries(from.libraries, to.libraries);
+  if (change.disclosure) change.disclosure = changedEntries(from.disclosure, to.disclosure);
+  return change;
 }

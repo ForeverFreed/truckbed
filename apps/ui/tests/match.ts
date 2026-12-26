@@ -2,6 +2,7 @@ import type { components, ItemDetail } from "@truckbed/api-client";
 import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { PNG } from "./plugin-slots";
+import { fakePanels } from "./preferences";
 import { opened, settled } from "./wait";
 
 /**
@@ -116,13 +117,7 @@ export async function fakeTitle(page: Page, id: number, changes: Partial<ItemDet
 }
 
 /** The admin's preferences with the technical details open, and nothing about them saved. */
-export async function detailsOpen(page: Page) {
-  const res = await page.request.get("/api/v1/me/preferences");
-  expect(res.status(), "preferences").toBe(200);
-  const mine = (await res.json()) as { disclosure: object };
-  const preferences = { ...mine, disclosure: { ...mine.disclosure, techDetails: true } };
-  await page.route("**/api/v1/me/preferences", (route) => route.fulfill({ json: route.request().method() === "PUT" ? (route.request().postDataJSON() as object) : preferences }));
-}
+export const detailsOpen = (page: Page) => fakePanels(page, { techDetails: true });
 
 export const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Fix match" });
 export const moreActions = (page: Page) => page.getByRole("main").getByRole("button", { name: "More actions", exact: true });

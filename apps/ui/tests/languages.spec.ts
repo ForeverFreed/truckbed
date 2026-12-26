@@ -116,7 +116,7 @@ test("My settings → Playback: own default languages save, and the role's are n
 
     await page.screenshot({ path: `/state/screens/languages/settings-playback-${info.project.name}.png`, fullPage: true });
 
-    // A save replaces the whole document: another preference's keeps the languages.
+    // A save names only what changed: another preference's keeps the languages.
     const autoplay = async () => ((await (await page.request.get("/api/v1/me/preferences")).json()) as { autoplayNext: boolean }).autoplayNext;
     const before = await autoplay();
     await page.getByRole("switch", { name: "Play the next episode automatically" }).click();

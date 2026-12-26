@@ -1,6 +1,7 @@
 import type { SettingsView } from "@truckbed/api-client";
 import { expect, test, type Page } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
+import { fakePanels } from "./preferences";
 import { saveBar } from "./settings";
 import { settled } from "./wait";
 
@@ -211,11 +212,7 @@ test("a change taken back takes the typed confirmation with it", async ({ page }
 
 test("the schema says which settings ask for a secret, also inside a closed Advanced section", async ({ page }) => {
   await signIn(page);
-  await page.route("**/api/v1/me/preferences", async (route) => {
-    if (route.request().method() === "PUT") return route.fulfill({ json: route.request().postDataJSON() as object });
-    const response = await route.fetch();
-    return route.fulfill({ response, json: { ...((await response.json()) as object), disclosure: {} } });
-  });
+  await fakePanels(page, {});
   const saves = await fakeSettings(page, (_, values, schema) => {
     values.metadata = { ...values.metadata, tmdb_api_key: MASK, language: "en-US" };
     schema.metadata!.properties.tmdb_api_key!["x-secret-for"] = ["language"];

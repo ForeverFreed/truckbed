@@ -28,8 +28,7 @@ async function open(page: Page, index = 0) {
 test.beforeEach(async ({ page }, info) => {
   await signIn(page, `viewer-${info.project.name}`);
   // Start from no remembered views.
-  const prefs = (await (await page.request.get("/api/v1/me/preferences")).json()) as Record<string, unknown>;
-  await page.request.put("/api/v1/me/preferences", { data: { ...prefs, libraries: {} } });
+  await page.request.patch("/api/v1/me/preferences", { data: { libraries: null } });
 });
 
 test("filter chips narrow the grid and live in the URL", async ({ page }) => {
