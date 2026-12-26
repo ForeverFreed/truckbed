@@ -459,6 +459,33 @@ async fn host_functions_follow_settings_and_capabilities() {
     assert_eq!(info.error.as_deref(), Some("probe failed"));
 }
 
+/// What a request's failure tells a plugin comes back in the plugin's own error, which the
+/// dashboard, the database and the log get: it doesn't hold the address.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_plugins_error_does_not_hold_its_address() {
+    let f = fixture(Limits::default()).await;
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    // Nobody listens on that port.
+    for (url, says) in [
+        ("http://127.0.0.1:1/s3cret?key=s3cret", "(127.0.0.1)"),
+        ("http://s3cret@example.com/s3cret", "`example.com`"),
+        ("hooks.example.com/s3cret", "bad URL"),
+        ("ftp://s3cret@example.com/s3cret", "http and https"),
+    ] {
+        (f.settings.lock().unwrap()).insert("url".into(), url.into());
+        f.host.reload_settings("probe").await;
+        let told = f.host.run_task("probe", "fetch").await.unwrap_err();
+        let shown = f.host.info("probe").await.unwrap().error.unwrap();
+        let row = db::get(&f.db, "probe").await.unwrap().unwrap();
+        for error in [told.to_string(), shown, row.last_error.unwrap()] {
+            assert!(!error.contains("s3cret"), "{error}");
+            assert!(error.contains(says), "`{says}`: {error}");
+        }
+    }
+}
+
 /// An HTTP/1.1 server on 127.0.0.1 that answers every request with `ok` and keeps the
 /// connection open. Its URL, and how many connections it has accepted.
 async fn counting_server() -> (String, Arc<AtomicUsize>) {
