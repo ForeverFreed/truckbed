@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { binaryBody } from "./binaryBody";
 import { api, ApiError } from "./client";
 import { keys } from "./keys";
 
@@ -48,23 +49,18 @@ export async function callPluginRoute(pluginId: string, path: string, request: P
       return res;
     },
   };
-  const withBody = {
-    body: "",
-    bodySerializer: () => body,
-    headers: { "Content-Type": contentType ?? (typeof body === "string" ? "text/plain;charset=utf-8" : "application/octet-stream") },
-  };
-  const withAny = body === undefined ? init : { ...init, ...withBody };
   // A DELETE has no body (the API's contract has none for it).
+  const withBody = body === undefined ? init : { ...init, ...binaryBody(body, contentType) };
   const { data, response } =
     method === "GET"
       ? await api.GET(ROUTE, init)
       : method === "DELETE"
         ? await api.DELETE(ROUTE, init)
         : method === "POST"
-          ? await api.POST(ROUTE, withAny)
+          ? await api.POST(ROUTE, withBody)
           : method === "PUT"
-            ? await api.PUT(ROUTE, withAny)
-            : await api.PATCH(ROUTE, withAny);
+            ? await api.PUT(ROUTE, withBody)
+            : await api.PATCH(ROUTE, withBody);
   const bytes: unknown = response.ok ? data : await (errorBody ?? Promise.resolve(undefined));
   return {
     ok: response.ok,
